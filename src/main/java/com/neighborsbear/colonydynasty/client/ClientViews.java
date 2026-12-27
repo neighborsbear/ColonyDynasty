@@ -51,7 +51,14 @@ public final class ClientViews {
                 }
             }
             case "court" -> mc.setScreen(new CourtScreen(tag));
-            case "founding" -> mc.setScreen(new FoundingScreen(tag.getBoolean("female"), tag.getBoolean("mortal")));
+            case "realm" -> {
+                if (mc.screen instanceof RealmScreen screen) {
+                    screen.update(tag);
+                } else {
+                    mc.setScreen(new RealmScreen(tag));
+                }
+            }
+            case "founding" -> mc.setScreen(new FoundingScreen(tag.getBoolean("female"), tag.getBoolean("mortal"), tag.getBoolean("noble")));
             default -> {
             }
         }

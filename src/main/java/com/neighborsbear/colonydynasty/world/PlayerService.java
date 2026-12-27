@@ -42,21 +42,25 @@ public final class PlayerService {
 
     /** 플레이어가 자기 정착지에 왕조를 연다. */
     public static Result found(ServerPlayer player, String name, boolean female, boolean mortal) {
-        IColony colony = Citizens.colonyFor(player);
-        if (colony == null) {
+        DynastyData data = DynastyData.get(player.server);
+        IColony here = Citizens.colonyFor(player);
+        if (here == null) {
             return Result.fail("no_colony");
         }
-        if (!Citizens.canManage(player, colony)) {
-            return Result.fail("no_permission");
+        // 왕은 정착지의 왕조를, 시민 플레이어는 자기 귀족 가문을 연다
+        IColony home = Citizens.home(player);
+        IColony colony = Realm.isKing(player, here) || home == null ? here : home;
+        boolean king = Realm.isKing(player, colony);
+        if (!king && !Realm.member(data, player.getUUID(), colony)) {
+            return Result.fail("join_first");
         }
         name = name.trim();
         if (name.isEmpty() || name.length() > MAX_NAME) {
             return Result.fail("bad_name", MAX_NAME);
         }
-        DynastyData data = DynastyData.get(player.server);
         String key = Citizens.key(colony);
         House current = data.state.houseOf(key);
-        if (DynastyService.canNotReplace(data, current)) {
+        if (king && DynastyService.canNotReplace(data, current)) {
             return Result.fail("already_founded", current.name);
         }
         Person person = data.played(player.getUUID());
@@ -75,11 +79,12 @@ public final class PlayerService {
         person.female = female;
         person.colony = key;
         Looks.adopt(data, player, person);
-        House house = data.state.foundAsPlayer(UUID.randomUUID(), key, person, name, mortal);
+        House house = king ? data.state.foundAsPlayer(UUID.randomUUID(), key, person, name, mortal)
+                : data.state.foundNoble(UUID.randomUUID(), key, person, name, mortal, player.getUUID());
         data.setDirty();
         refresh(player);
-        DynastyService.announce(colony, Component.translatable("message.colonydynasty.founded", person.name, house.name).withStyle(ChatFormatting.LIGHT_PURPLE));
-        return Result.ok(mortal ? "founded_mortal" : "founded_immortal", house.name);
+        DynastyService.announce(colony, Component.translatable("message.colonydynasty." + (king ? "founded" : "founded_noble"), person.name, house.name).withStyle(ChatFormatting.LIGHT_PURPLE));
+        return Result.ok(!king ? "founded_noble_self" : mortal ? "founded_mortal" : "founded_immortal", house.name);
     }
 
     /** 수명이 있는지를 바꾼다. */
@@ -94,7 +99,7 @@ public final class PlayerService {
         role.dead = false;
         House house = data.state.house(person.house);
         if (house != null) {
-            if (mortal && house.ruler == null) {
+            if (mortal && house.ruler == null && Realm.leads(data, player.getUUID(), house)) {
                 house.ruler = person.id;
                 house.reigns++;
             } else if (!mortal && person.id.equals(house.ruler)) {
@@ -161,15 +166,17 @@ public final class PlayerService {
         }
         role.dead = false;
         role.nextChild = 0;
+        Realm.inherit(data, player);
         House house = data.state.house(old.house);
-        Person next = data.state.nextLife(old);
+        boolean leads = Realm.leads(data, player.getUUID(), house);
+        Person next = data.state.nextLife(old, leads);
         IColony colony = next != null && next.colony != null ? Citizens.byKey(next.colony)
                 : house == null ? Citizens.colonyFor(player) : Citizens.byKey(house.colony);
         ICitizenData citizen = next == null || colony == null ? null : Citizens.find(colony, next.id);
 
         UUID relativeId = UUID.randomUUID();
         String relativeName = player.getGameProfile().getName() + (house == null ? "" : " " + house.name);
-        DynastyState.Succession succession = data.state.passOn(old, next, relativeId, relativeName,
+        DynastyState.Succession succession = data.state.passOn(old, next, leads, relativeId, relativeName,
                 Heredity.wild(new Random(), ModConfig.commonerMean()), ModConfig.rules());
         Person now = next == null ? data.state.person(relativeId) : next;
         role.person = now.id;
@@ -186,7 +193,7 @@ public final class PlayerService {
         player.getFoodData().setFoodLevel(20);
         Body.title(player, Component.literal(now.name), Component.translatable("message.colonydynasty.new_life", old.name));
         if (colony != null && house != null) {
-            DynastyService.announce(colony, Component.translatable(next == null ? "message.colonydynasty.relative" : "message.colonydynasty.succession",
+            DynastyService.announce(colony, Component.translatable("message.colonydynasty." + (!leads ? "continued" : (next == null ? "relative" : "succession") + (house.noble ? "_noble" : "")),
                     old.name, house.name, Texts.person(now), house.reigns, succession.prestigeLost()).withStyle(ChatFormatting.LIGHT_PURPLE));
         }
     }
@@ -229,7 +236,7 @@ public final class PlayerService {
                 left.addChildren(known.getId());
             }
         }
-        data.state.handOver(old, next, role.mortal);
+        data.state.handOver(old, next, role.mortal, Realm.leads(data, player.getUUID(), house));
         role.person = next.id;
         role.nextChild = 0;
         role.dead = false;
@@ -267,6 +274,7 @@ public final class PlayerService {
             if (DynastyService.level(colony) != null) {
                 age(data, colony);
                 CourtService.tick(data, colony);
+                Realm.tick(data, colony);
             }
         }
         long now = server.overworld().getGameTime();

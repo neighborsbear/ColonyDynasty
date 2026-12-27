@@ -30,7 +30,7 @@ import java.util.Objects;
 import java.util.Random;
 import java.util.UUID;
 
-/** 궁정 사건: 가끔 정착지에서 일이 벌어지고, 정착지를 관리하는 플레이어가 답을 고른다. */
+/** 궁정 사건: 가끔 정착지에서 일이 벌어지고, 왕이 답을 고른다. 왕이 접속해 있지 않으면 대신이 고른다. */
 public final class CourtService {
     private static final Random RANDOM = new Random();
 
@@ -45,8 +45,7 @@ public final class CourtService {
         if (house == null || house.court == null && ModConfig.courtDays() <= 0) {
             return;
         }
-        List<ServerPlayer> managers = managers(colony);
-        if (managers.isEmpty()) {
+        if (judges(colony).isEmpty()) {
             return;
         }
         data.setDirty();
@@ -104,7 +103,7 @@ public final class CourtService {
         house.lastCourt = house.court.event();
         house.courtTicks = Math.max(1, ModConfig.courtAnswerDays()) * Life.DAY;
         data.setDirty();
-        managers(colony).forEach(player -> notify(player, house));
+        judges(colony).forEach(player -> notify(player, house));
         return true;
     }
 
@@ -181,7 +180,7 @@ public final class CourtService {
 
     /** luck이 답의 성공 확률보다 작으면 잘 풀린다. */
     public static Result answer(DynastyData data, IColony colony, House house, ServerPlayer player, int index, double luck) {
-        if (!Citizens.canManage(player, colony)) {
+        if (!Realm.judges(player, colony)) {
             return Result.fail("no_permission");
         }
         Court court = house.court;
@@ -266,7 +265,7 @@ public final class CourtService {
                 : player.getInventory().items.stream().filter(stack -> stack.is(Items.GOLD_INGOT)).mapToInt(ItemStack::getCount).sum();
     }
 
-    private static void pay(ServerPlayer player, int amount) {
+    static void pay(ServerPlayer player, int amount) {
         if (player.getAbilities().instabuild) {
             return;
         }
@@ -280,6 +279,11 @@ public final class CourtService {
     }
 
     // ---- 알림 ----
+
+    /** 지금 접속해 있고 사건에 답할 수 있는 사람: 왕, 왕이 없으면 대신. */
+    static List<ServerPlayer> judges(IColony colony) {
+        return managers(colony).stream().filter(player -> Realm.judges(player, colony)).toList();
+    }
 
     static List<ServerPlayer> managers(IColony colony) {
         return DynastyService.level(colony) == null ? List.of() : DynastyService.level(colony).getServer().getPlayerList().getPlayers().stream().filter(p -> Citizens.canManage(p, colony)).toList();
@@ -295,7 +299,7 @@ public final class CourtService {
         }
         for (IColony colony : colonies) {
             House house = DynastyService.level(colony) == null ? null : data.state.houseOf(Citizens.key(colony));
-            if (house != null && house.court != null && Citizens.canManage(player, colony) && stands(data, colony, house)) {
+            if (house != null && house.court != null && Realm.judges(player, colony) && stands(data, colony, house)) {
                 Views.sendCourt(player, colony, house, -1, false);
                 return Result.ok("court_done");
             }
@@ -303,13 +307,16 @@ public final class CourtService {
         return Result.fail("no_court");
     }
 
-    /** 접속했을 때 밀린 사건을 알린다. */
+    /** 접속했을 때 밀린 사건과 청원을 알린다. */
     public static void remind(ServerPlayer player) {
         DynastyData data = DynastyData.get(player.server);
         for (IColony colony : IColonyManager.getInstance().getAllColonies()) {
             House house = DynastyService.level(colony) == null ? null : data.state.houseOf(Citizens.key(colony));
-            if (house != null && house.court != null && Citizens.canManage(player, colony)) {
+            if (house != null && house.court != null && Realm.judges(player, colony)) {
                 notify(player, house);
+            }
+            if (house != null) {
+                Realm.remind(player, data, colony);
             }
         }
     }

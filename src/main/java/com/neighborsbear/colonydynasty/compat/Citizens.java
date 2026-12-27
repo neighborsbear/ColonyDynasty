@@ -115,10 +115,20 @@ public final class Citizens {
         return colony.getPermissions().hasPermission(player, Action.MANAGE_HUTS);
     }
 
-    /** 플레이어가 서 있는 정착지. 밖이면 자기 정착지. 없으면 null. */
+    /** 플레이어가 서 있는 정착지. 밖이면 자기 정착지, 그것도 없으면 시민으로 사는 정착지. 없으면 null. */
     public static IColony colonyFor(ServerPlayer player) {
         IColony here = at(player.serverLevel(), player.blockPosition());
-        return here != null ? here : IColonyManager.getInstance().getIColonyByOwner(player.serverLevel(), player);
+        if (here != null) {
+            return here;
+        }
+        IColony owned = IColonyManager.getInstance().getIColonyByOwner(player.serverLevel(), player);
+        return owned != null ? owned : home(player);
+    }
+
+    /** 플레이어가 맡은 사람이 사는 정착지. 없으면 null. */
+    public static IColony home(ServerPlayer player) {
+        Person person = DynastyData.get(player.server).played(player.getUUID());
+        return person == null ? null : byKey(person.colony);
     }
 
     public static IColony at(ServerLevel level, BlockPos pos) {

@@ -9,11 +9,12 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 
-/** 왕조를 여는 화면. 가문 이름과 플레이어의 방식을 고른다. */
+/** 왕조나 귀족 가문을 여는 화면. 가문 이름과 플레이어의 방식을 고른다. */
 public final class FoundingScreen extends BaseScreen {
     private static final int WIDTH = 300;
     private static final int HEIGHT = 214;
 
+    private final boolean noble;
     private boolean female;
     private boolean mortal;
     private String name = "";
@@ -21,8 +22,10 @@ public final class FoundingScreen extends BaseScreen {
     private int left;
     private int top;
 
-    FoundingScreen(boolean female, boolean mortal) {
-        super(Component.translatable("gui.colonydynasty.found.title"));
+    /** noble이면 시민 플레이어가 귀족 가문을 여는 것이다. */
+    FoundingScreen(boolean female, boolean mortal, boolean noble) {
+        super(Component.translatable("gui.colonydynasty.found.title" + (noble ? ".noble" : "")));
+        this.noble = noble;
         this.female = female;
         this.mortal = mortal;
     }
@@ -45,7 +48,7 @@ public final class FoundingScreen extends BaseScreen {
         }).bounds(left + 216, top + 27, 74, 20).build());
         choice(false, left + 10);
         choice(true, left + 153);
-        found = addRenderableWidget(Button.builder(Component.translatable("gui.colonydynasty.found.confirm"), button -> confirm())
+        found = addRenderableWidget(Button.builder(Component.translatable("gui.colonydynasty.found.confirm" + (noble ? ".noble" : "")), button -> confirm())
                 .bounds(left + 10, top + HEIGHT - 28, 137, 20).build());
         found.active = !name.isBlank();
         addRenderableWidget(Button.builder(Component.translatable("gui.colonydynasty.found.later"), button -> onClose())

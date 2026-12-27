@@ -36,6 +36,11 @@ public final class ModConfig {
     private static final ModConfigSpec.IntValue COURT_DAYS = whole("court.days", "Average days between court events while a manager of the colony is online. 0 disables them.", 3);
     private static final ModConfigSpec.IntValue COURT_ANSWER = whole("court.answerDays", "Days to answer a court event before it resolves on its own.", 2);
 
+    private static final ModConfigSpec.IntValue GRANT = whole("realm.grantGold", "Gold ingots a king pays when granting a petition for gold.", 8);
+    private static final ModConfigSpec.BooleanValue REBELLION = BUILDER.comment("Let citizen players rebel against the king and take over the colony. Time only passes while both are online.").define("realm.rebellion", false);
+    private static final ModConfigSpec.IntValue REBELLION_DAYS = whole("realm.rebellionDays", "Days between the call to rebel and its outcome.", 2);
+    private static final ModConfigSpec.IntValue TRUCE = whole("realm.truceDays", "Days a defeated rebel must wait before trying again.", 20);
+
     private static final ModConfigSpec.IntValue ARCHIVE = whole("records.archiveDays", "Days after a death until the record is reduced to name, parents, house, aptitudes and portrait. The family tree stays complete. 0 disables it.", 100);
 
     private static final ModConfigSpec.BooleanValue MCA_VILLAGERS = BUILDER.comment("Let MCA turn villagers into MCA villagers and run its own villages (inn visitors, bounty hunters, grim reaper). Off: MCA only provides the looks of citizens.").define("mca.villagers", false);
@@ -109,6 +114,26 @@ public final class ModConfig {
 
     public static int courtAnswerDays() {
         return COURT_ANSWER.get();
+    }
+
+    public static int grantGold() {
+        return GRANT.get();
+    }
+
+    public static boolean rebellion() {
+        return REBELLION.get();
+    }
+
+    public static void setRebellion(boolean value) {
+        REBELLION.set(value);
+    }
+
+    public static int rebellionDays() {
+        return REBELLION_DAYS.get();
+    }
+
+    public static int truceDays() {
+        return TRUCE.get();
     }
 
     public static int archiveDays() {

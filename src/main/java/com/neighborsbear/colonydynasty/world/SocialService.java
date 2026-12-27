@@ -14,6 +14,7 @@ import com.neighborsbear.colonydynasty.core.House;
 import com.neighborsbear.colonydynasty.core.Life;
 import com.neighborsbear.colonydynasty.core.Person;
 import com.neighborsbear.colonydynasty.core.Personality;
+import com.neighborsbear.colonydynasty.core.Petition;
 import com.neighborsbear.colonydynasty.platform.ModConfig;
 import com.neighborsbear.colonydynasty.platform.ModItems;
 import com.neighborsbear.colonydynasty.world.DynastyData.Pregnancy;
@@ -78,13 +79,30 @@ public final class SocialService {
 
     public static Bond bond(DynastyData data, Person player, Person citizen) {
         return data.bonds.computeIfAbsent(player.id, k -> new HashMap<>()).computeIfAbsent(citizen.id, k -> {
-            DynastyState state = data.state;
-            boolean family = citizen.id.equals(player.partner) || player.parents().anyMatch(citizen.id::equals)
-                    || citizen.parents().anyMatch(player.id::equals);
-            House house = state.house(player.house);
-            return new Bond(family ? 40 : player.house != null && player.house.equals(citizen.house) ? 15
-                    : house == null ? 0 : house.rank().ordinal() * 3);
+            return new Bond(first(data.state, player, citizen));
         });
+    }
+
+    /** 처음 만난 시민이 품는 호감도. */
+    private static int first(DynastyState state, Person player, Person citizen) {
+        boolean family = citizen.id.equals(player.partner) || player.parents().anyMatch(citizen.id::equals)
+                || citizen.parents().anyMatch(player.id::equals);
+        House house = state.house(player.house);
+        return family ? 40 : player.house != null && player.house.equals(citizen.house) ? 15
+                : house == null ? 0 : house.rank().ordinal() * 3;
+    }
+
+    /** 지금의 호감도. 만난 적이 없어도 기록을 만들지 않는다. */
+    static int opinion(DynastyData data, Person player, Person citizen) {
+        Bond bond = data.bonds.getOrDefault(player.id, Map.of()).get(citizen.id);
+        return bond != null ? bond.opinion : first(data.state, player, citizen);
+    }
+
+    /** 왕가 사람과 결혼하려는 시민 플레이어는 먼저 왕의 허락을 받는다. */
+    private static boolean needsBlessing(DynastyData data, ServerPlayer player, IColony colony, Person citizen) {
+        House throne = data.state.houseOf(Citizens.key(colony));
+        return throne != null && throne.id.equals(citizen.house) && !Realm.isKing(player, colony)
+                && !bond(data, personOf(data, player), citizen).blessed;
     }
 
     private static boolean married(Person player, Person citizen) {
@@ -101,6 +119,7 @@ public final class SocialService {
         boolean child = citizen.isChild();
         boolean kin = data.state.kinship(me, other) >= ModConfig.maxKinship();
         House house = data.state.houseOf(Citizens.key(citizen.getColony()));
+        House led = Realm.led(data, player, citizen.getColony());
         return switch (deed) {
             case CHAT, JOKE, STORY, PRAISE -> bond.tired() ? why("tired") : null;
             case GIFT -> bond.gifted ? why("gifted") : player.getMainHandItem().isEmpty() ? why("empty_hand") : null;
@@ -114,18 +133,25 @@ public final class SocialService {
             case PROPOSE -> child || kin || married(me, other) ? hidden
                     : me.partner != null ? why("you_married") : DynastyService.taken(citizen, other) ? why("they_married")
                     : bond.opinion < Bond.PROPOSE ? why("opinion", Bond.PROPOSE)
-                    : contract(player).isEmpty() ? why("contract") : null;
+                    : contract(player).isEmpty() ? why("contract")
+                    : needsBlessing(data, player, citizen.getColony(), other) && house.petition(player.getUUID()) != null ? why("petition") : null;
             case CHILD -> !married(me, other) || me.female == other.female ? hidden
                     : data.pregnancies.stream().anyMatch(p -> p.player().equals(me.id)) ? why("expecting")
                     : now(player.server) < data.roles.get(player.getUUID()).nextChild ? why("too_soon")
                     : bond.opinion < Bond.CHILD ? why("opinion", Bond.CHILD)
                     : full(citizen.getColony()) ? why("full") : null;
             case DIVORCE -> married(me, other) ? null : hidden;
-            case HEIR -> house == null || !house.id.equals(other.house) || other.id.equals(house.ruler) || !Citizens.canManage(player, citizen.getColony())
-                    ? hidden : other.id.equals(house.chosenHeir) ? why("is_heir") : null;
-            case BECOME -> !data.state.descends(other, me) ? hidden : child ? why("young") : null;
+            case HEIR -> led == null || !led.id.equals(other.house) || other.id.equals(led.ruler)
+                    ? hidden : other.id.equals(led.chosenHeir) ? why("is_heir") : null;
+            case BECOME -> !data.state.descends(other, me) ? hidden : child ? why("young") : reigns(data, player, other) ? why("reigning") : null;
             case TREE -> null;
         };
+    }
+
+    /** 남이 이끄는 가문을 다스리는 사람인지. 그 삶을 이어받으면 왕위를 빼앗게 된다. */
+    private static boolean reigns(DynastyData data, ServerPlayer player, Person person) {
+        House house = data.state.house(person.house);
+        return house != null && person.id.equals(house.ruler) && !Realm.leads(data, player.getUUID(), house);
     }
 
     private static Component why(String key, Object... args) {
@@ -187,6 +213,10 @@ public final class SocialService {
                 yield say(deed.key(), citizen, 0);
             }
             case PROPOSE -> {
+                if (needsBlessing(data, player, citizen.getColony(), other)) {
+                    yield Realm.petition(data, citizen.getColony(), player, Petition.Kind.MARRIAGE, other.id).message().copy().withStyle(ChatFormatting.DARK_GREEN);
+                }
+                bond.blessed = false;
                 contract(player).shrink(1);
                 data.state.marry(me, other);
                 bond.change(20);
@@ -204,7 +234,7 @@ public final class SocialService {
                 yield say("divorce", citizen, -60);
             }
             case HEIR -> {
-                data.state.houseOf(Citizens.key(citizen.getColony())).chosenHeir = other.id;
+                Realm.led(data, player, citizen.getColony()).chosenHeir = other.id;
                 bond.change(10);
                 yield say("heir", citizen, 10);
             }

@@ -50,6 +50,9 @@ import com.neighborsbear.colonydynasty.world.DynastyData;
 import com.neighborsbear.colonydynasty.world.DynastyService;
 import com.neighborsbear.colonydynasty.world.PersonHolder;
 import com.mojang.blaze3d.platform.InputConstants;
+import com.neighborsbear.colonydynasty.client.RealmScreen;
+import com.neighborsbear.colonydynasty.core.Heredity;
+import com.neighborsbear.colonydynasty.core.Petition;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
@@ -269,6 +272,23 @@ public final class ClientTour {
         client(5, () -> Minecraft.getInstance().player.connection.sendCommand("dynasty court"));
         expectScreen("the court event opens: " + event.key(), CourtScreen.class);
         shot(12, name);
+    }
+
+    private static final List<UUID> GUESTS = new ArrayList<>();
+
+    /** 접속하지 않은 다른 플레이어를 흉내 낸다. house가 있으면 귀족으로 산다. */
+    private static void guest(String name, boolean female, String house, Petition.Kind asks) {
+        UUID id = UUID.randomUUID();
+        GUESTS.add(id);
+        DynastyData.Role role = new DynastyData.Role();
+        role.person = UUID.randomUUID();
+        Person person = data().state.addWild(role.person, name, female, true, Heredity.wild(new java.util.Random(7), 60));
+        data().roles.put(id, role);
+        if (house != null) {
+            person.colony = Citizens.key(colony);
+            data().state.foundNoble(UUID.randomUUID(), person.colony, person, house, true, id);
+        }
+        house().petitions.add(new Petition(id, asks, null));
     }
 
     private static void closeScreen() {
@@ -599,6 +619,25 @@ public final class ClientTour {
             PlayerService.tick(level().getServer());
         });
         check("an unanswered court event ends on its own", () -> house().court == null && house().courtTicks > Life.DAY);
+
+        // 왕국 화면: 시민 플레이어의 청원을 듣는다. 다른 플레이어는 역할만 만들어 둔다
+        server(5, () -> {
+            guest("늑대", false, "Wolf", Petition.Kind.OFFICE);
+            guest("이슬", true, null, Petition.Kind.SETTLE);
+        });
+        client(5, () -> Minecraft.getInstance().player.connection.sendCommand("dynasty realm"));
+        expectScreen("the realm opens", RealmScreen.class);
+        shot(12, "27_realm_petition");
+        press(3, "realm.colonydynasty.accept");
+        shot(12, "28_realm_answer");
+        check("the minister is appointed", () -> house().petitions.size() == 1);
+        closeScreen();
+        server(5, () -> GUESTS.forEach(id -> {
+            data().state.houses().stream().filter(h -> id.equals(h.lord)).toList().forEach(data().state::removeHouse);
+            data().roles.remove(id);
+            house().petitions.clear();
+            colony.getPermissions().removePlayer(id);
+        }));
 
         // 죽지 않고 딸의 삶으로 옮겨 간다
         clearChat();

@@ -19,6 +19,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.player.Player;
 
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -100,16 +101,23 @@ public final class DynastyService {
         addBirthLevels(child, person, state, ruling, rules);
         data.setDirty();
 
-        if (ruling != null && ruling.id.equals(person.house)) {
-            announce(colony, Component.translatable("message.colonydynasty.birth", ruling.name, Texts.person(person),
+        House own = local(state, person);
+        if (own != null) {
+            announce(colony, Component.translatable("message.colonydynasty.birth", own.name, Texts.person(person),
                     person.houseGeneration, Texts.traits(person)).withStyle(ChatFormatting.GOLD));
-            addPrestige(colony, data, ruling, rules.prestigeBirth());
+            addPrestige(colony, data, own, rules.prestigeBirth());
             if (person.genome.hasTopGrade()) {
-                addPrestige(colony, data, ruling, rules.prestigeTopGrade());
+                addPrestige(colony, data, own, rules.prestigeTopGrade());
             }
-            fillThrone(colony, data, ruling);
+            fillThrone(colony, data, own);
         }
         return person;
+    }
+
+    /** 자기가 사는 정착지에 있는 가문. 왕조일 수도, 귀족 가문일 수도 있다. 없으면 null. */
+    private static House local(DynastyState state, Person person) {
+        House house = state.house(person.house);
+        return house != null && house.colony.equals(person.colony) ? house : null;
     }
 
     static void addBirthLevels(ICitizenData citizen, Person person, DynastyState state, House ruling, Rules rules) {
@@ -138,11 +146,11 @@ public final class DynastyService {
         Person person = Citizens.person(data, citizen);
         person.adult = true;
         data.setDirty();
-        House ruling = data.state.houseOf(Citizens.key(colony));
-        if (ruling != null && ruling.id.equals(person.house)) {
-            announce(colony, Component.translatable("message.colonydynasty.adult", ruling.name, Texts.person(person)).withStyle(ChatFormatting.GOLD));
-            addPrestige(colony, data, ruling, ModConfig.rules().prestigeAdult());
-            fillThrone(colony, data, ruling);
+        House own = local(data.state, person);
+        if (own != null) {
+            announce(colony, Component.translatable("message.colonydynasty.adult", own.name, Texts.person(person)).withStyle(ChatFormatting.GOLD));
+            addPrestige(colony, data, own, ModConfig.rules().prestigeAdult());
+            fillThrone(colony, data, own);
         }
     }
 
@@ -164,13 +172,14 @@ public final class DynastyService {
     static void announceSuccession(IColony colony, DynastyState.Succession succession) {
         Person person = succession.oldRuler();
         String house = succession.house().name;
+        String rank = succession.house().noble ? "_noble" : "";
         if (succession.newRuler() != null) {
-            announce(colony, Component.translatable("message.colonydynasty.succession", person.name, house,
+            announce(colony, Component.translatable("message.colonydynasty.succession" + rank, person.name, house,
                     Texts.person(succession.newRuler()), succession.house().reigns).withStyle(ChatFormatting.LIGHT_PURPLE));
         } else if (succession.prestigeLost() == 0) {
-            announce(colony, Component.translatable("message.colonydynasty.regency", person.name, house).withStyle(ChatFormatting.LIGHT_PURPLE));
+            announce(colony, Component.translatable("message.colonydynasty.regency" + rank, person.name, house).withStyle(ChatFormatting.LIGHT_PURPLE));
         } else {
-            announce(colony, Component.translatable("message.colonydynasty.crisis", person.name, house,
+            announce(colony, Component.translatable("message.colonydynasty.crisis" + rank, person.name, house,
                     succession.prestigeLost()).withStyle(ChatFormatting.DARK_RED));
         }
     }
@@ -185,7 +194,7 @@ public final class DynastyService {
         person.alive = true;
         person.colony = Citizens.key(colony);
         data.setDirty();
-        fillThrone(colony, data, data.state.houseOf(person.colony));
+        fillThrone(colony, data, local(data.state, person));
     }
 
     public static void onBuilt(IColony colony, int level) {
@@ -202,10 +211,7 @@ public final class DynastyService {
             return;
         }
         String key = Citizens.key(colony);
-        House house = data.state.houseOf(key);
-        if (house != null) {
-            data.state.removeHouse(house);
-        }
+        List.copyOf(data.state.houses()).stream().filter(house -> house.colony.equals(key)).forEach(data.state::removeHouse);
         data.state.people().stream().filter(p -> key.equals(p.colony)).forEach(p -> p.colony = null);
         data.setDirty();
     }
@@ -213,7 +219,7 @@ public final class DynastyService {
     public static void addPrestige(IColony colony, DynastyData data, House house, int amount) {
         Rank risen = data.state.addPrestige(house, amount);
         data.setDirty();
-        if (risen != null) {
+        if (risen != null && !house.noble) {
             announce(colony, Component.translatable("message.colonydynasty.rank_up", house.name, Texts.rank(risen)).withStyle(ChatFormatting.LIGHT_PURPLE));
         }
     }
@@ -222,7 +228,7 @@ public final class DynastyService {
         Person crowned = data.state.fillThrone(house);
         if (crowned != null) {
             data.setDirty();
-            announce(colony, Component.translatable("message.colonydynasty.crowned", Texts.person(crowned), house.name).withStyle(ChatFormatting.LIGHT_PURPLE));
+            announce(colony, Component.translatable("message.colonydynasty.crowned" + (house.noble ? "_noble" : ""), Texts.person(crowned), house.name).withStyle(ChatFormatting.LIGHT_PURPLE));
         }
     }
 
@@ -289,9 +295,13 @@ public final class DynastyService {
     }
 
     public static void announce(IColony colony, Component message) {
-        // getMessagePlayerEntities에는 정착지 가까이 있는 사람만 들어 있어 멀리 있는 관리자를 더한다
+        // getMessagePlayerEntities에는 정착지 가까이 있는 사람만 들어 있어 멀리 있는 관리자와 시민 플레이어를 더한다
         Set<Player> players = new HashSet<>(colony.getMessagePlayerEntities());
         players.addAll(CourtService.managers(colony));
+        DynastyData data = data(colony);
+        if (data != null) {
+            level(colony).getServer().getPlayerList().getPlayers().stream().filter(p -> Realm.member(data, p.getUUID(), colony)).forEach(players::add);
+        }
         for (Player player : players) {
             player.sendSystemMessage(message);
         }
