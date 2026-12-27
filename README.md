@@ -23,10 +23,37 @@ MineColonies 정착지에서 대를 이어 더 뛰어난 아이를 낳고 더 �
 
 ## 필요한 것
 
-- Minecraft 1.20.1
-- Forge 47 이상 (47.4.28에서 테스트)
-- [MineColonies](https://github.com/ldtteam/minecolonies) 1.20.1-1.1.1332 이상과 그 모드가 요구하는 모드들
-- [MCA Reborn](https://modrinth.com/mod/minecraft-comes-alive-reborn) 7.7.7 이상
+버전마다 필요한 모드의 버전이 다릅니다. 쓰는 마인크래프트 버전의 표를 보세요. 서버와 접속하는 사람 모두 설치해야 합니다.
+
+### Minecraft 1.20.1 (Forge)
+
+| 필요한 것 | 버전 | 테스트한 버전 |
+| --- | --- | --- |
+| Java | 17 | |
+| Forge | 47.1.0 이상 | 47.4.28 |
+| [MineColonies](https://github.com/ldtteam/minecolonies) | 1.20.1-1.1.1332 이상 | 1.20.1-1.1.1332 |
+| [MCA Reborn](https://modrinth.com/mod/minecraft-comes-alive-reborn) | 7.7.7 이상 | 7.7.7+1.20.1 |
+| Structurize | 1.20.1-1.0.825-snapshot 이상 | 1.20.1-1.0.826 |
+| BlockUI | 1.20.1-1.0.190-snapshot 이상 | 1.20.1-1.0.194 |
+| Domum Ornamentum | 1.20.1-1.0.288-snapshot 이상 | 1.20.1-1.0.296 |
+
+모드 파일: `colonydynasty-0.2.0-forge-1.20.1.jar`
+
+### Minecraft 1.21.1 (NeoForge)
+
+| 필요한 것 | 버전 | 테스트한 버전 |
+| --- | --- | --- |
+| Java | 21 | |
+| NeoForge | 21.1.200 이상 | 21.1.268 |
+| [MineColonies](https://github.com/ldtteam/minecolonies) | 1.1.1457-1.21.1-snapshot 이상 | 1.1.1457-1.21.1-snapshot |
+| [MCA Reborn](https://modrinth.com/mod/minecraft-comes-alive-reborn) | 7.8.6 이상 | 7.8.6+1.21.1 |
+| Structurize | 1.0.837-1.21.1-snapshot 이상 | 1.0.840-1.21.1 |
+| BlockUI | 1.0.199-1.21.1-snapshot 이상 | 1.0.212-1.21.1-snapshot |
+| Domum Ornamentum | 1.0.223-snapshot 이상 | 1.0.237-snapshot |
+
+모드 파일: `colonydynasty-0.2.0-neoforge-1.21.1.jar`
+
+Structurize, BlockUI, Domum Ornamentum은 MineColonies가 요구하는 모드입니다.
 
 ## 시작하기
 
