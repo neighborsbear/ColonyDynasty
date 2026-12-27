@@ -1,0 +1,479 @@
+package com.neighborsbear.colonydynasty.gametest;
+
+import com.minecolonies.api.blocks.ModBlocks;
+import com.minecolonies.api.colony.ICitizenData;
+import com.minecolonies.api.colony.IColony;
+import com.minecolonies.api.colony.IColonyManager;
+import com.minecolonies.api.colony.buildings.IBuilding;
+import com.minecolonies.api.entity.citizen.Skill;
+import com.minecolonies.api.tileentities.AbstractTileEntityColonyBuilding;
+import com.minecolonies.core.colony.buildings.modules.WorkerBuildingModule;
+import com.minecolonies.core.colony.managers.ReproductionManager;
+import com.mojang.authlib.GameProfile;
+import com.neighborsbear.colonydynasty.ColonyDynasty;
+import com.neighborsbear.colonydynasty.compat.Citizens;
+import com.neighborsbear.colonydynasty.compat.McaBridge;
+import com.neighborsbear.colonydynasty.core.Bond;
+import com.neighborsbear.colonydynasty.core.Deed;
+import com.neighborsbear.colonydynasty.core.Genome;
+import com.neighborsbear.colonydynasty.core.House;
+import com.neighborsbear.colonydynasty.core.Life;
+import com.neighborsbear.colonydynasty.core.Person;
+import com.neighborsbear.colonydynasty.platform.ItemActions;
+import com.neighborsbear.colonydynasty.platform.ModItems;
+import com.neighborsbear.colonydynasty.world.DynastyData;
+import com.neighborsbear.colonydynasty.world.DynastyService;
+import com.neighborsbear.colonydynasty.world.Looks;
+import com.neighborsbear.colonydynasty.world.PersonHolder;
+import com.neighborsbear.colonydynasty.world.PlayerService;
+import com.neighborsbear.colonydynasty.world.SocialService;
+import com.neighborsbear.colonydynasty.world.Texts;
+import com.neighborsbear.colonydynasty.world.Views;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraftforge.common.util.FakePlayer;
+import net.minecraftforge.common.util.FakePlayerFactory;
+import net.minecraftforge.gametest.GameTestHolder;
+import net.minecraftforge.gametest.PrefixGameTestTemplate;
+
+import java.util.List;
+import java.util.UUID;
+
+/** 게임 안 자동 테스트. ./gradlew runGameTestServer 로 돌린다. 배포 jar에는 들어가지 않는다.
+ * 옆 테스트의 정착지가 땅을 먼저 차지하지 않도록 batch를 나눠 하나씩 돌린다. */
+@GameTestHolder(ColonyDynasty.MOD_ID)
+@PrefixGameTestTemplate(false)
+public class DynastyGameTests {
+    private static final String EMPTY = "gametest_empty";
+    private static int players;
+
+    /** 테스트마다 새로 만드는 정착지. */
+    private record Scene(GameTestHelper helper, ServerLevel level, FakePlayer player, IColony colony, DynastyData data, BlockPos center) {
+        ICitizenData citizen(String name, boolean female) {
+            ICitizenData citizen = Citizens.create(colony, name, female, false, null);
+            Citizens.spawn(colony, citizen, center.offset(2, 0, 2));
+            return citizen;
+        }
+
+        Person person(ICitizenData citizen) {
+            return Citizens.person(data, citizen);
+        }
+
+        House house() {
+            return data.state.houseOf(Citizens.key(colony));
+        }
+
+        void check(boolean condition, String message) {
+            if (!condition) {
+                helper.fail(message);
+            }
+        }
+
+        void ok(DynastyService.Result result) {
+            check(result.success(), "Expected success: " + result.message());
+        }
+
+        void refused(DynastyService.Result result) {
+            check(!result.success(), "Expected refusal: " + result.message());
+        }
+
+        void done() {
+            IColonyManager.getInstance().deleteColonyByWorld(colony.getID(), false, level);
+            helper.succeed();
+        }
+    }
+
+    private static Scene scene(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        for (int x = 0; x < 32; x++) {
+            for (int z = 0; z < 32; z++) {
+                helper.setBlock(x, 1, z, Blocks.STONE);
+            }
+        }
+        BlockPos center = helper.absolutePos(new BlockPos(16, 2, 16));
+        String name = "Tester" + players++;
+        FakePlayer player = FakePlayerFactory.get(level, new GameProfile(UUID.nameUUIDFromBytes(name.getBytes()), name));
+        player.setPos(center.getX(), center.getY(), center.getZ());
+        IColony colony = IColonyManager.getInstance().createColony(level, center, player, "Testville", "Medieval Oak");
+        if (colony == null) {
+            helper.fail("Colony was not created");
+        }
+        colony.getCitizenManager().setMaxCitizens(50);
+        return new Scene(helper, level, player, colony, DynastyData.get(level.getServer()), center);
+    }
+
+    private static Genome genome(int base, int grade) {
+        return new Genome(new int[]{base, base, base, base}, new int[]{grade, grade, grade, grade}, false);
+    }
+
+    /** 재능을 정해 놓은 시민. */
+    private static ICitizenData gifted(Scene s, String name, boolean female, int base, int grade) {
+        ICitizenData citizen = s.citizen(name, female);
+        UUID id = UUID.randomUUID();
+        Person person = s.data.state.addWild(id, name, female, false, genome(base, grade));
+        person.colony = Citizens.key(s.colony);
+        ((PersonHolder) citizen).colonydynasty$setPerson(id);
+        return citizen;
+    }
+
+    private static IBuilding home(Scene s, BlockPos pos) {
+        return hut(s, pos, ModBlocks.blockHutHome.defaultBlockState());
+    }
+
+    private static IBuilding hut(Scene s, BlockPos pos, BlockState block) {
+        s.level.setBlockAndUpdate(pos, block);
+        AbstractTileEntityColonyBuilding entity = (AbstractTileEntityColonyBuilding) s.level.getBlockEntity(pos);
+        IBuilding building = s.colony.getServerBuildingManager().addNewBuilding(entity, s.level);
+        building.setBuildingLevel(5);
+        return building;
+    }
+
+    /** 실제 MineColonies 출생이 재능, 가문, 외형으로 이어진다. */
+    @GameTest(template = EMPTY, batch = "birthInheritsBloodline")
+    public static void birthInheritsBloodline(GameTestHelper helper) {
+        Scene s = scene(helper);
+        ICitizenData father = gifted(s, "Adam Oak", false, 95, 3);
+        ICitizenData mother = gifted(s, "Eve Birch", true, 95, 3);
+        s.ok(DynastyService.found(father, null));
+        s.check(s.house().name.equals("Oak"), "House name was " + s.house().name);
+        s.ok(DynastyService.marry(father, mother));
+        IBuilding home = home(s, s.center.offset(6, 0, 6));
+        var living = home.getFirstModuleOccurance(com.minecolonies.core.colony.buildings.modules.LivingBuildingModule.class);
+        living.assignCitizen(father);
+        living.assignCitizen(mother);
+        s.colony.getCitizenManager().setMaxCitizens(50);
+
+        int before = s.house().prestige;
+        ((ReproductionManager) s.colony.getReproductionManager()).trySpawnChild();
+        ICitizenData child = s.colony.getCitizenManager().getCitizens().stream().filter(ICitizenData::isChild).findFirst().orElse(null);
+        s.check(child != null, "No child was born");
+        Person person = s.person(child);
+        s.check(person.parents().toList().containsAll(List.of(s.person(father).id, s.person(mother).id)), "Wrong parents");
+        s.check(s.house().id.equals(person.house) && person.houseGeneration == 2, "Child is not in the house");
+        s.check(s.house().prestige > before, "No prestige for the birth");
+        s.check(child.getCitizenSkillHandler().getLevel(Skill.Strength) >= 10, "Weak child: " + child.getCitizenSkillHandler().getLevel(Skill.Strength));
+        s.check(child.getName().endsWith(" Oak"), "The child does not carry the house name: " + child.getName());
+        s.check(person.id.equals(s.data.state.heir(s.house()).id), "The child is not the heir");
+
+        // 아이의 외형은 두 부모의 유전자 사이에서 나온다
+        CompoundTag a = Looks.of(s.data, s.level, father);
+        CompoundTag b = Looks.of(s.data, s.level, mother);
+        CompoundTag c = Looks.of(s.data, s.level, child);
+        for (String gene : List.of("GeneSize", "GeneMelanin", "GeneSkin", "GeneEumelanin")) {
+            float low = Math.min(a.getFloat(gene), b.getFloat(gene)) - 0.11f;
+            float high = Math.max(a.getFloat(gene), b.getFloat(gene)) + 0.11f;
+            s.check(c.contains(gene) && c.getFloat(gene) >= low && c.getFloat(gene) <= high, gene + " was not inherited: " + a.getFloat(gene) + ", " + b.getFloat(gene) + " -> " + c.getFloat(gene));
+        }
+        s.check(c.getString("Clothes").contains("child"), "The child wears " + c.getString("Clothes"));
+        s.check(c == Looks.of(s.data, s.level, child), "Looks change every time");
+        // 일터가 없으면 MineColonies가 직업을 바로 거둬 간다
+        IBuilding farm = hut(s, s.center.offset(-6, 0, 6), ModBlocks.blockHutFarmer.defaultBlockState());
+        s.check(farm.getFirstModuleOccurance(WorkerBuildingModule.class).assignCitizen(mother), "The farm did not hire");
+        String clothes = Looks.of(s.data, s.level, mother).getString("Clothes");
+        s.check(clothes.contains("farmer"), "The farmer wears " + clothes);
+
+        int prestige = s.house().prestige;
+        child.setIsChild(false);
+        s.check(s.house().prestige == prestige + 5, "Coming of age gave no prestige");
+        s.check(Texts.overview(s.colony, s.data.state, s.house()).size() >= 7, "Overview is incomplete");
+        s.check(Texts.members(s.colony, s.data.state, s.house()).size() == 3, "Members list is wrong");
+        s.done();
+    }
+
+    /** 시민의 신원은 저장, 불러오기, 시민 id 재사용을 견딘다. */
+    @GameTest(template = EMPTY, batch = "identitySurvivesSaving")
+    public static void identitySurvivesSaving(GameTestHelper helper) {
+        Scene s = scene(helper);
+        ICitizenData citizen = s.citizen("Ida Ash", true);
+        s.ok(DynastyService.found(citizen, "Ashford"));
+        Person person = s.person(citizen);
+        CompoundTag saved = citizen.serializeNBT();
+        ICitizenData other = s.citizen("Otto Elm", false);
+        other.deserializeNBT(saved);
+        s.check(person.id.equals(((PersonHolder) other).colonydynasty$getPerson()), "Person id was not saved with the citizen");
+
+        DynastyData copy = DynastyData.load(s.data.save(new CompoundTag()));
+        House house = copy.state.houseOf(Citizens.key(s.colony));
+        Person loaded = copy.state.person(person.id);
+        s.check(house != null && house.name.equals("Ashford") && person.id.equals(house.ruler), "House was not saved");
+        s.check(loaded.name.equals("Ida Ash") && loaded.female && loaded.genome.total() == person.genome.total()
+                && loaded.colony.equals(person.colony) && loaded.houseGeneration == 1, "Person was not saved");
+        s.done();
+    }
+
+    /** 통치자가 실제로 죽으면 후계자가 즉위하고, 후계자가 없으면 공위가 된다. */
+    @GameTest(template = EMPTY, timeoutTicks = 200, batch = "deathPassesTheCrown")
+    public static void deathPassesTheCrown(GameTestHelper helper) {
+        Scene s = scene(helper);
+        ICitizenData ruler = s.citizen("Rex Oak", false);
+        s.ok(DynastyService.found(ruler, null));
+        Person rulerPerson = s.person(ruler);
+        UUID heirId = UUID.randomUUID();
+        Person heir = s.data.state.addChild(heirId, "Finn Oak", false, genome(50, 0), rulerPerson, null);
+        heir.colony = Citizens.key(s.colony);
+        ICitizenData heirCitizen = Citizens.create(s.colony, "Finn Oak", false, false, heirId);
+        Citizens.spawn(s.colony, heirCitizen, s.center.offset(3, 0, 3));
+
+        helper.runAfterDelay(5, () -> {
+            ruler.getEntity().orElseThrow().die(s.level.damageSources().genericKill());
+            s.check(!rulerPerson.alive, "Ruler is still alive in the records");
+            s.check(heirId.equals(s.house().ruler), "The heir was not crowned");
+            s.data.state.addPrestige(s.house(), 100 - s.house().prestige);
+            heirCitizen.getEntity().orElseThrow().die(s.level.damageSources().genericKill());
+            s.check(s.house().ruler == null && s.house().prestige == 70, "Crisis was wrong: " + s.house().prestige);
+            s.ok(DynastyService.found(s.citizen("New Pine", true), null));
+            s.check(s.house().name.equals("Pine"), "A new dynasty was not founded");
+            s.done();
+        });
+    }
+
+    /** 플레이어가 시민과 친해져 결혼하고 아이를 얻는다. */
+    @GameTest(template = EMPTY, timeoutTicks = 200, batch = "playerMarriesAndHasChild")
+    public static void playerMarriesAndHasChild(GameTestHelper helper) {
+        Scene s = scene(helper);
+        s.ok(PlayerService.found(s.player, "Lion", false, false));
+        s.refused(PlayerService.found(s.player, "Tiger", false, false));
+        Person me = s.data.played(s.player.getUUID());
+        s.check(s.house().founder.equals(me.id) && s.house().ruler == null && s.data.state.regent(s.house()) == me, "The founder is not the regent");
+        ICitizenData love = gifted(s, "Mira Reed", true, 60, 1);
+        ICitizenData kid = Citizens.create(s.colony, "Tim Reed", false, true, null);
+        Citizens.spawn(s.colony, kid, s.center.offset(3, 0, 3));
+
+        helper.runAfterDelay(5, () -> {
+            s.colony.getCitizenManager().setMaxCitizens(50);
+            // 아이에게는 구애와 청혼이 아예 나오지 않는다
+            for (Deed deed : List.of(Deed.FLIRT, Deed.KISS, Deed.PROPOSE, Deed.CHILD)) {
+                s.check(SocialService.obstacle(s.data, s.player, kid, deed).getString().isEmpty(), deed + " is offered for a child");
+            }
+            Bond bond = SocialService.bond(s.data, me, s.person(love));
+            s.check(SocialService.obstacle(s.data, s.player, love, Deed.PROPOSE) != null, "Proposal allowed without affection");
+            SocialService.act(s.player, love, Deed.CHAT);
+            s.check(bond.talks == 1 && bond.opinion >= 0, "Chatting did nothing");
+            s.player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND, 2));
+            SocialService.act(s.player, love, Deed.GIFT);
+            s.check(bond.opinion >= 5 && s.player.getMainHandItem().getCount() == 1, "The gift had no effect");
+            s.check(SocialService.obstacle(s.data, s.player, love, Deed.GIFT) != null, "Two gifts in a day");
+
+            bond.opinion = 70;
+            s.check(SocialService.obstacle(s.data, s.player, love, Deed.PROPOSE) != null, "Proposal allowed without a contract");
+            s.player.getInventory().add(new ItemStack(ModItems.CONTRACT.get()));
+            SocialService.act(s.player, love, Deed.PROPOSE);
+            s.check(s.person(love).id.equals(me.partner) && me.id.equals(s.person(love).partner), "They are not married");
+            s.check(!s.player.getInventory().contains(new ItemStack(ModItems.CONTRACT.get())), "The contract was not used up");
+            s.refused(DynastyService.marry(love, gifted(s, "Rival Reed", false, 40, 0)));
+            s.check(SocialService.withoutPlayersPartners(List.of(love, kid)).equals(List.of(kid)), "The spouse can still marry citizens");
+
+            SocialService.act(s.player, love, Deed.CHILD);
+            s.check(s.data.pregnancies.size() == 1, "No child is expected");
+            s.data.pregnancies.replaceAll(p -> new DynastyData.Pregnancy(p.player(), p.spouse(), 0));
+            PlayerService.tick(s.level.getServer());
+            Person child = s.data.state.childrenOf(me.id).get(0);
+            ICitizenData citizen = Citizens.find(s.colony, child.id);
+            s.check(citizen != null && citizen.isChild() && citizen.getName().endsWith(" Lion") && citizen.getEntity().isPresent(), "The child is not a citizen of the house");
+            s.check(child.parents().toList().contains(s.person(love).id) && child.houseGeneration == 2, "Wrong parents");
+            s.check(s.house().ruler == null, "A child took the throne from the regent");
+            citizen.setIsChild(false);
+            s.check(child.id.equals(s.house().ruler), "The grown child was not crowned");
+            Views.openTree(s.player, child);
+            Views.sendCitizen(s.player, love, null);
+            s.done();
+        });
+    }
+
+    /** 시민이 플레이어를 따라오고, 기다리고, 돌려보내면 하던 일로 돌아간다. */
+    @GameTest(template = EMPTY, timeoutTicks = 400, batch = "citizensFollow")
+    public static void citizensFollow(GameTestHelper helper) {
+        Scene s = scene(helper);
+        ICitizenData friend = s.citizen("Fay Reed", true);
+        helper.runAfterDelay(10, () -> {
+            Entity entity = friend.getEntity().orElseThrow();
+            SocialService.act(s.player, friend, Deed.FOLLOW);
+            s.check(SocialService.obstacle(s.data, s.player, friend, Deed.FOLLOW) != null && SocialService.obstacle(s.data, s.player, friend, Deed.RELEASE) == null, "Not following");
+            s.player.setPos(s.center.getX() - 12, s.center.getY(), s.center.getZ() - 12);
+            helper.runAfterDelay(200, () -> {
+                s.check(entity.distanceTo(s.player) < 7, "The citizen did not follow: " + entity.distanceTo(s.player));
+                SocialService.act(s.player, friend, Deed.STAY);
+                s.player.setPos(s.center.getX() + 2, s.center.getY(), s.center.getZ() + 2);
+                BlockPos before = entity.blockPosition();
+                helper.runAfterDelay(80, () -> {
+                    s.check(entity.blockPosition().closerThan(before, 3), "The citizen did not wait");
+                    s.player.setPos(entity.getX(), entity.getY(), entity.getZ());
+                    SocialService.act(s.player, friend, Deed.RELEASE);
+                    s.check(SocialService.obstacle(s.data, s.player, friend, Deed.FOLLOW) == null, "Not released");
+                    s.done();
+                });
+            });
+        });
+    }
+
+    /** 플레이어는 죽지 않고도 다 자란 자손의 삶으로 옮겨 가고, 원래 사람은 시민으로 남는다. */
+    @GameTest(template = EMPTY, timeoutTicks = 200, batch = "livingPlayerMovesToAChild")
+    public static void livingPlayerMovesToAChild(GameTestHelper helper) {
+        Scene s = scene(helper);
+        s.ok(PlayerService.found(s.player, "Lion", false, false));
+        Person first = s.data.played(s.player.getUUID());
+        ICitizenData stranger = s.citizen("Sam Stone", false);
+        UUID id = UUID.randomUUID();
+        Person next = s.data.state.addChild(id, "Leo Lion", false, genome(70, 1), first, null);
+        next.colony = Citizens.key(s.colony);
+        ICitizenData child = Citizens.create(s.colony, "Leo Lion", false, true, id);
+        // 더 멀면 엔티티를 받지 않는 청크에 걸릴 수 있다
+        Citizens.spawn(s.colony, child, s.center.offset(2, 0, 2));
+        helper.runAfterDelay(5, () -> {
+            s.check(SocialService.obstacle(s.data, s.player, stranger, Deed.BECOME).getString().isEmpty(), "A stranger can be taken over");
+            Component young = SocialService.obstacle(s.data, s.player, child, Deed.BECOME);
+            s.check(young != null && !young.getString().isEmpty(), "A child can be taken over");
+            child.setIsChild(false);
+            s.check(next.id.equals(s.house().ruler), "The grown child does not rule");
+            Component answer = SocialService.act(s.player, child, Deed.BECOME);
+            ICitizenData left = Citizens.find(s.colony, first.id);
+            s.check(s.data.played(s.player.getUUID()) == next && next.player && Citizens.find(s.colony, id) == null, "The player did not move: " + answer);
+            s.check(first.alive && !first.player && left != null && left.getEntity().isPresent(), "The old self did not stay");
+            s.check(first.id.equals(s.house().ruler), "The throne stayed empty");
+
+            // 수명이 있으면 옮겨 간 사람이 바로 다스린다
+            s.ok(PlayerService.setMortal(s.player, true));
+            Person last = s.data.state.addChild(UUID.randomUUID(), "Lia Lion", true, genome(60, 0), next, null);
+            last.colony = next.colony;
+            ICitizenData daughter = Citizens.create(s.colony, "Lia Lion", true, false, last.id);
+            Citizens.spawn(s.colony, daughter, s.player.blockPosition());
+            helper.runAfterDelay(5, () -> {
+                int prestige = s.house().prestige;
+                SocialService.act(s.player, daughter, Deed.BECOME);
+                s.check(last.id.equals(s.house().ruler) && s.house().prestige == prestige && next.alive, "The mortal player did not take the throne");
+                s.done();
+            });
+        });
+    }
+
+    /** 수명이 있는 플레이어는 늙어 죽으면 후계자를 이어받는다. 방식은 나중에도 바꿀 수 있다. */
+    @GameTest(template = EMPTY, timeoutTicks = 200, batch = "mortalPlayerBecomesTheHeir")
+    public static void mortalPlayerBecomesTheHeir(GameTestHelper helper) {
+        Scene s = scene(helper);
+        s.ok(PlayerService.found(s.player, "Lion", false, true));
+        Person first = s.data.played(s.player.getUUID());
+        s.check(first.id.equals(s.house().ruler), "The mortal player does not rule");
+        UUID id = UUID.randomUUID();
+        Person heir = s.data.state.addChild(id, "Leo Lion", true, genome(100, 3), first, null);
+        heir.colony = Citizens.key(s.colony);
+        ICitizenData citizen = Citizens.create(s.colony, "Leo Lion", true, false, id);
+        Citizens.spawn(s.colony, citizen, s.center.offset(5, 0, 5));
+        helper.runAfterDelay(5, () -> {
+            CompoundTag look = Looks.of(s.data, s.level, citizen);
+            float health = s.player.getMaxHealth();
+            first.age = Long.MAX_VALUE / 2;
+            PlayerService.succeed(s.player);
+            s.check(!first.alive && s.data.played(s.player.getUUID()) == heir && heir.id.equals(s.house().ruler), "The player did not become the heir");
+            s.check(Citizens.find(s.colony, id) == null, "The heir is still a separate citizen");
+            s.check(s.player.getMaxHealth() > health, "The heir's gifts have no effect");
+            CompoundTag worn = McaBridge.playerLook(s.player);
+            s.check(worn != null && worn.getString("Skin").equals(look.getString("Skin")) && McaBridge.isFemale(s.player), "The player does not look like the heir");
+            s.check("Leo Lion".equals(PlayerService.displayName(s.player)), "Wrong name");
+
+            // 후계자가 없으면 먼 친척이 되고 위신을 잃는다
+            s.house().prestige = 100;
+            PlayerService.succeed(s.player);
+            Person relative = s.data.played(s.player.getUUID());
+            s.check(relative != heir && relative.id.equals(s.house().ruler) && s.house().prestige == 70, "No distant relative");
+
+            s.ok(PlayerService.setMortal(s.player, false));
+            s.check(s.house().ruler == null && s.data.state.regent(s.house()) == relative && s.player.getMaxHealth() == 20, "Immortality did not work");
+            s.ok(PlayerService.setMortal(s.player, true));
+            s.check(relative.id.equals(s.house().ruler), "Mortality did not work");
+            DynastyData copy = DynastyData.load(s.data.save(new CompoundTag()));
+            s.check(copy.roles.get(s.player.getUUID()).mortal && copy.played(s.player.getUUID()).player && copy.looks.containsKey(heir.id), "The role was not saved");
+            s.done();
+        });
+    }
+
+    /** 가문 사람은 늙어 죽고, 가문 밖의 시민은 늙지 않는다. */
+    @GameTest(template = EMPTY, timeoutTicks = 200, batch = "membersDieOfOldAge")
+    public static void membersDieOfOldAge(GameTestHelper helper) {
+        Scene s = scene(helper);
+        ICitizenData ruler = s.citizen("Rex Oak", false);
+        ICitizenData commoner = s.citizen("Bo Mill", false);
+        s.ok(DynastyService.found(ruler, null));
+        Person old = s.person(ruler);
+        Person other = s.person(commoner);
+        helper.runAfterDelay(5, () -> {
+            old.age = 1000 * Life.DAY;
+            PlayerService.tick(s.level.getServer());
+            s.check(!old.alive, "The ruler did not die of old age");
+            s.check(other.alive && other.age == 0, "A commoner aged");
+            helper.runAfterDelay(40, () -> {
+                s.check(Citizens.find(s.colony, old.id) == null, "The dead ruler is still a citizen");
+                s.done();
+            });
+        });
+    }
+
+    /** 가까운 친척과 이미 결혼한 사람은 거절한다. */
+    @GameTest(template = EMPTY, batch = "marriageRules")
+    public static void marriageRules(GameTestHelper helper) {
+        Scene s = scene(helper);
+        ICitizenData a = gifted(s, "Ann Reed", true, 40, 0);
+        ICitizenData b = gifted(s, "Bob Reed", false, 40, 0);
+        ICitizenData c = s.citizen("Cid Reed", false);
+        UUID id = UUID.randomUUID();
+        s.data.state.addChild(id, "Cid Reed", false, genome(40, 0), s.person(a), s.person(b)).colony = Citizens.key(s.colony);
+        ((PersonHolder) c).colonydynasty$setPerson(id);
+        s.refused(DynastyService.marry(a, a));
+        s.refused(DynastyService.marry(a, c));
+        ItemStack contract = new ItemStack(ModItems.CONTRACT.get());
+        ItemActions.use(s.player, contract, a.getEntity().orElseThrow());
+        ItemActions.use(s.player, contract, b.getEntity().orElseThrow());
+        s.check(contract.isEmpty() && a.getPartner() == b && b.getPartner() == a, "The contract did not marry them");
+        s.refused(DynastyService.marry(a, s.citizen("Dan Hill", false)));
+        s.done();
+    }
+
+    /** 재능이 높을수록 경험치를 더 얻는다. */
+    @GameTest(template = EMPTY, batch = "giftedCitizensLearnFaster")
+    public static void giftedCitizensLearnFaster(GameTestHelper helper) {
+        Scene s = scene(helper);
+        ICitizenData gifted = gifted(s, "Gia Sky", true, 100, 3);
+        ICitizenData slow = gifted(s, "Sam Mud", false, 10, -1);
+        for (ICitizenData citizen : List.of(gifted, slow)) {
+            citizen.getCitizenSkillHandler().init(1);
+            citizen.getCitizenSkillHandler().addXpToSkill(Skill.Mana, 0.5, citizen);
+        }
+        double fast = gifted.getCitizenSkillHandler().getSkills().get(Skill.Mana).getExperience();
+        double weak = slow.getCitizenSkillHandler().getSkills().get(Skill.Mana).getExperience();
+        s.check(Math.abs(fast - 0.85) < 1e-6 && Math.abs(weak - 0.255) < 1e-6, "Experience was " + fast + " and " + weak);
+        s.done();
+    }
+
+    /** 명령어와 조합법. */
+    @GameTest(template = EMPTY, batch = "commands")
+    public static void commands(GameTestHelper helper) {
+        Scene s = scene(helper);
+        ICitizenData ruler = s.citizen("Cora Vale", true);
+        s.ok(DynastyService.found(ruler, null));
+        var commands = s.level.getServer().getCommands();
+        var source = s.player.createCommandSourceStack().withPermission(2);
+        commands.performPrefixedCommand(source, "dynasty law merit");
+        commands.performPrefixedCommand(source, "dynasty name House of Vale");
+        commands.performPrefixedCommand(source, "dynasty prestige 600");
+        commands.performPrefixedCommand(source, "dynasty");
+        commands.performPrefixedCommand(source, "dynasty members");
+        commands.performPrefixedCommand(source, "dynasty inspect " + ruler.getId());
+        House house = s.house();
+        s.check(house.law.key().equals("merit") && house.name.equals("House of Vale") && house.prestige == 600
+                && house.rank().key().equals("duchy"), "Commands had no effect");
+        for (String name : List.of("dynasty_charter", "marriage_contract", "dynasty_chronicle")) {
+            s.check(s.level.getRecipeManager().byKey(new ResourceLocation(ColonyDynasty.MOD_ID, name)).isPresent(), "Missing recipe " + name);
+        }
+        s.done();
+    }
+}

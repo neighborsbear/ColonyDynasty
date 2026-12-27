@@ -1,0 +1,294 @@
+package com.neighborsbear.colonydynasty.world;
+
+import com.neighborsbear.colonydynasty.compat.Citizens;
+import com.neighborsbear.colonydynasty.core.Aptitude;
+import com.neighborsbear.colonydynasty.core.DynastyState;
+import com.neighborsbear.colonydynasty.core.Genome;
+import com.neighborsbear.colonydynasty.core.Heredity;
+import com.neighborsbear.colonydynasty.core.House;
+import com.neighborsbear.colonydynasty.core.Person;
+import com.neighborsbear.colonydynasty.core.Rank;
+import com.neighborsbear.colonydynasty.core.Rules;
+import com.neighborsbear.colonydynasty.platform.ModConfig;
+import com.minecolonies.api.colony.ICitizenData;
+import com.minecolonies.api.colony.IColony;
+import com.minecolonies.api.entity.citizen.Skill;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.player.Player;
+
+import java.util.UUID;
+
+/** 게임에서 일어난 일을 왕조 규칙에 전하고 결과를 게임에 반영한다. 서버 스레드에서만 부른다. */
+public final class DynastyService {
+    /** 플레이어의 행동에 대한 답. 실패 이유나 성공 메시지를 담는다. */
+    public record Result(boolean success, Component message) {
+        static Result fail(String key, Object... args) {
+            return new Result(false, Component.translatable("message.colonydynasty." + key, args).withStyle(ChatFormatting.RED));
+        }
+
+        static Result ok(String key, Object... args) {
+            return new Result(true, Component.translatable("message.colonydynasty." + key, args).withStyle(ChatFormatting.GOLD));
+        }
+    }
+
+    private DynastyService() {
+    }
+
+    static ServerLevel level(IColony colony) {
+        return colony.getWorld() instanceof ServerLevel level ? level : null;
+    }
+
+    public static DynastyData data(IColony colony) {
+        ServerLevel level = level(colony);
+        return level == null ? null : DynastyData.get(level.getServer());
+    }
+
+    // ---- MineColonies에서 오는 일 ----
+
+    /** 정착지에서 아이가 태어났다. 부모는 둘 다 null일 수 있다. */
+    public static void onBirth(ICitizenData child, ICitizenData parentA, ICitizenData parentB) {
+        IColony colony = child.getColony();
+        ServerLevel level = level(colony);
+        if (level == null) {
+            return;
+        }
+        DynastyData data = DynastyData.get(level.getServer());
+        DynastyState state = data.state;
+        Rules rules = ModConfig.rules();
+        House ruling = state.houseOf(Citizens.key(colony));
+
+        if (parentA == null && parentB == null) {
+            addBirthLevels(child, Citizens.person(data, child), state, ruling, rules);
+            return;
+        }
+        Person a = parentA == null ? null : Citizens.person(data, parentA);
+        Person b = parentB == null ? null : Citizens.person(data, parentB);
+        if (a != null && b != null && !b.id.equals(a.partner)) {
+            state.marry(a, b);
+        }
+        born(child, a, parentA == null ? null : Citizens.training(parentA), b, parentB == null ? null : Citizens.training(parentB));
+    }
+
+    /** 새로 태어난 시민을 가계도에 넣는다. 부모 중 하나는 null이어도 된다. */
+    static Person born(ICitizenData child, Person a, double[] trainingA, Person b, double[] trainingB) {
+        IColony colony = child.getColony();
+        DynastyData data = data(colony);
+        DynastyState state = data.state;
+        Rules rules = ModConfig.rules();
+        House ruling = state.houseOf(Citizens.key(colony));
+        Genome genome;
+        if (a != null && b != null) {
+            genome = state.conceive(a, b, trainingA, trainingB, rules, child.getRandom());
+        } else {
+            genome = Heredity.child((a != null ? a : b).genome, Heredity.wild(child.getRandom(), ModConfig.commonerMean()),
+                    a != null ? trainingA : trainingB, new double[Aptitude.COUNT], 0, rules, child.getRandom());
+        }
+        Person person = state.addChild(UUID.randomUUID(), child.getName(), child.isFemale(), genome, a, b);
+        person.adult = false;
+        person.colony = Citizens.key(colony);
+        state.joinHouse(person, ruling);
+        ((PersonHolder) child).colonydynasty$setPerson(person.id);
+        if (person.house != null) {
+            // 가문의 아이는 가문의 성을 쓴다
+            person.name = child.getName().trim().split("\\s+")[0] + " " + state.house(person.house).name;
+            child.setName(person.name);
+        }
+        addBirthLevels(child, person, state, ruling, rules);
+        data.setDirty();
+
+        if (ruling != null && ruling.id.equals(person.house)) {
+            announce(colony, Component.translatable("message.colonydynasty.birth", ruling.name, Texts.person(person),
+                    person.houseGeneration, Texts.traits(person)).withStyle(ChatFormatting.GOLD));
+            addPrestige(colony, data, ruling, rules.prestigeBirth());
+            if (person.genome.hasTopGrade()) {
+                addPrestige(colony, data, ruling, rules.prestigeTopGrade());
+            }
+            fillThrone(colony, data, ruling);
+        }
+        return person;
+    }
+
+    static void addBirthLevels(ICitizenData citizen, Person person, DynastyState state, House ruling, Rules rules) {
+        for (Skill skill : Skill.values()) {
+            int levels = state.birthLevels(person, Aptitude.ofSkill(skill.name()), ruling, rules);
+            citizen.getCitizenSkillHandler().incrementLevel(skill, levels);
+        }
+    }
+
+    public static double learning(ICitizenData citizen, Skill skill) {
+        IColony colony = citizen.getColony();
+        DynastyData data = colony == null ? null : data(colony);
+        if (data == null) {
+            return 1;
+        }
+        return data.state.learning(Citizens.person(data, citizen), Aptitude.ofSkill(skill.name()),
+                data.state.houseOf(Citizens.key(colony)), ModConfig.rules());
+    }
+
+    public static void onAdult(ICitizenData citizen) {
+        IColony colony = citizen.getColony();
+        DynastyData data = data(colony);
+        if (data == null) {
+            return;
+        }
+        Person person = Citizens.person(data, citizen);
+        person.adult = true;
+        data.setDirty();
+        House ruling = data.state.houseOf(Citizens.key(colony));
+        if (ruling != null && ruling.id.equals(person.house)) {
+            announce(colony, Component.translatable("message.colonydynasty.adult", ruling.name, Texts.person(person)).withStyle(ChatFormatting.GOLD));
+            addPrestige(colony, data, ruling, ModConfig.rules().prestigeAdult());
+            fillThrone(colony, data, ruling);
+        }
+    }
+
+    public static void onDeath(ICitizenData citizen) {
+        IColony colony = citizen.getColony();
+        DynastyData data = data(colony);
+        if (data == null || ((PersonHolder) citizen).colonydynasty$getPerson() == null) {
+            return;
+        }
+        Person person = Citizens.person(data, citizen);
+        DynastyState.Succession succession = data.state.die(person, ModConfig.rules());
+        data.setDirty();
+        if (succession == null) {
+            return;
+        }
+        announceSuccession(colony, succession);
+    }
+
+    static void announceSuccession(IColony colony, DynastyState.Succession succession) {
+        Person person = succession.oldRuler();
+        String house = succession.house().name;
+        if (succession.newRuler() != null) {
+            announce(colony, Component.translatable("message.colonydynasty.succession", person.name, house,
+                    Texts.person(succession.newRuler()), succession.house().reigns).withStyle(ChatFormatting.LIGHT_PURPLE));
+        } else if (succession.prestigeLost() == 0) {
+            announce(colony, Component.translatable("message.colonydynasty.regency", person.name, house).withStyle(ChatFormatting.LIGHT_PURPLE));
+        } else {
+            announce(colony, Component.translatable("message.colonydynasty.crisis", person.name, house,
+                    succession.prestigeLost()).withStyle(ChatFormatting.DARK_RED));
+        }
+    }
+
+    public static void onResurrected(ICitizenData citizen) {
+        IColony colony = citizen.getColony();
+        DynastyData data = data(colony);
+        if (data == null) {
+            return;
+        }
+        Person person = Citizens.person(data, citizen);
+        person.alive = true;
+        person.colony = Citizens.key(colony);
+        data.setDirty();
+        fillThrone(colony, data, data.state.houseOf(person.colony));
+    }
+
+    public static void onBuilt(IColony colony, int level) {
+        DynastyData data = data(colony);
+        House ruling = data == null ? null : data.state.houseOf(Citizens.key(colony));
+        if (ruling != null) {
+            addPrestige(colony, data, ruling, ModConfig.rules().prestigeBuildingLevel() * level);
+        }
+    }
+
+    public static void onColonyDeleted(IColony colony) {
+        DynastyData data = data(colony);
+        if (data == null) {
+            return;
+        }
+        String key = Citizens.key(colony);
+        House house = data.state.houseOf(key);
+        if (house != null) {
+            data.state.removeHouse(house);
+        }
+        data.state.people().stream().filter(p -> key.equals(p.colony)).forEach(p -> p.colony = null);
+        data.setDirty();
+    }
+
+    public static void addPrestige(IColony colony, DynastyData data, House house, int amount) {
+        Rank risen = data.state.addPrestige(house, amount);
+        data.setDirty();
+        if (risen != null) {
+            announce(colony, Component.translatable("message.colonydynasty.rank_up", house.name, Texts.rank(risen)).withStyle(ChatFormatting.LIGHT_PURPLE));
+        }
+    }
+
+    static void fillThrone(IColony colony, DynastyData data, House house) {
+        Person crowned = data.state.fillThrone(house);
+        if (crowned != null) {
+            data.setDirty();
+            announce(colony, Component.translatable("message.colonydynasty.crowned", Texts.person(crowned), house.name).withStyle(ChatFormatting.LIGHT_PURPLE));
+        }
+    }
+
+    // ---- 플레이어의 행동 ----
+
+    public static Result found(ICitizenData citizen, String customName) {
+        IColony colony = citizen.getColony();
+        DynastyData data = data(colony);
+        String key = Citizens.key(colony);
+        House current = data.state.houseOf(key);
+        if (canNotReplace(data, current)) {
+            return Result.fail("already_founded", current.name);
+        }
+        if (citizen.isChild()) {
+            return Result.fail("not_adult", citizen.getName());
+        }
+        Person ruler = Citizens.person(data, citizen);
+        String[] words = citizen.getName().trim().split("\\s+");
+        String name = customName != null && !customName.isBlank() ? customName.trim() : words[words.length - 1];
+        House house = data.state.found(UUID.randomUUID(), key, ruler, name);
+        data.setDirty();
+        announce(colony, Component.translatable("message.colonydynasty.founded", ruler.name, house.name).withStyle(ChatFormatting.LIGHT_PURPLE));
+        return Result.ok("founded_self", house.name);
+    }
+
+    /** 통치자도 섭정도 없는 왕조만 새 왕조로 바꿀 수 있다. */
+    static boolean canNotReplace(DynastyData data, House current) {
+        return current != null && (current.ruler != null || data.state.regent(current) != null);
+    }
+
+    public static Result marry(ICitizenData first, ICitizenData second) {
+        if (first == second) {
+            return Result.fail("marry_self");
+        }
+        if (first.getColony() != second.getColony()) {
+            return Result.fail("marry_colony");
+        }
+        if (first.isChild() || second.isChild()) {
+            return Result.fail("not_adult", (first.isChild() ? first : second).getName());
+        }
+        IColony colony = first.getColony();
+        DynastyData data = data(colony);
+        Person a = Citizens.person(data, first);
+        Person b = Citizens.person(data, second);
+        if (taken(first, a) || taken(second, b)) {
+            return Result.fail("already_married", (taken(first, a) ? first : second).getName());
+        }
+        double kinship = data.state.kinship(a, b);
+        if (kinship >= ModConfig.maxKinship()) {
+            return Result.fail("too_close", a.name, b.name, Texts.percent(kinship));
+        }
+        first.setPartner(second.getId());
+        second.setPartner(first.getId());
+        first.markDirty(0);
+        second.markDirty(0);
+        data.state.marry(a, b);
+        data.setDirty();
+        return kinship > 0 ? Result.ok("married_kin", a.name, b.name, Texts.percent(kinship)) : Result.ok("married", a.name, b.name);
+    }
+
+    /** 시민이나 플레이어와 이미 결혼했는지. */
+    static boolean taken(ICitizenData citizen, Person person) {
+        return citizen.getPartner() != null || person.partner != null;
+    }
+
+    public static void announce(IColony colony, Component message) {
+        for (Player player : colony.getMessagePlayerEntities()) {
+            player.sendSystemMessage(message);
+        }
+    }
+}

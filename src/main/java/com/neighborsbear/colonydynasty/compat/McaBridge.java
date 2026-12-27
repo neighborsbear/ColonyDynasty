@@ -1,0 +1,90 @@
+package com.neighborsbear.colonydynasty.compat;
+
+import forge.net.conczin.mca.entity.EntitiesMCA;
+import forge.net.conczin.mca.entity.VillagerEntityMCA;
+import forge.net.conczin.mca.entity.ai.Genetics;
+import forge.net.conczin.mca.entity.ai.relationship.Gender;
+import forge.net.conczin.mca.cobalt.network.NetworkHandler;
+import forge.net.conczin.mca.network.s2c.PlayerDataMessage;
+import forge.net.conczin.mca.resources.ClothingList;
+import forge.net.conczin.mca.server.world.data.PlayerSaveData;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.MobSpawnType;
+
+import java.util.Objects;
+
+/** 서버에서 MCA의 외형 데이터를 다룬다. MCA의 패키지 이름이 마인크래프트 버전마다 달라서 여기 모아 둔다. */
+public final class McaBridge {
+    /** 지금 입은 옷이 어느 직업의 것인지 외형 데이터에 적어 두는 이름. */
+    private static final String OUTFIT = "colonydynastyOutfit";
+
+    private McaBridge() {
+    }
+
+    /** 월드에 넣지 않고 외형을 계산하는 데만 쓰는 주민. */
+    private static VillagerEntityMCA model(ServerLevel level, boolean female) {
+        VillagerEntityMCA villager = Objects.requireNonNull(EntitiesMCA.MALE_VILLAGER.get().create(level));
+        villager.getGenetics().setGender(female ? Gender.FEMALE : Gender.MALE);
+        return villager;
+    }
+
+    private static VillagerEntityMCA model(ServerLevel level, CompoundTag look) {
+        VillagerEntityMCA villager = Objects.requireNonNull(EntitiesMCA.MALE_VILLAGER.get().create(level));
+        villager.readNbtForConversion(look);
+        return villager;
+    }
+
+    /** 새 외형을 만든다. 부모의 외형을 알면 유전자를 섞는다. */
+    public static CompoundTag newLook(ServerLevel level, boolean female, CompoundTag parentA, CompoundTag parentB) {
+        VillagerEntityMCA villager = model(level, female);
+        villager.initialize(MobSpawnType.EVENT);
+        if (parentA != null || parentB != null) {
+            // 한쪽만 알면 다른 쪽은 방금 만든 무작위 유전자다
+            VillagerEntityMCA stranger = model(level, villager.toNbtForConversion());
+            VillagerEntityMCA a = parentA == null ? stranger : model(level, parentA);
+            VillagerEntityMCA b = parentB == null ? stranger : model(level, parentB);
+            villager.getGenetics().combine(a.getGenetics(), b.getGenetics());
+        }
+        villager.setAge(0);
+        CompoundTag look = villager.toNbtForConversion();
+        // 이름은 시민의 것을 쓴다. 남겨 두면 MCA가 이름표를 하나 더 그린다
+        look.putString("villagerName", "");
+        return look;
+    }
+
+    /** 직업에 맞는 옷으로 갈아입힌다. 이미 그 옷이면 look을 그대로 돌려준다. */
+    public static CompoundTag dress(CompoundTag look, boolean female, String profession) {
+        if (look.getString(OUTFIT).equals(profession)) {
+            return look;
+        }
+        CompoundTag dressed = look.copy();
+        dressed.putString("Clothes", ClothingList.getInstance().getPool(female ? Gender.FEMALE : Gender.MALE, profession).pickOne());
+        dressed.putString(OUTFIT, profession);
+        return dressed;
+    }
+
+    /** 플레이어가 MCA에서 정한 외형. 정하지 않았으면 null. */
+    public static CompoundTag playerLook(ServerPlayer player) {
+        PlayerSaveData data = PlayerSaveData.get(player);
+        return data.isEntityDataSet() ? data.getEntityData() : null;
+    }
+
+    /** 플레이어가 MCA에서 정한 성별. 정하지 않았으면 남성으로 본다. */
+    public static boolean isFemale(ServerPlayer player) {
+        CompoundTag look = playerLook(player);
+        return look != null && Genetics.readGender(look) == Gender.FEMALE;
+    }
+
+    /** 플레이어를 이 외형으로 보이게 한다. */
+    public static void wear(ServerPlayer player, CompoundTag look) {
+        PlayerSaveData data = PlayerSaveData.get(player);
+        CompoundTag merged = data.getEntityData();
+        merged.merge(look);
+        merged.putInt("PlayerModel", 0);
+        data.setEntityData(merged);
+        data.setEntityDataSet(true);
+        player.server.getPlayerList().getPlayers().forEach(p -> NetworkHandler.sendToPlayer(new PlayerDataMessage(player.getUUID(), merged), p));
+    }
+}

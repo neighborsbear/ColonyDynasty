@@ -1,0 +1,80 @@
+package com.neighborsbear.colonydynasty.platform;
+
+import com.neighborsbear.colonydynasty.world.Followers;
+import com.neighborsbear.colonydynasty.world.PlayerService;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionResult;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.RegisterCommandsEvent;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.entity.living.LivingDeathEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.entity.player.PlayerInteractEvent;
+import net.minecraftforge.event.server.ServerStoppedEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
+import net.minecraftforge.fml.loading.FMLEnvironment;
+
+/** 로더 이벤트. */
+public final class ModEvents {
+    private ModEvents() {
+    }
+
+    public static void register(IEventBus modBus) {
+        modBus.addListener((FMLCommonSetupEvent event) -> event.enqueueWork(() -> {
+            Net.register();
+            ColonyEvents.register();
+        }));
+        IEventBus bus = MinecraftForge.EVENT_BUS;
+        bus.addListener((RegisterCommandsEvent event) -> DynastyCommand.register(event.getDispatcher()));
+        bus.addListener(ModEvents::onInteract);
+        bus.addListener((ServerStoppedEvent event) -> Followers.clear());
+        // 다른 모드가 죽음을 취소할 수 있으므로 마지막에 듣는다
+        bus.addListener(EventPriority.LOWEST, (LivingDeathEvent event) -> {
+            if (event.getEntity() instanceof ServerPlayer player) {
+                PlayerService.onDeath(player);
+            }
+        });
+        bus.addListener((PlayerEvent.PlayerLoggedInEvent event) -> {
+            if (event.getEntity() instanceof ServerPlayer player) {
+                PlayerService.onRespawn(player);
+            }
+        });
+        bus.addListener((PlayerEvent.PlayerRespawnEvent event) -> {
+            if (event.getEntity() instanceof ServerPlayer player) {
+                PlayerService.onRespawn(player);
+            }
+        });
+        bus.addListener((PlayerEvent.NameFormat event) -> {
+            if (event.getEntity() instanceof ServerPlayer player && player.server != null) {
+                String name = PlayerService.displayName(player);
+                if (name != null) {
+                    event.setDisplayname(Component.literal(name));
+                }
+            }
+        });
+        bus.addListener((TickEvent.ServerTickEvent event) -> {
+            if (event.phase == TickEvent.Phase.END && event.getServer().getTickCount() % PlayerService.INTERVAL == 0) {
+                PlayerService.tick(event.getServer());
+            }
+        });
+        if (FMLEnvironment.dist == Dist.CLIENT) {
+            ClientEvents.register();
+        }
+    }
+
+    /** 시민은 우클릭하면 자기 화면을 연다. 그보다 먼저 가로챈다. */
+    private static void onInteract(PlayerInteractEvent.EntityInteractSpecific event) {
+        if (!ItemActions.accepts(event.getItemStack(), event.getTarget())) {
+            return;
+        }
+        event.setCanceled(true);
+        event.setCancellationResult(InteractionResult.SUCCESS);
+        if (event.getEntity() instanceof ServerPlayer player) {
+            ItemActions.use(player, event.getItemStack(), event.getTarget());
+        }
+    }
+}

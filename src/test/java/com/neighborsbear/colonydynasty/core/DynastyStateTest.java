@@ -1,0 +1,280 @@
+package com.neighborsbear.colonydynasty.core;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.Random;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class DynastyStateTest {
+    private static final double[] NONE = new double[Aptitude.COUNT];
+    private static final double[] FULL = {1, 1, 1, 1};
+    private final DynastyState state = new DynastyState();
+    private final Random random = new Random(42);
+
+    private static Genome genome(int base) {
+        return new Genome(new int[]{base, base, base, base}, new int[4], false);
+    }
+
+    private Person wild(String name, int base) {
+        Person person = state.addWild(UUID.randomUUID(), name, false, false, genome(base));
+        person.colony = "c";
+        return person;
+    }
+
+    private Person child(String name, int base, Person a, Person b) {
+        Person person = state.addChild(UUID.randomUUID(), name, false, genome(base), a, b);
+        person.colony = "c";
+        return person;
+    }
+
+    @Test
+    void kinshipMatchesKnownCoefficients() {
+        Person a = wild("a", 40), b = wild("b", 40), x = wild("x", 40), y = wild("y", 40);
+        Person s1 = child("s1", 40, a, b), s2 = child("s2", 40, a, b), half = child("half", 40, a, x);
+        Person c1 = child("c1", 40, s1, x), c2 = child("c2", 40, s2, y);
+        assertEquals(0, state.kinship(a, b), 1e-9);
+        assertEquals(0.25, state.kinship(s1, s2), 1e-9);
+        assertEquals(0.25, state.kinship(a, s1), 1e-9);
+        assertEquals(0.125, state.kinship(s1, half), 1e-9);
+        assertEquals(0.0625, state.kinship(c1, c2), 1e-9);
+    }
+
+    private double averageAfter(int generations, double[] training, boolean select) {
+        double sum = 0;
+        for (int run = 0; run < 200; run++) {
+            Genome a = genome(40), b = genome(40);
+            for (int g = 0; g < generations; g++) {
+                Genome best = null, second = null;
+                for (int i = 0; i < (select ? 4 : 2); i++) {
+                    Genome kid = Heredity.child(a, b, training, training, 0, Rules.DEFAULT, random);
+                    if (best == null || kid.total() > best.total()) {
+                        second = best;
+                        best = kid;
+                    } else if (second == null || kid.total() > second.total()) {
+                        second = kid;
+                    }
+                }
+                a = best;
+                b = second;
+            }
+            sum += a.total() / 4.0;
+        }
+        return sum / 200;
+    }
+
+    @Test
+    void trainedDynastiesGrowStronger() {
+        double idle = averageAfter(5, NONE, false);
+        double trained = averageAfter(5, FULL, false);
+        double selected = averageAfter(5, FULL, true);
+        assertTrue(trained > idle + 25, trained + " vs " + idle);
+        assertTrue(selected > trained, selected + " vs " + trained);
+    }
+
+    @Test
+    void inbreedingWeakens() {
+        double normal = 0, inbred = 0;
+        for (int i = 0; i < 500; i++) {
+            normal += Heredity.child(genome(60), genome(60), NONE, NONE, 0, Rules.DEFAULT, random).total();
+            inbred += Heredity.child(genome(60), genome(60), NONE, NONE, 0.25, Rules.DEFAULT, random).total();
+        }
+        assertTrue(inbred < normal * 0.7);
+    }
+
+    @Test
+    void eldestLawPrefersTheLineOfTheEldest() {
+        Person ruler = wild("ruler", 40), wife = wild("wife", 40);
+        Person first = child("first", 40, ruler, wife), second = child("second", 90, ruler, wife);
+        House house = state.found(UUID.randomUUID(), "c", ruler, "H");
+        assertEquals(first, state.heir(house));
+        Person grandchild = child("grandchild", 40, first, wild("w", 40));
+        state.die(first, Rules.DEFAULT);
+        assertEquals(grandchild, state.heir(house));
+        house.law = Law.YOUNGEST;
+        assertEquals(second, state.heir(house));
+        house.law = Law.MERIT;
+        assertEquals(second, state.heir(house));
+        house.chosenHeir = grandchild.id;
+        assertEquals(grandchild, state.heir(house));
+    }
+
+    @Test
+    void brotherInheritsWhenRulerIsChildless() {
+        Person founder = wild("founder", 40), wife = wild("wife", 40);
+        Person older = child("older", 40, founder, wife), younger = child("younger", 40, founder, wife);
+        House house = state.found(UUID.randomUUID(), "c", founder, "H");
+        assertEquals(older, state.die(founder, Rules.DEFAULT).newRuler());
+        assertEquals(younger, state.die(older, Rules.DEFAULT).newRuler());
+        assertEquals(40, house.prestige);
+        assertEquals(3, house.reigns);
+    }
+
+    @Test
+    void crisisAndRestoration() {
+        Person ruler = wild("ruler", 40), wife = wild("wife", 40);
+        House house = state.found(UUID.randomUUID(), "c", ruler, "H");
+        Person exile = child("exile", 40, ruler, wife);
+        exile.colony = null;
+        state.addPrestige(house, 100);
+        DynastyState.Succession result = state.die(ruler, Rules.DEFAULT);
+        assertNull(result.newRuler());
+        assertEquals(30, result.prestigeLost());
+        assertEquals(70, house.prestige);
+        assertNull(state.fillThrone(house));
+        exile.colony = "c";
+        assertEquals(exile, state.fillThrone(house));
+    }
+
+    @Test
+    void playerBecomesFounder() {
+        Person player = state.addWild(UUID.randomUUID(), "player", false, true, genome(60));
+        Person spouse = wild("spouse", 40);
+        Person first = child("first", 40, player, spouse), second = child("second", 40, player, spouse);
+        House house = state.found(UUID.randomUUID(), "c", first, "H");
+        assertEquals(player.id, house.founder);
+        assertEquals(house.id, second.house);
+        assertEquals(2, second.houseGeneration);
+        assertNull(spouse.house);
+        assertEquals(second, state.heir(house));
+    }
+
+    @Test
+    void memberOfAnotherHouseBranchesOff() {
+        Person ruler = wild("ruler", 40), wife = wild("wife", 40);
+        House old = state.found(UUID.randomUUID(), "c", ruler, "Old");
+        Person settler = child("settler", 40, ruler, wife);
+        Person son = child("son", 40, settler, wild("w", 40)), left = child("left", 40, settler, wild("w2", 40));
+        settler.colony = "d";
+        son.colony = "d";
+        House branch = state.found(UUID.randomUUID(), "d", settler, "Branch");
+        assertEquals(branch.id, settler.house);
+        assertEquals(1, settler.houseGeneration);
+        assertEquals(son, state.heir(branch));
+        assertEquals(old.id, left.house);
+        assertEquals(left, state.heir(old));
+    }
+
+    @Test
+    void refoundingReplacesTheOldHouse() {
+        Person ruler = wild("ruler", 40), other = wild("other", 40);
+        House old = state.found(UUID.randomUUID(), "c", ruler, "Old");
+        House fresh = state.found(UUID.randomUUID(), "c", other, "New");
+        assertNull(state.house(old.id));
+        assertNull(ruler.house);
+        assertEquals(fresh, state.houseOf("c"));
+    }
+
+    @Test
+    void strongerPeopleLearnFasterAndRankHelps() {
+        Person weak = wild("weak", 20), strong = wild("strong", 100);
+        House house = state.found(UUID.randomUUID(), "c", strong, "H");
+        assertTrue(state.learning(weak, Aptitude.MIGHT, null, Rules.DEFAULT) < 1);
+        double before = state.learning(strong, Aptitude.MIGHT, house, Rules.DEFAULT);
+        assertEquals(12, state.birthLevels(strong, Aptitude.MIGHT, house, Rules.DEFAULT));
+        assertEquals(Rank.COUNTY, state.addPrestige(house, 150));
+        assertNull(state.addPrestige(house, 1));
+        assertTrue(state.learning(strong, Aptitude.MIGHT, house, Rules.DEFAULT) > before);
+        assertEquals(13, state.birthLevels(strong, Aptitude.MIGHT, house, Rules.DEFAULT));
+    }
+
+    private Person player(String name) {
+        Person person = state.addWild(UUID.randomUUID(), name, false, true, genome(60));
+        person.colony = "c";
+        return person;
+    }
+
+    @Test
+    void immortalFounderIsRegentUntilAnAdultHeir() {
+        Person founder = player("founder");
+        House house = state.foundAsPlayer(UUID.randomUUID(), "c", founder, "H", false);
+        state.addPrestige(house, 100);
+        assertEquals(founder, state.regent(house));
+        Person kid = child("kid", 40, founder, wild("wife", 40));
+        kid.adult = false;
+        assertNull(state.fillThrone(house));
+        kid.adult = true;
+        assertEquals(kid, state.fillThrone(house));
+        assertNull(state.regent(house));
+        // 자손이 모두 죽어도 시조가 섭정하므로 위신을 잃지 않는다
+        assertEquals(0, state.die(kid, Rules.DEFAULT).prestigeLost());
+        assertEquals(100, house.prestige);
+        assertEquals(founder, state.regent(house));
+    }
+
+    @Test
+    void mortalPlayerLivesOnAsTheHeir() {
+        Person founder = player("founder");
+        House house = state.foundAsPlayer(UUID.randomUUID(), "c", founder, "H", true);
+        assertEquals(founder.id, house.ruler);
+        Person kid = child("kid", 40, founder, wild("wife", 40));
+        Person next = state.nextLife(founder);
+        assertEquals(kid, next);
+        state.passOn(founder, next, null, null, null, Rules.DEFAULT);
+        assertTrue(kid.player && !founder.player && !founder.alive);
+        assertEquals(kid.id, house.ruler);
+        assertEquals(2, house.reigns);
+        // 후계자가 없으면 먼 친척으로 이어진다
+        assertNull(state.nextLife(kid));
+        UUID relative = UUID.randomUUID();
+        state.passOn(kid, null, relative, "relative", genome(40), Rules.DEFAULT);
+        assertEquals(relative, house.ruler);
+        assertEquals(3, state.person(relative).houseGeneration);
+        assertTrue(state.person(relative).player);
+    }
+
+    @Test
+    void peopleGrowOldAndDie() {
+        for (int i = 0; i < 500; i++) {
+            long life = Life.lifespan(wild("p" + i, 1 + i % 100), 400, 0.2);
+            assertTrue(life >= 320 * Life.DAY && life <= 480 * Life.DAY, "life " + life);
+        }
+        Person person = wild("old", 50);
+        long life = Life.lifespan(person, 400, 0.2);
+        person.age = life * 7 / 10;
+        assertTrue(Life.grow(person, 400, 0.2, life / 5));
+        assertTrue(!Life.grow(person, 400, 0.2, 1) && !Life.over(person, 400, 0.2));
+        Life.grow(person, 400, 0.2, life);
+        assertTrue(Life.over(person, 400, 0.2) && !Life.over(person, 0, 0.2));
+    }
+
+    @Test
+    void personalityDecidesWhatWorks() {
+        int liked = 0, disliked = 0;
+        for (int i = 0; i < 300; i++) {
+            liked += new Bond(0).talk(Deed.JOKE, Personality.JOVIAL, 5, random);
+            disliked += new Bond(0).talk(Deed.JOKE, Personality.STERN, 5, random);
+        }
+        assertTrue(liked > 300 * 3 && disliked < 0, liked + " vs " + disliked);
+        Bond bond = new Bond(95);
+        bond.today(1);
+        bond.gift(10, 0, Personality.GREEDY);
+        assertEquals(Bond.LIMIT, bond.opinion);
+        assertTrue(bond.gifted);
+        bond.today(2);
+        assertTrue(!bond.gifted);
+    }
+
+    @Test
+    void ancestorsReachTheFounder() {
+        Person founder = wild("founder", 50);
+        Person person = founder;
+        for (int i = 0; i < 30; i++) {
+            person = state.addChild(UUID.randomUUID(), "g" + i, false, person.genome, person, wild("spouse" + i, 50));
+        }
+        assertEquals(2, state.ancestors(person, 1).size());
+        assertTrue(state.ancestors(person, 30).contains(founder));
+        assertTrue(state.ancestors(person, 31).isEmpty());
+        assertEquals(java.util.List.of(1, 5, 6), DynastyState.pick(java.util.List.of(1, 2, 5, 6), 3, n -> n > 4));
+    }
+
+    @Test
+    void everyoneLikesOneKindOfGift() {
+        for (int i = 0; i < 200; i++) {
+            UUID id = UUID.randomUUID();
+            assertTrue(Gift.favorite(id) != Gift.disliked(id));
+            assertTrue(Gift.taste(id, Gift.favorite(id)) > 0 && Gift.taste(id, Gift.disliked(id)) < 0);
+        }
+    }
+}

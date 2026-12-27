@@ -1,0 +1,306 @@
+package com.neighborsbear.colonydynasty.world;
+
+import com.minecolonies.api.colony.ICitizenData;
+import com.minecolonies.api.colony.IColony;
+import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
+import com.neighborsbear.colonydynasty.compat.Citizens;
+import com.neighborsbear.colonydynasty.compat.McaBridge;
+import com.neighborsbear.colonydynasty.core.Bond;
+import com.neighborsbear.colonydynasty.core.Deed;
+import com.neighborsbear.colonydynasty.core.DynastyState;
+import com.neighborsbear.colonydynasty.core.Gift;
+import com.neighborsbear.colonydynasty.core.Heredity;
+import com.neighborsbear.colonydynasty.core.House;
+import com.neighborsbear.colonydynasty.core.Life;
+import com.neighborsbear.colonydynasty.core.Person;
+import com.neighborsbear.colonydynasty.core.Personality;
+import com.neighborsbear.colonydynasty.platform.ModConfig;
+import com.neighborsbear.colonydynasty.platform.ModItems;
+import com.neighborsbear.colonydynasty.world.DynastyData.Pregnancy;
+import com.neighborsbear.colonydynasty.world.DynastyData.Role;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.world.item.ArmorItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.ProjectileWeaponItem;
+import net.minecraft.world.item.Rarity;
+import net.minecraft.world.item.TieredItem;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.UUID;
+
+/** 플레이어와 시민의 관계: 대화, 선물, 구애, 결혼, 아이. */
+public final class SocialService {
+    /** 이보다 멀면 이야기할 수 없다. */
+    private static final double REACH = 16;
+    private static final int LINES = 3;
+    private static final Map<Item, Integer> TREASURES = Map.of(
+            Items.DIAMOND, 14, Items.EMERALD, 10, Items.GOLD_INGOT, 8, Items.AMETHYST_SHARD, 6, Items.POPPY, 4,
+            Items.CAKE, 9, Items.COOKIE, 4, Items.GOLDEN_APPLE, 15, Items.BOOK, 5, Items.NETHERITE_INGOT, 25);
+
+    private static final Map<Item, Gift> KINDS = new HashMap<>();
+
+    static {
+        List.of(Items.CAKE, Items.COOKIE, Items.PUMPKIN_PIE, Items.HONEY_BOTTLE, Items.SWEET_BERRIES, Items.GOLDEN_APPLE).forEach(i -> KINDS.put(i, Gift.SWEETS));
+        List.of(Items.DIAMOND, Items.EMERALD, Items.GOLD_INGOT, Items.AMETHYST_SHARD, Items.LAPIS_LAZULI, Items.QUARTZ).forEach(i -> KINDS.put(i, Gift.JEWELS));
+        List.of(Items.BOOK, Items.WRITABLE_BOOK, Items.WRITTEN_BOOK, Items.ENCHANTED_BOOK, Items.MAP, Items.FILLED_MAP).forEach(i -> KINDS.put(i, Gift.BOOKS));
+    }
+
+    private SocialService() {
+    }
+
+    /** 역할이 없는 플레이어도 이야기는 할 수 있다. 처음 말을 걸 때 사람 기록을 만든다. */
+    public static Person personOf(DynastyData data, ServerPlayer player) {
+        Person known = data.played(player.getUUID());
+        if (known != null) {
+            return known;
+        }
+        UUID id = UUID.randomUUID();
+        Role role = new Role();
+        role.person = id;
+        data.roles.put(player.getUUID(), role);
+        Person person = data.state.addWild(id, player.getGameProfile().getName(), McaBridge.isFemale(player), true, Heredity.wild(new Random(), ModConfig.playerMean()));
+        Looks.adopt(data, player, person);
+        data.setDirty();
+        return person;
+    }
+
+    public static Bond bond(DynastyData data, Person player, Person citizen) {
+        return data.bonds.computeIfAbsent(player.id, k -> new HashMap<>()).computeIfAbsent(citizen.id, k -> {
+            DynastyState state = data.state;
+            boolean family = citizen.id.equals(player.partner) || player.parents().anyMatch(citizen.id::equals)
+                    || citizen.parents().anyMatch(player.id::equals);
+            House house = state.house(player.house);
+            return new Bond(family ? 40 : player.house != null && player.house.equals(citizen.house) ? 15
+                    : house == null ? 0 : house.rank().ordinal() * 3);
+        });
+    }
+
+    private static boolean married(Person player, Person citizen) {
+        return citizen.id.equals(player.partner);
+    }
+
+    /** 지금 이 일을 할 수 없는 이유. 할 수 있으면 null, 아예 보여 주지 않을 일이면 빈 글. */
+    public static Component obstacle(DynastyData data, ServerPlayer player, ICitizenData citizen, Deed deed) {
+        Person me = personOf(data, player);
+        Person other = Citizens.person(data, citizen);
+        Bond bond = bond(data, me, other);
+        bond.today(player.server.overworld().getGameTime() / Life.DAY);
+        Component hidden = Component.empty();
+        boolean child = citizen.isChild();
+        boolean kin = data.state.kinship(me, other) >= ModConfig.maxKinship();
+        House house = data.state.houseOf(Citizens.key(citizen.getColony()));
+        return switch (deed) {
+            case CHAT, JOKE, STORY, PRAISE -> bond.tired() ? why("tired") : null;
+            case GIFT -> bond.gifted ? why("gifted") : player.getMainHandItem().isEmpty() ? why("empty_hand") : null;
+            case HUG -> bond.tired() ? why("tired") : bond.opinion < Bond.HUG ? why("opinion", Bond.HUG) : null;
+            case KISS -> child || kin || !married(me, other) ? hidden : bond.tired() ? why("tired") : bond.opinion < Bond.FLIRT ? why("opinion", Bond.FLIRT) : null;
+            case FOLLOW, STAY -> (deed == Deed.FOLLOW ? Followers.follows(other.id) : Followers.stays(other.id)) ? hidden
+                    : citizen.getColony().getRaiderManager().isRaided() ? why("raid")
+                    : bond.opinion < Bond.FOLLOW && !Citizens.canManage(player, citizen.getColony()) ? why("opinion", Bond.FOLLOW) : null;
+            case RELEASE -> Followers.follows(other.id) || Followers.stays(other.id) ? null : hidden;
+            case FLIRT -> child || kin ? hidden : bond.tired() ? why("tired") : bond.opinion < Bond.FLIRT ? why("opinion", Bond.FLIRT) : null;
+            case PROPOSE -> child || kin || married(me, other) ? hidden
+                    : me.partner != null ? why("you_married") : DynastyService.taken(citizen, other) ? why("they_married")
+                    : bond.opinion < Bond.PROPOSE ? why("opinion", Bond.PROPOSE)
+                    : contract(player).isEmpty() ? why("contract") : null;
+            case CHILD -> !married(me, other) || me.female == other.female ? hidden
+                    : data.pregnancies.stream().anyMatch(p -> p.player().equals(me.id)) ? why("expecting")
+                    : now(player.server) < data.roles.get(player.getUUID()).nextChild ? why("too_soon")
+                    : bond.opinion < Bond.CHILD ? why("opinion", Bond.CHILD)
+                    : full(citizen.getColony()) ? why("full") : null;
+            case DIVORCE -> married(me, other) ? null : hidden;
+            case HEIR -> house == null || !house.id.equals(other.house) || other.id.equals(house.ruler) || !Citizens.canManage(player, citizen.getColony())
+                    ? hidden : other.id.equals(house.chosenHeir) ? why("is_heir") : null;
+            case BECOME -> !data.state.descends(other, me) ? hidden : child ? why("young") : null;
+            case TREE -> null;
+        };
+    }
+
+    private static Component why(String key, Object... args) {
+        return Component.translatable("why.colonydynasty." + key, args);
+    }
+
+    private static long now(MinecraftServer server) {
+        return server.overworld().getGameTime();
+    }
+
+    private static boolean full(IColony colony) {
+        return colony.getCitizenManager().getCurrentCitizenCount() >= colony.getCitizenManager().getMaxCitizens();
+    }
+
+    private static ItemStack contract(ServerPlayer player) {
+        for (ItemStack stack : player.getInventory().items) {
+            if (stack.is(ModItems.CONTRACT.get())) {
+                return stack;
+            }
+        }
+        return player.getAbilities().instabuild ? new ItemStack(ModItems.CONTRACT.get()) : ItemStack.EMPTY;
+    }
+
+    /** 시민에게 무언가를 한다. 시민의 대답을 돌려준다. */
+    public static Component act(ServerPlayer player, ICitizenData citizen, Deed deed) {
+        DynastyData data = DynastyData.get(player.server);
+        AbstractEntityCitizen entity = citizen.getEntity().orElse(null);
+        if (entity == null || entity.level() != player.level() || entity.distanceToSqr(player) > REACH * REACH) {
+            return why("far").copy().withStyle(ChatFormatting.RED);
+        }
+        Component obstacle = obstacle(data, player, citizen, deed);
+        if (obstacle != null) {
+            return obstacle.copy().withStyle(ChatFormatting.RED);
+        }
+        Person me = personOf(data, player);
+        Person other = Citizens.person(data, citizen);
+        Bond bond = bond(data, me, other);
+        Personality personality = Personality.of(other.id);
+        data.setDirty();
+        return switch (deed) {
+            case CHAT, JOKE, STORY, PRAISE, HUG, FLIRT, KISS -> {
+                int change = bond.talk(deed, personality, mood(citizen), citizen.getRandom());
+                yield say(deed.key() + (change > 0 ? ".good" : ".bad"), citizen, change);
+            }
+            case GIFT -> {
+                ItemStack stack = player.getMainHandItem();
+                int change = bond.gift(value(stack), Gift.taste(other.id, kind(stack)), personality);
+                if (!player.getAbilities().instabuild) {
+                    stack.shrink(1);
+                }
+                yield say(change > 4 ? "gift.good" : "gift.bad", citizen, change);
+            }
+            case FOLLOW, STAY -> {
+                Followers.order(other.id, player, deed == Deed.STAY);
+                yield say(deed.key(), citizen, 0);
+            }
+            case RELEASE -> {
+                Followers.release(other.id);
+                yield say(deed.key(), citizen, 0);
+            }
+            case PROPOSE -> {
+                contract(player).shrink(1);
+                data.state.marry(me, other);
+                bond.change(20);
+                DynastyService.announce(citizen.getColony(), Component.translatable("message.colonydynasty.married", me.name, other.name).withStyle(ChatFormatting.LIGHT_PURPLE));
+                yield say("propose", citizen, 20);
+            }
+            case CHILD -> {
+                data.pregnancies.add(new Pregnancy(me.id, other.id, now(player.server) + ModConfig.pregnancyDays() * Life.DAY));
+                yield say("child", citizen, 0);
+            }
+            case DIVORCE -> {
+                me.partner = null;
+                other.partner = null;
+                bond.change(-60);
+                yield say("divorce", citizen, -60);
+            }
+            case HEIR -> {
+                data.state.houseOf(Citizens.key(citizen.getColony())).chosenHeir = other.id;
+                bond.change(10);
+                yield say("heir", citizen, 10);
+            }
+            case BECOME -> {
+                PlayerService.handOver(player, citizen);
+                yield Component.empty();
+            }
+            case TREE -> Component.empty();
+        };
+    }
+
+    /** 시민의 기분. MineColonies의 행복도(0~10)를 그대로 쓴다. */
+    static double mood(ICitizenData citizen) {
+        return citizen.getCitizenHappinessHandler().getHappiness(citizen.getColony(), citizen);
+    }
+
+    /** 선물의 종류. 어디에도 속하지 않으면 null. */
+    static Gift kind(ItemStack stack) {
+        if (stack.is(ItemTags.FLOWERS)) {
+            return Gift.FLOWERS;
+        }
+        if (stack.is(ItemTags.MUSIC_DISCS) || stack.is(Items.NOTE_BLOCK) || stack.is(Items.JUKEBOX) || stack.is(Items.GOAT_HORN)) {
+            return Gift.MUSIC;
+        }
+        if (stack.getItem() instanceof TieredItem || stack.getItem() instanceof ArmorItem || stack.getItem() instanceof ProjectileWeaponItem || stack.is(Items.SHIELD)) {
+            return Gift.ARMS;
+        }
+        return KINDS.get(stack.getItem());
+    }
+
+    static int value(ItemStack stack) {
+        int base = TREASURES.getOrDefault(stack.getItem(), 2);
+        return stack.getRarity() == Rarity.COMMON ? base : Math.max(base, 6 + 4 * stack.getRarity().ordinal());
+    }
+
+    /** 시민의 말. 같은 상황에도 여러 대답이 있다. */
+    private static Component say(String key, ICitizenData citizen, int change) {
+        boolean single = !key.contains(".");
+        MutableComponent line = Component.translatable("say.colonydynasty." + key + (single ? "" : "." + (1 + citizen.getRandom().nextInt(LINES))));
+        return change == 0 ? line : line.append(Component.literal(String.format(" (%+d)", change)).withStyle(change > 0 ? ChatFormatting.DARK_GREEN : ChatFormatting.DARK_RED));
+    }
+
+    /** 플레이어의 아이가 배우자 곁에서 시민으로 태어난다. */
+    static void birth(DynastyData data, MinecraftServer server, Pregnancy pregnancy) {
+        Person me = data.state.person(pregnancy.player());
+        Person spouse = data.state.person(pregnancy.spouse());
+        IColony colony = spouse == null || !spouse.alive ? null : Citizens.byKey(spouse.colony);
+        ICitizenData partner = colony == null ? null : Citizens.find(colony, spouse.id);
+        if (me == null || partner == null) {
+            // 배우자가 세상을 떠났거나, 플레이어가 배우자를 이어받았다
+            data.pregnancies.remove(pregnancy);
+            data.setDirty();
+            return;
+        }
+        BlockPos pos = partner.getEntity().map(e -> e.blockPosition()).orElse(null);
+        if (pos == null || full(colony)) {
+            return; // 자리가 날 때까지 기다린다
+        }
+        data.pregnancies.remove(pregnancy);
+        Map.Entry<UUID, Role> role = data.roleOf(me);
+        ServerPlayer player = role == null ? null : server.getPlayerList().getPlayer(role.getKey());
+        if (role != null) {
+            role.getValue().nextChild = now(server) + ModConfig.childCooldownDays() * Life.DAY;
+        }
+        boolean female = new Random().nextBoolean();
+        ICitizenData child = Citizens.create(colony, "", female, true, null);
+        child.getCitizenSkillHandler().init(colony, partner, partner, new Random());
+        child.generateName(new Random(), me.name, spouse.name, colony.getCitizenNameFile());
+        child.setParents(me.name, spouse.name);
+        partner.addChildren(child.getId());
+        for (Person sibling : data.state.childrenOf(spouse.id)) {
+            ICitizenData known = Citizens.find(colony, sibling.id);
+            if (known != null) {
+                known.addSiblings(child.getId());
+                child.addSiblings(known.getId());
+            }
+        }
+        DynastyService.born(child, me, PlayerService.training(player), spouse, Citizens.training(partner));
+        Citizens.spawn(colony, child, pos);
+        if (player != null) {
+            player.sendSystemMessage(Component.translatable("message.colonydynasty.your_child", child.getName()).withStyle(ChatFormatting.LIGHT_PURPLE));
+        }
+    }
+
+    /** 플레이어의 배우자는 다른 시민과 아이를 갖지 않는다. */
+    public static List<ICitizenData> withoutPlayersPartners(List<ICitizenData> citizens) {
+        if (citizens.isEmpty()) {
+            return citizens;
+        }
+        DynastyData data = DynastyService.data(citizens.get(0).getColony());
+        if (data == null) {
+            return citizens;
+        }
+        return new java.util.ArrayList<>(citizens.stream().filter(citizen -> {
+            Person person = data.state.person(((PersonHolder) citizen).colonydynasty$getPerson());
+            Person partner = person == null ? null : data.state.person(person.partner);
+            return partner == null || !partner.player;
+        }).toList());
+    }
+}

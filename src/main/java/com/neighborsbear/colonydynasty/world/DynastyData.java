@@ -1,0 +1,225 @@
+package com.neighborsbear.colonydynasty.world;
+
+import com.neighborsbear.colonydynasty.core.Bond;
+import com.neighborsbear.colonydynasty.core.DynastyState;
+import com.neighborsbear.colonydynasty.core.Genome;
+import com.neighborsbear.colonydynasty.core.House;
+import com.neighborsbear.colonydynasty.core.Law;
+import com.neighborsbear.colonydynasty.core.Person;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.level.saveddata.SavedData;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/** 가계도와 왕조를 월드에 저장한다. 모든 차원이 하나를 같이 쓴다. */
+public class DynastyData extends SavedData {
+    private static final String FILE = "colonydynasty";
+
+    public final DynastyState state = new DynastyState();
+    /** 사람마다 정해진 MCA 외형. */
+    public final Map<UUID, CompoundTag> looks = new HashMap<>();
+    /** 플레이어가 지금 맡고 있는 사람. */
+    public final Map<UUID, Role> roles = new HashMap<>();
+    /** 시민이 플레이어에게 품은 마음. 플레이어의 사람 id, 시민의 사람 id 순서다. */
+    public final Map<UUID, Map<UUID, Bond>> bonds = new HashMap<>();
+    /** 곧 태어날 플레이어의 아이. */
+    public final List<Pregnancy> pregnancies = new ArrayList<>();
+
+    /** 한 플레이어의 역할. */
+    public static final class Role {
+        public UUID person;
+        /** 수명이 있는지. 없으면 죽지 않는 시조다. */
+        public boolean mortal;
+        /** 죽어서, 되살아날 때 다음 사람을 이어받는지. */
+        public boolean dead;
+        /** 이 시각 전에는 새 아이를 갖지 못한다. */
+        public long nextChild;
+    }
+
+    /** 플레이어 player와 시민 spouse의 아이가 due에 태어난다. */
+    public record Pregnancy(UUID player, UUID spouse, long due) {
+    }
+
+    /** 플레이어가 맡은 사람. 아직 역할이 없으면 null. */
+    public Person played(UUID player) {
+        Role role = roles.get(player);
+        return role == null ? null : state.person(role.person);
+    }
+
+    /** 이 사람을 맡은 플레이어의 역할. 없으면 null. */
+    public Map.Entry<UUID, Role> roleOf(Person person) {
+        return roles.entrySet().stream().filter(e -> e.getValue().person.equals(person.id)).findFirst().orElse(null);
+    }
+
+    public static DynastyData get(MinecraftServer server) {
+        return server.overworld().getDataStorage().computeIfAbsent(DynastyData::load, DynastyData::new, FILE);
+    }
+
+    public static DynastyData load(CompoundTag tag) {
+        DynastyData data = new DynastyData();
+        for (Tag entry : tag.getList("people", Tag.TAG_COMPOUND)) {
+            data.state.load(readPerson((CompoundTag) entry));
+        }
+        for (Tag entry : tag.getList("houses", Tag.TAG_COMPOUND)) {
+            data.state.load(readHouse((CompoundTag) entry));
+        }
+        readMap(tag.getCompound("looks"), data.looks);
+        for (Tag entry : tag.getList("roles", Tag.TAG_COMPOUND)) {
+            CompoundTag saved = (CompoundTag) entry;
+            Role role = new Role();
+            role.person = saved.getUUID("person");
+            role.mortal = saved.getBoolean("mortal");
+            role.dead = saved.getBoolean("dead");
+            role.nextChild = saved.getLong("nextChild");
+            data.roles.put(saved.getUUID("player"), role);
+        }
+        for (Tag entry : tag.getList("bonds", Tag.TAG_COMPOUND)) {
+            CompoundTag saved = (CompoundTag) entry;
+            Bond bond = new Bond(saved.getInt("opinion"));
+            bond.day = saved.getLong("day");
+            bond.talks = saved.getInt("talks");
+            bond.gifted = saved.getBoolean("gifted");
+            data.bonds.computeIfAbsent(saved.getUUID("player"), k -> new HashMap<>()).put(saved.getUUID("person"), bond);
+        }
+        for (Tag entry : tag.getList("pregnancies", Tag.TAG_COMPOUND)) {
+            CompoundTag saved = (CompoundTag) entry;
+            data.pregnancies.add(new Pregnancy(saved.getUUID("player"), saved.getUUID("spouse"), saved.getLong("due")));
+        }
+        return data;
+    }
+
+    @Override
+    public CompoundTag save(CompoundTag tag) {
+        ListTag people = new ListTag();
+        state.people().forEach(p -> people.add(writePerson(p)));
+        tag.put("people", people);
+        ListTag houses = new ListTag();
+        state.houses().forEach(h -> houses.add(writeHouse(h)));
+        tag.put("houses", houses);
+        // 영입되지 않고 떠난 방문자의 외형은 남기지 않는다
+        CompoundTag savedLooks = new CompoundTag();
+        looks.forEach((id, look) -> {
+            if (state.person(id) != null) {
+                savedLooks.put(id.toString(), look);
+            }
+        });
+        tag.put("looks", savedLooks);
+        ListTag savedRoles = new ListTag();
+        roles.forEach((player, role) -> {
+            CompoundTag saved = new CompoundTag();
+            saved.putUUID("player", player);
+            saved.putUUID("person", role.person);
+            saved.putBoolean("mortal", role.mortal);
+            saved.putBoolean("dead", role.dead);
+            saved.putLong("nextChild", role.nextChild);
+            savedRoles.add(saved);
+        });
+        tag.put("roles", savedRoles);
+        ListTag savedBonds = new ListTag();
+        bonds.forEach((player, map) -> map.forEach((person, bond) -> {
+            CompoundTag saved = new CompoundTag();
+            saved.putUUID("player", player);
+            saved.putUUID("person", person);
+            saved.putInt("opinion", bond.opinion);
+            saved.putLong("day", bond.day);
+            saved.putInt("talks", bond.talks);
+            saved.putBoolean("gifted", bond.gifted);
+            savedBonds.add(saved);
+        }));
+        tag.put("bonds", savedBonds);
+        ListTag savedPregnancies = new ListTag();
+        pregnancies.forEach(p -> {
+            CompoundTag saved = new CompoundTag();
+            saved.putUUID("player", p.player());
+            saved.putUUID("spouse", p.spouse());
+            saved.putLong("due", p.due());
+            savedPregnancies.add(saved);
+        });
+        tag.put("pregnancies", savedPregnancies);
+        return tag;
+    }
+
+    private static CompoundTag writePerson(Person p) {
+        CompoundTag tag = new CompoundTag();
+        tag.putUUID("id", p.id);
+        tag.putLong("order", p.order);
+        tag.putString("name", p.name);
+        tag.putBoolean("female", p.female);
+        tag.putBoolean("player", p.player);
+        tag.putBoolean("alive", p.alive);
+        tag.putBoolean("adult", p.adult);
+        tag.putLong("age", p.age);
+        tag.putInt("depth", p.depth);
+        tag.putIntArray("base", p.genome.baseArray());
+        tag.putIntArray("grades", p.genome.gradeArray());
+        tag.putBoolean("inbred", p.genome.inbred());
+        putId(tag, "parentA", p.parentA);
+        putId(tag, "parentB", p.parentB);
+        putId(tag, "partner", p.partner);
+        putId(tag, "house", p.house);
+        tag.putInt("houseGeneration", p.houseGeneration);
+        if (p.colony != null) {
+            tag.putString("colony", p.colony);
+        }
+        return tag;
+    }
+
+    private static Person readPerson(CompoundTag tag) {
+        Genome genome = new Genome(tag.getIntArray("base"), tag.getIntArray("grades"), tag.getBoolean("inbred"));
+        Person p = new Person(tag.getUUID("id"), tag.getLong("order"), tag.getString("name"), tag.getBoolean("female"),
+                tag.getBoolean("player"), genome, tag.getInt("depth"), getId(tag, "parentA"), getId(tag, "parentB"));
+        p.alive = tag.getBoolean("alive");
+        p.adult = !tag.contains("adult") || tag.getBoolean("adult");
+        p.age = tag.getLong("age");
+        p.partner = getId(tag, "partner");
+        p.house = getId(tag, "house");
+        p.houseGeneration = tag.getInt("houseGeneration");
+        p.colony = tag.contains("colony") ? tag.getString("colony") : null;
+        return p;
+    }
+
+    private static CompoundTag writeHouse(House h) {
+        CompoundTag tag = new CompoundTag();
+        tag.putUUID("id", h.id);
+        tag.putString("colony", h.colony);
+        tag.putUUID("founder", h.founder);
+        tag.putString("name", h.name);
+        putId(tag, "ruler", h.ruler);
+        putId(tag, "chosenHeir", h.chosenHeir);
+        tag.putString("law", h.law.key());
+        tag.putInt("prestige", h.prestige);
+        tag.putInt("reigns", h.reigns);
+        return tag;
+    }
+
+    private static House readHouse(CompoundTag tag) {
+        House h = new House(tag.getUUID("id"), tag.getString("colony"), tag.getUUID("founder"), tag.getString("name"));
+        h.ruler = getId(tag, "ruler");
+        h.chosenHeir = getId(tag, "chosenHeir");
+        h.law = Law.byKey(tag.getString("law"));
+        h.prestige = tag.getInt("prestige");
+        h.reigns = tag.getInt("reigns");
+        return h;
+    }
+
+    private static void putId(CompoundTag tag, String key, UUID id) {
+        if (id != null) {
+            tag.putUUID(key, id);
+        }
+    }
+
+    private static UUID getId(CompoundTag tag, String key) {
+        return tag.hasUUID(key) ? tag.getUUID(key) : null;
+    }
+
+    private static void readMap(CompoundTag tag, Map<UUID, CompoundTag> map) {
+        tag.getAllKeys().forEach(key -> map.put(UUID.fromString(key), tag.getCompound(key)));
+    }
+}
