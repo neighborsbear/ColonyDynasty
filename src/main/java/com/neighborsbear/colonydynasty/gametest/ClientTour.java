@@ -19,6 +19,7 @@ import com.minecolonies.core.colony.buildings.modules.WorkerBuildingModule;
 import com.minecolonies.core.colony.managers.ReproductionManager;
 import com.ldtteam.blockui.BOScreen;
 import com.ldtteam.blockui.controls.ButtonImage;
+import com.minecolonies.core.client.gui.WindowInteraction;
 import com.neighborsbear.colonydynasty.ColonyDynasty;
 import com.neighborsbear.colonydynasty.client.CitizenScreen;
 import com.neighborsbear.colonydynasty.client.ClientViews;
@@ -473,7 +474,13 @@ public final class ClientTour {
         hold(() -> ItemStack.EMPTY);
         aim(() -> entity(mother));
         rightClick();
-        shot(30, "05_citizen_window_tab");
+        // 퀘스트나 불만이 있는 시민은 그 창이 먼저 뜬다. 닫으면 시민 창이 나온다
+        client(25, () -> {
+            if (((BOScreen) Minecraft.getInstance().screen).getWindow() instanceof WindowInteraction interaction) {
+                interaction.close();
+            }
+        });
+        shot(10, "05_citizen_window_tab");
         client(5, () -> {
             var window = ((BOScreen) Minecraft.getInstance().screen).getWindow();
             var tab = window.findPaneOfTypeByID("colonydynastyIcon", ButtonImage.class);
