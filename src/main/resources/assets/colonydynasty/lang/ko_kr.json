@@ -246,6 +246,8 @@
   "gui.colonydynasty.settings.spread.tip": "20이면 사람마다 평균의 80%%~120%%를 산다.",
   "gui.colonydynasty.settings.everyone": "모든 시민이 늙음: %s",
   "gui.colonydynasty.settings.everyone.tip": "끄면 가문 사람과 그 배우자만 늙는다.",
+  "gui.colonydynasty.settings.mca": "야생의 MCA 주민: %s",
+  "gui.colonydynasty.settings.mca.tip": "끄면 마을에 바닐라 주민이 살고 MCA는 시민의 외형만 맡는다. 이미 바뀐 주민은 그대로 남는다.",
   "gui.colonydynasty.settings.final": "모든 죽음이 대를 넘김: %s",
   "gui.colonydynasty.settings.final.tip": "끄면 수명이 있는 플레이어도 늙어 죽을 때만 다음 대로 넘어간다."
 }
