@@ -8,6 +8,8 @@ import com.neighborsbear.colonydynasty.core.Genome;
 import com.neighborsbear.colonydynasty.core.House;
 import com.neighborsbear.colonydynasty.core.Law;
 import com.neighborsbear.colonydynasty.core.Person;
+import com.neighborsbear.colonydynasty.core.Petition;
+import com.neighborsbear.colonydynasty.core.Rebellion;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -44,6 +46,8 @@ public class DynastyData extends SavedData {
         public boolean dead;
         /** 이 시각 전에는 새 아이를 갖지 못한다. */
         public long nextChild;
+        /** 이 시각 전에는 다시 반란을 일으키지 못한다. */
+        public long truce;
     }
 
     /** 플레이어 player와 시민 spouse의 아이가 due에 태어난다. */
@@ -81,6 +85,7 @@ public class DynastyData extends SavedData {
             role.mortal = saved.getBoolean("mortal");
             role.dead = saved.getBoolean("dead");
             role.nextChild = saved.getLong("nextChild");
+            role.truce = saved.getLong("truce");
             data.roles.put(saved.getUUID("player"), role);
         }
         for (Tag entry : tag.getList("bonds", Tag.TAG_COMPOUND)) {
@@ -89,6 +94,7 @@ public class DynastyData extends SavedData {
             bond.day = saved.getLong("day");
             bond.talks = saved.getInt("talks");
             bond.gifted = saved.getBoolean("gifted");
+            bond.blessed = saved.getBoolean("blessed");
             data.bonds.computeIfAbsent(saved.getUUID("player"), k -> new HashMap<>()).put(saved.getUUID("person"), bond);
         }
         for (Tag entry : tag.getList("pregnancies", Tag.TAG_COMPOUND)) {
@@ -122,6 +128,7 @@ public class DynastyData extends SavedData {
             saved.putBoolean("mortal", role.mortal);
             saved.putBoolean("dead", role.dead);
             saved.putLong("nextChild", role.nextChild);
+            saved.putLong("truce", role.truce);
             savedRoles.add(saved);
         });
         tag.put("roles", savedRoles);
@@ -134,6 +141,7 @@ public class DynastyData extends SavedData {
             saved.putLong("day", bond.day);
             saved.putInt("talks", bond.talks);
             saved.putBoolean("gifted", bond.gifted);
+            saved.putBoolean("blessed", bond.blessed);
             savedBonds.add(saved);
         }));
         tag.put("bonds", savedBonds);
@@ -262,6 +270,22 @@ public class DynastyData extends SavedData {
             }
             tag.put("court", court);
         }
+        tag.putBoolean("noble", h.noble);
+        putId(tag, "lord", h.lord);
+        putId(tag, "successor", h.successor);
+        ListTag petitions = new ListTag();
+        for (Petition petition : h.petitions) {
+            CompoundTag saved = new CompoundTag();
+            saved.putUUID("player", petition.player());
+            saved.putString("kind", petition.kind().key());
+            putId(saved, "subject", petition.subject());
+            petitions.add(saved);
+        }
+        tag.put("petitions", petitions);
+        if (h.rebellion != null) {
+            tag.putUUID("rebel", h.rebellion.player);
+            tag.putLong("rebelTicks", h.rebellion.ticks);
+        }
         return tag;
     }
 
@@ -278,6 +302,19 @@ public class DynastyData extends SavedData {
         CourtEvent event = CourtEvent.byKey(court.getString("event"));
         if (event != null) {
             h.court = new Court(court.getUUID("id"), event, IntStream.range(0, event.people).mapToObj(i -> court.getUUID("person" + i)).toList());
+        }
+        h.noble = tag.getBoolean("noble");
+        h.lord = getId(tag, "lord");
+        h.successor = getId(tag, "successor");
+        for (Tag entry : tag.getList("petitions", Tag.TAG_COMPOUND)) {
+            CompoundTag saved = (CompoundTag) entry;
+            Petition.Kind kind = Petition.Kind.byKey(saved.getString("kind"));
+            if (kind != null) {
+                h.petitions.add(new Petition(saved.getUUID("player"), kind, getId(saved, "subject")));
+            }
+        }
+        if (tag.hasUUID("rebel")) {
+            h.rebellion = new Rebellion(tag.getUUID("rebel"), tag.getLong("rebelTicks"));
         }
         return h;
     }

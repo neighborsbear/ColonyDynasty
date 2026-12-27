@@ -19,6 +19,8 @@ public final class Bond {
     public long day = -1;
     public int talks;
     public boolean gifted;
+    /** 왕이 이 혼인을 허락했는지. 왕가 사람과 결혼하려는 시민 플레이어에게만 쓴다. */
+    public boolean blessed;
 
     public Bond(int opinion) {
         this.opinion = opinion;

@@ -44,9 +44,10 @@ public final class DynastyState {
         return id == null ? null : houses.get(id);
     }
 
+    /** 정착지를 다스리는 왕조. */
     public House houseOf(String colony) {
         for (House house : houses.values()) {
-            if (house.colony.equals(colony)) {
+            if (!house.noble && house.colony.equals(colony)) {
                 return house;
             }
         }
@@ -190,6 +191,60 @@ public final class DynastyState {
         houses.put(id, house);
         spreadHouse(player, house, 1);
         return house;
+    }
+
+    /** 시민 플레이어가 자기 가문을 연다. 왕조는 그대로 있다. lord는 그 플레이어의 계정이다. */
+    public House foundNoble(UUID id, String colony, Person player, String name, boolean mortal, UUID lord) {
+        House house = new House(id, colony, player.id, name);
+        house.noble = true;
+        house.lord = lord;
+        if (mortal) {
+            house.ruler = player.id;
+            house.reigns = 1;
+        }
+        houses.put(id, house);
+        spreadHouse(player, house, 1);
+        return house;
+    }
+
+    /** 왕가와 혈통이나 혼인으로 이어져 있는지. */
+    public boolean royal(House ruling, Person person) {
+        Person partner = person(person.partner);
+        return ruling != null && (ruling.id.equals(person.house) || partner != null && ruling.id.equals(partner.house));
+    }
+
+    /** 플레이어 rising이 왕위에 오른다. 다른 가문 사람이면 그 가문이 왕조가 되고 옛 왕조는 oldLord가 이끄는 귀족으로 남는다.
+     * 위신은 왕좌를 따라간다. 가문이 없으면 배우자의 왕가에 들어간다. 이제 다스리는 왕조를 돌려준다. */
+    public House enthrone(House ruling, Person rising, boolean mortal, Person oldKing, UUID oldLord) {
+        House own = house(rising.house);
+        House throne = ruling;
+        if (own != null && own != ruling) {
+            ruling.noble = true;
+            ruling.lord = oldLord;
+            own.noble = false;
+            own.lord = null;
+            int prestige = own.prestige;
+            own.prestige = ruling.prestige;
+            ruling.prestige = prestige;
+            throne = own;
+        } else {
+            if (own == null) {
+                Person partner = person(rising.partner);
+                rising.house = ruling.id;
+                rising.houseGeneration = partner == null ? 1 : partner.houseGeneration;
+            }
+            if (mortal && !rising.id.equals(ruling.ruler)) {
+                crown(ruling, rising);
+            } else if (oldKing != null && oldKing != rising && oldKing.id.equals(ruling.ruler)) {
+                ruling.ruler = null;
+            }
+        }
+        ruling.court = null;
+        ruling.courtTicks = 0;
+        ruling.successor = null;
+        ruling.petitions.clear();
+        ruling.rebellion = null;
+        return throne;
     }
 
     /** 왕좌가 비어 있을 때 대신 다스리는 플레이어. 없으면 null. */
@@ -350,11 +405,18 @@ public final class DynastyState {
         return heir;
     }
 
-    /** 플레이어 old가 죽었을 때 이어받을 사람. 통치자였으면 후계자, 아니면 지금의 통치자. 가문이 없으면 자기 자손. 없으면 null. */
-    public Person nextLife(Person old) {
+    /** 플레이어 old가 죽었을 때 이어받을 사람. 가문을 이끌었으면(leads) 후계자나 지금의 통치자,
+     * 이끌지 않았으면 자기 자손이나 다른 가족이다. 가문이 없으면 자기 자손. 없으면 null. */
+    public Person nextLife(Person old, boolean leads) {
         House house = house(old.house);
         if (house == null) {
             return descendant(old, new HashSet<>());
+        }
+        if (!leads) {
+            // 왕좌와 후계자의 자리는 왕이 정한다
+            Person own = descendant(old, new HashSet<>());
+            Person heir = heir(house);
+            return own != null ? own : members(house).stream().filter(p -> canRule(house, p) && p != heir && p != old).findFirst().orElse(null);
         }
         if (old.id.equals(house.ruler) || house.ruler == null) {
             return heir(house);
@@ -368,13 +430,15 @@ public final class DynastyState {
         return own != null ? own : heir(house);
     }
 
-    /** 정착지에 살고 있는 맏이 쪽 자손. 다른 플레이어가 맡은 사람은 건너뛴다. */
+    /** 정착지에 살고 있는 맏이 쪽 자손. 다른 플레이어가 맡은 사람과 가문을 다스리는 사람은 건너뛴다. */
     private Person descendant(Person parent, Set<UUID> visited) {
         if (!visited.add(parent.id)) {
             return null;
         }
         for (Person child : childrenOf(parent.id)) {
-            Person found = child.alive && !child.player && child.colony != null ? child : descendant(child, visited);
+            House house = house(child.house);
+            boolean reigning = house != null && child.id.equals(house.ruler);
+            Person found = child.alive && !child.player && child.colony != null && !reigning ? child : descendant(child, visited);
             if (found != null) {
                 return found;
             }
@@ -382,8 +446,9 @@ public final class DynastyState {
         return null;
     }
 
-    /** 플레이어의 삶을 다음 사람에게 넘긴다. next는 nextLife가 고른 사람이고, null이면 먼 친척이 새로 나타난다. */
-    public Succession passOn(Person old, Person next, UUID relativeId, String relativeName, Genome relativeGenome, Rules rules) {
+    /** 플레이어의 삶을 다음 사람에게 넘긴다. next는 nextLife가 고른 사람이고, null이면 먼 친척이 새로 나타난다.
+     * 가문을 이끌던 사람(leads)만 왕좌를 이어받는다. */
+    public Succession passOn(Person old, Person next, boolean leads, UUID relativeId, String relativeName, Genome relativeGenome, Rules rules) {
         House house = house(old.house);
         String colony = house == null ? old.colony : house.colony;
         old.player = false;
@@ -401,7 +466,7 @@ public final class DynastyState {
         if (next.colony == null) {
             next.colony = colony;
         }
-        if (house != null && !crowned) {
+        if (house != null && leads && !crowned) {
             crown(house, next);
         }
         return succession != null ? succession : new Succession(house, old, next, 0);
@@ -415,12 +480,12 @@ public final class DynastyState {
     }
 
     /** 살아 있는 플레이어가 next의 삶으로 옮겨 간다. old는 시민으로 남는다. 불사의 시조는 다스리지 않으므로 왕좌가 빌 수 있다. */
-    public void handOver(Person old, Person next, boolean mortal) {
+    public void handOver(Person old, Person next, boolean mortal, boolean leads) {
         old.player = false;
         old.colony = next.colony;
         next.player = true;
         House house = house(old.house);
-        if (house == null || !house.id.equals(next.house)) {
+        if (house == null || !leads || !house.id.equals(next.house)) {
             return;
         }
         if (next.id.equals(house.chosenHeir)) {

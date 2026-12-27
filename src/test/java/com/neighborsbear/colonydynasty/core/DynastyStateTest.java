@@ -209,16 +209,16 @@ class DynastyStateTest {
         House house = state.foundAsPlayer(UUID.randomUUID(), "c", founder, "H", true);
         assertEquals(founder.id, house.ruler);
         Person kid = child("kid", 40, founder, wild("wife", 40));
-        Person next = state.nextLife(founder);
+        Person next = state.nextLife(founder, true);
         assertEquals(kid, next);
-        state.passOn(founder, next, null, null, null, Rules.DEFAULT);
+        state.passOn(founder, next, true, null, null, null, Rules.DEFAULT);
         assertTrue(kid.player && !founder.player && !founder.alive);
         assertEquals(kid.id, house.ruler);
         assertEquals(2, house.reigns);
         // 후계자가 없으면 먼 친척으로 이어진다
-        assertNull(state.nextLife(kid));
+        assertNull(state.nextLife(kid, true));
         UUID relative = UUID.randomUUID();
-        state.passOn(kid, null, relative, "relative", genome(40), Rules.DEFAULT);
+        state.passOn(kid, null, true, relative, "relative", genome(40), Rules.DEFAULT);
         assertEquals(relative, house.ruler);
         assertEquals(3, state.person(relative).houseGeneration);
         assertTrue(state.person(relative).player);
@@ -283,11 +283,11 @@ class DynastyStateTest {
         DynastyState state = new DynastyState();
         Person guest = state.addWild(UUID.randomUUID(), "guest", false, true, genome(50));
         Person wife = state.addWild(UUID.randomUUID(), "wife", true, false, genome(50));
-        assertNull(state.nextLife(guest));
+        assertNull(state.nextLife(guest, true));
         Person kid = state.addChild(UUID.randomUUID(), "kid", true, genome(50), guest, wife);
         kid.colony = "colony";
-        assertEquals(kid, state.nextLife(guest));
-        state.passOn(guest, kid, null, null, null, Rules.DEFAULT);
+        assertEquals(kid, state.nextLife(guest, true));
+        state.passOn(guest, kid, true, null, null, null, Rules.DEFAULT);
         assertTrue(kid.player);
         assertEquals("colony", kid.colony);
         assertFalse(guest.alive);
@@ -302,14 +302,87 @@ class DynastyStateTest {
         Person other = state.addWild(UUID.randomUUID(), "other", false, true, genome(50));
         other.house = house.id;
         other.colony = "colony";
-        assertNull(state.nextLife(other));
+        assertNull(state.nextLife(other, true));
         Person cousin = state.addWild(UUID.randomUUID(), "cousin", false, false, genome(50));
         cousin.house = house.id;
         cousin.colony = "colony";
-        assertEquals(cousin, state.nextLife(other));
-        state.passOn(other, cousin, null, null, null, Rules.DEFAULT);
+        assertEquals(cousin, state.nextLife(other, true));
+        state.passOn(other, cousin, true, null, null, null, Rules.DEFAULT);
         assertEquals(king.id, house.ruler);
         assertTrue(cousin.player);
+    }
+
+    @Test
+    void throneMovesBetweenHouses() {
+        DynastyState state = new DynastyState();
+        UUID kingAccount = UUID.randomUUID();
+        Person king = state.addWild(UUID.randomUUID(), "king", false, true, genome(50));
+        House lion = state.foundAsPlayer(UUID.randomUUID(), "c", king, "Lion", true);
+        lion.prestige = 500;
+        king.colony = "c";
+        Person lord = state.addWild(UUID.randomUUID(), "lord", false, true, genome(50));
+        lord.colony = "c";
+        House wolf = state.foundNoble(UUID.randomUUID(), "c", lord, "Wolf", true, UUID.randomUUID());
+        wolf.prestige = 20;
+        assertEquals(lion, state.houseOf("c"));
+        lion.petitions.add(new Petition(UUID.randomUUID(), Petition.Kind.GOLD, null));
+        lion.rebellion = new Rebellion(wolf.lord, 10);
+        assertEquals(wolf, state.enthrone(lion, lord, true, king, kingAccount));
+        assertEquals(wolf, state.houseOf("c"));
+        assertTrue(lion.noble && !wolf.noble && lion.petitions.isEmpty() && lion.rebellion == null);
+        assertEquals(kingAccount, lion.lord);
+        assertEquals(500, wolf.prestige);
+        assertEquals(20, lion.prestige);
+        assertEquals(king.id, lion.ruler);
+        assertEquals(lord.id, wolf.ruler);
+
+        // 가문이 없는 사람은 배우자의 왕가에 들어가 왕이 된다
+        Person guest = state.addWild(UUID.randomUUID(), "guest", false, true, genome(50));
+        Person princess = state.addChild(UUID.randomUUID(), "princess", true, genome(50), lord, null);
+        assertFalse(state.royal(wolf, guest));
+        state.marry(guest, princess);
+        assertTrue(state.royal(wolf, guest));
+        assertEquals(wolf, state.enthrone(wolf, guest, false, lord, UUID.randomUUID()));
+        assertEquals(wolf.id, guest.house);
+        assertNull(wolf.ruler);
+    }
+
+    @Test
+    void followerNeverInheritsTheThrone() {
+        DynastyState state = new DynastyState();
+        Person king = state.addWild(UUID.randomUUID(), "king", false, true, genome(50));
+        House house = state.foundAsPlayer(UUID.randomUUID(), "c", king, "Lion", false);
+        king.colony = "c";
+        Person ruler = state.addChild(UUID.randomUUID(), "ruler", false, genome(50), king, null);
+        Person heir = state.addChild(UUID.randomUUID(), "heir", false, genome(50), king, null);
+        ruler.colony = heir.colony = "c";
+        state.fillThrone(house);
+        assertEquals(ruler.id, house.ruler);
+        Person guest = state.addChild(UUID.randomUUID(), "guest", false, genome(50), king, null);
+        guest.player = true;
+        guest.colony = "c";
+        assertNull(state.nextLife(guest, false));
+        Person third = state.addChild(UUID.randomUUID(), "third", false, genome(50), king, null);
+        third.colony = "c";
+        assertEquals(third, state.nextLife(guest, false));
+        state.passOn(guest, third, false, null, null, null, Rules.DEFAULT);
+        assertEquals(ruler.id, house.ruler);
+        assertTrue(third.player);
+        // 살아서 옮겨 가도 왕좌를 가져가지 않는다
+        state.handOver(third, heir, true, false);
+        assertEquals(ruler.id, house.ruler);
+    }
+
+    @Test
+    void citizensDecideTheRebellion() {
+        var sides = Rebellion.Sides.count(java.util.List.of(new int[]{50, 0}, new int[]{30, 40}, new int[]{19, 0}, new int[]{0, 0}, new int[]{25, 10}));
+        assertEquals(new Rebellion.Sides(2, 1, 2), sides);
+        assertFalse(sides.overthrows(false));
+        assertTrue(sides.overthrows(true));
+        assertFalse(new Rebellion.Sides(0, 0, 0).overthrows(true));
+        for (RealmDeed deed : RealmDeed.values()) {
+            assertEquals(deed, RealmDeed.byKey(deed.key()));
+        }
     }
 
     @Test

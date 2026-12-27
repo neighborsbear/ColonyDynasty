@@ -115,7 +115,7 @@ public final class Texts {
     public static List<Component> overview(IColony colony, DynastyState state, House house) {
         List<Component> lines = new ArrayList<>();
         Rank rank = house.rank();
-        lines.add(text("overview", house.name, rank(rank), colony.getName()).withStyle(ChatFormatting.GOLD));
+        lines.add(text(house.noble ? "overview_noble" : "overview", house.name, rank(rank), colony.getName()).withStyle(ChatFormatting.GOLD));
         lines.add(rank.next() == null ? text("prestige_max", house.prestige) : text("prestige", house.prestige, rank.next().prestige, rank(rank.next())));
         Person ruler = state.person(house.ruler);
         Person regent = state.regent(house);
@@ -125,6 +125,8 @@ public final class Texts {
         lines.add(text("law", Component.translatable("law.colonydynasty." + house.law.key())));
         lines.add(text("bonus", percent(rank.learning), rank.birthLevels));
         lines.add(text("members", state.members(house).stream().filter(p -> p.alive).count()).append(button("show", "/dynasty members")));
+        String king = colony.getPermissions().getOwnerName();
+        lines.add(text("king", king == null ? "?" : king).append(button("realm", "/dynasty realm")));
         return lines;
     }
 

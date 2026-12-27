@@ -23,6 +23,8 @@ import com.neighborsbear.colonydynasty.core.Heredity;
 import com.neighborsbear.colonydynasty.core.House;
 import com.neighborsbear.colonydynasty.core.Life;
 import com.neighborsbear.colonydynasty.core.Person;
+import com.neighborsbear.colonydynasty.core.Petition;
+import com.neighborsbear.colonydynasty.core.RealmDeed;
 import com.neighborsbear.colonydynasty.platform.ItemActions;
 import com.neighborsbear.colonydynasty.platform.ModConfig;
 import com.neighborsbear.colonydynasty.platform.ModItems;
@@ -33,6 +35,7 @@ import com.neighborsbear.colonydynasty.world.DynastyService;
 import com.neighborsbear.colonydynasty.world.Looks;
 import com.neighborsbear.colonydynasty.world.PersonHolder;
 import com.neighborsbear.colonydynasty.world.PlayerService;
+import com.neighborsbear.colonydynasty.world.Realm;
 import com.neighborsbear.colonydynasty.world.SocialService;
 import com.neighborsbear.colonydynasty.world.Texts;
 import com.neighborsbear.colonydynasty.world.Views;
@@ -692,6 +695,97 @@ public class DynastyGameTests {
             Citizens.remove(gone, s.level, s.center);
             s.refused(CourtService.answer(s.data, s.colony, house, s.player, 1, 0));
             s.check(house.court == null, "An event outlived its people");
+            s.done();
+        });
+    }
+
+    @GameTest(template = EMPTY, batch = "realm", timeoutTicks = 200)
+    public static void kingAndCitizens(GameTestHelper helper) {
+        Scene s = scene(helper);
+        ICitizenData[] folk = new ICitizenData[3];
+        for (int i = 0; i < 3; i++) {
+            folk[i] = gifted(s, "Folk" + i + " Reed", i == 0, 60, 0);
+        }
+        helper.runAfterDelay(5, () -> {
+            String key = Citizens.key(s.colony);
+            FakePlayer guest = FakePlayerFactory.get(s.level, new GameProfile(UUID.randomUUID(), "Guest"));
+            guest.setPos(s.center.getX(), s.center.getY(), s.center.getZ());
+            UUID id = guest.getUUID();
+            var permissions = s.colony.getPermissions();
+
+            // 왕조가 없으면 청원할 곳이 없고, 시민이 아니면 가문도 열 수 없다
+            s.refused(Realm.act(guest, s.colony, id, RealmDeed.SETTLE));
+            s.ok(PlayerService.found(s.player, "Lion", false, false));
+            s.refused(PlayerService.found(guest, "Wolf", false, true));
+            s.ok(Realm.act(guest, s.colony, id, RealmDeed.SETTLE));
+            s.refused(Realm.act(guest, s.colony, id, RealmDeed.SETTLE));
+            House lion = s.house();
+            s.check(lion.petition(id) != null && !Realm.member(s.data, id, s.colony), "The petition was not filed");
+            House copy = DynastyData.load(s.data.save(new CompoundTag())).state.houseOf(key);
+            s.check(copy.petitions.equals(lion.petitions), "The petition was not saved");
+
+            // 남이 대신 답할 수 없다
+            s.refused(Realm.act(guest, s.colony, id, RealmDeed.ACCEPT));
+            s.refused(Realm.act(guest, s.colony, s.player.getUUID(), RealmDeed.BANISH));
+            s.ok(Realm.act(s.player, s.colony, id, RealmDeed.ACCEPT));
+            Person me = s.data.played(id);
+            s.check(Realm.member(s.data, id, s.colony) && lion.petitions.isEmpty() && permissions.getRank(id).equals(permissions.getRankFriend()), "The guest did not settle");
+
+            // 대신
+            s.ok(Realm.act(guest, s.colony, id, RealmDeed.OFFICE));
+            s.ok(Realm.act(s.player, s.colony, id, RealmDeed.ACCEPT));
+            s.check(Citizens.canManage(guest, s.colony) && !Realm.isKing(guest, s.colony), "The guest is not a minister");
+            s.refused(DynastyService.found(folk[2], "Bear"));
+
+            // 귀족 가문은 왕조를 바꾸지 않는다
+            s.ok(PlayerService.found(guest, "Wolf", false, true));
+            House wolf = s.data.state.house(me.house);
+            s.check(wolf.noble && s.house() == lion && Realm.led(s.data, guest, s.colony) == wolf && Realm.led(s.data, s.player, s.colony) == lion, "Wrong houses");
+            copy = DynastyData.load(s.data.save(new CompoundTag())).state.house(wolf.id);
+            s.check(copy.noble && id.equals(copy.lord), "The noble house was not saved");
+
+            // 왕가 사람과 결혼하려면 왕의 허락이 있어야 한다
+            Person princess = s.person(folk[0]);
+            princess.house = lion.id;
+            SocialService.bond(s.data, me, princess).opinion = 90;
+            guest.getInventory().add(new ItemStack(ModItems.CONTRACT.get()));
+            SocialService.act(guest, folk[0], Deed.PROPOSE);
+            s.check(me.partner == null && lion.petition(id) != null && lion.petition(id).kind() == Petition.Kind.MARRIAGE, "Married without a blessing");
+            s.ok(Realm.act(s.player, s.colony, id, RealmDeed.ACCEPT));
+            SocialService.act(guest, folk[0], Deed.PROPOSE);
+            s.check(princess.id.equals(me.partner) && s.data.state.royal(lion, me), "The blessed marriage was refused");
+
+            // 반란: 꺼져 있으면 할 수 없고, 시민의 마음이 승패를 정한다
+            s.refused(Realm.act(guest, s.colony, id, RealmDeed.REBEL));
+            lion.prestige = 1000;
+            wolf.prestige = 100;
+            Person king = s.data.played(s.player.getUUID());
+            for (ICitizenData citizen : folk) {
+                SocialService.bond(s.data, me, s.person(citizen)).opinion = 10;
+                SocialService.bond(s.data, king, s.person(citizen)).opinion = 30;
+            }
+            Realm.rise(s.data, s.colony, lion, guest);
+            s.check(DynastyData.load(s.data.save(new CompoundTag())).state.house(lion.id).rebellion.player.equals(id), "The rebellion was not saved");
+            s.check(!Realm.resolve(s.data, s.colony, lion, guest), "An unpopular rebel won");
+            s.check(lion.rebellion == null && Realm.isKing(s.player, s.colony) && wolf.prestige == 70 && !Citizens.canManage(guest, s.colony)
+                    && s.data.roles.get(id).truce > 0, "The defeat had no effect");
+            for (ICitizenData citizen : folk) {
+                SocialService.bond(s.data, me, s.person(citizen)).opinion = 80;
+            }
+            Realm.rise(s.data, s.colony, lion, guest);
+            s.check(Realm.resolve(s.data, s.colony, lion, guest), "A beloved rebel lost");
+            s.check(Realm.isKing(guest, s.colony) && s.house() == wolf && lion.noble && wolf.prestige == 700 && lion.prestige == 70
+                    && permissions.getRank(s.player.getUUID()).equals(permissions.getRankFriend()), "The throne did not change hands");
+
+            // 왕위를 돌려준다. 옛 왕은 자기 귀족 가문을 이끌고 있다
+            s.check(Realm.led(s.data, s.player, s.colony) == lion, "The old king lost the house");
+            Realm.enthrone(s.data, s.colony, wolf, s.player, false);
+            s.check(Realm.isKing(s.player, s.colony) && s.house() == lion && Citizens.canManage(guest, s.colony), "The abdication failed");
+
+            // 떠나고 추방한다
+            s.ok(Realm.act(s.player, s.colony, id, RealmDeed.BANISH));
+            s.check(!Realm.member(s.data, id, s.colony) && !Citizens.canManage(guest, s.colony), "The guest was not banished");
+            s.refused(Realm.act(guest, s.colony, id, RealmDeed.GOLD));
             s.done();
         });
     }

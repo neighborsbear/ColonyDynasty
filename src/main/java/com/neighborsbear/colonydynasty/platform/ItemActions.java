@@ -5,6 +5,7 @@ import com.neighborsbear.colonydynasty.world.DynastyData;
 import com.neighborsbear.colonydynasty.world.DynastyService;
 import com.neighborsbear.colonydynasty.world.DynastyService.Result;
 import com.neighborsbear.colonydynasty.world.PersonHolder;
+import com.neighborsbear.colonydynasty.world.Realm;
 import com.neighborsbear.colonydynasty.world.Views;
 import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
@@ -54,6 +55,10 @@ public final class ItemActions {
         }
         if (!Citizens.canManage(player, citizen.getColony())) {
             fail(player, "no_permission");
+            return;
+        }
+        if (kind == DynastyItem.Kind.CHARTER && !Realm.isKing(player, citizen.getColony())) {
+            fail(player, "no_crown");
             return;
         }
         switch (kind) {

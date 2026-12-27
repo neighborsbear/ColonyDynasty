@@ -5,23 +5,30 @@ import com.neighborsbear.colonydynasty.core.CourtEvent;
 import com.neighborsbear.colonydynasty.core.House;
 import com.neighborsbear.colonydynasty.core.Law;
 import com.neighborsbear.colonydynasty.core.Person;
+import com.neighborsbear.colonydynasty.core.RealmDeed;
 import com.neighborsbear.colonydynasty.world.CourtService;
 import com.neighborsbear.colonydynasty.world.DynastyData;
 import com.neighborsbear.colonydynasty.world.DynastyService;
+import com.neighborsbear.colonydynasty.world.Realm;
 import com.neighborsbear.colonydynasty.world.Texts;
+import com.neighborsbear.colonydynasty.world.Views;
 import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.colony.IColony;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.Arrays;
+import java.util.UUID;
+import java.util.stream.Stream;
 
 /** /dynasty 명령어. */
 public final class DynastyCommand {
@@ -47,7 +54,7 @@ public final class DynastyCommand {
         // 사건을 바로 일으키는 것은 시험이나 진행자용이다
         var start = Commands.literal("start").requires(source -> source.hasPermission(2));
         Arrays.stream(CourtEvent.values()).forEach(event -> start.then(Commands.literal(event.key())
-                .executes(c -> run(c.getSource(), true, (player, colony, data, house) ->
+                .executes(c -> run(c.getSource(), false, (player, colony, data, house) ->
                         CourtService.open(data, colony, house, event) ? 1 : fail(player, "court_impossible")))));
         var court = Commands.literal("court").executes(c -> {
             ServerPlayer player = c.getSource().getPlayerOrException();
@@ -77,6 +84,7 @@ public final class DynastyCommand {
                                         chooseHeir(player, colony, data, house, IntegerArgumentType.getInteger(c, "citizen"))))))
                 .then(law)
                 .then(court)
+                .then(realm())
                 .then(Commands.literal("name").then(Commands.argument("name", StringArgumentType.greedyString())
                         .executes(c -> run(c.getSource(), true, (player, colony, data, house) -> {
                             String name = StringArgumentType.getString(c, "name").trim();
@@ -95,17 +103,53 @@ public final class DynastyCommand {
                                 })))));
     }
 
-    private static int run(CommandSourceStack source, boolean manage, Body body) throws CommandSyntaxException {
+    /** /dynasty realm은 화면을 열고, 뒤에 할 일을 붙이면 화면 없이 바로 한다. */
+    private static LiteralArgumentBuilder<CommandSourceStack> realm() {
+        var realm = Commands.literal("realm").executes(c -> Views.openRealm(c.getSource().getPlayerOrException()).success() ? 1 : 0);
+        for (RealmDeed deed : RealmDeed.values()) {
+            var node = Commands.literal(deed.key());
+            realm.then(deed.personal() ? node.executes(c -> realm(c.getSource().getPlayerOrException(), deed, null))
+                    : node.then(Commands.argument("player", StringArgumentType.word()).suggests((c, builder) -> {
+                        ServerPlayer player = c.getSource().getPlayerOrException();
+                        IColony colony = Citizens.colonyFor(player);
+                        return SharedSuggestionProvider.suggest(colony == null ? Stream.empty() : Realm.subjects(DynastyData.get(player.server), colony).stream()
+                                .map(id -> Realm.account(player.server, colony, id)), builder);
+                    }).executes(c -> realm(c.getSource().getPlayerOrException(), deed, StringArgumentType.getString(c, "player")))));
+        }
+        return realm;
+    }
+
+    private static int realm(ServerPlayer player, RealmDeed deed, String name) {
+        IColony colony = Citizens.colonyFor(player);
+        if (colony == null) {
+            return fail(player, "no_colony");
+        }
+        UUID target = name == null ? player.getUUID() : Realm.subjects(DynastyData.get(player.server), colony).stream()
+                .filter(id -> name.equalsIgnoreCase(Realm.account(player.server, colony, id))).findFirst().orElse(null);
+        if (target == null) {
+            return fail(player, "no_subject", name);
+        }
+        DynastyService.Result result = Realm.act(player, colony, target, deed);
+        player.sendSystemMessage(result.message());
+        return result.success() ? 1 : 0;
+    }
+
+    private static int run(CommandSourceStack source, boolean lead, Body body) throws CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
         IColony colony = Citizens.colonyFor(player);
         if (colony == null) {
             return fail(player, "no_colony");
         }
-        if (manage && !Citizens.canManage(player, colony)) {
-            return fail(player, "no_permission");
-        }
         DynastyData data = DynastyData.get(player.server);
         House house = data.state.houseOf(Citizens.key(colony));
+        if (lead) {
+            // 왕은 왕조의, 귀족은 자기 가문의 일을 정한다
+            House led = Realm.led(data, player, colony);
+            if (led == null && house != null) {
+                return fail(player, "no_crown");
+            }
+            house = led;
+        }
         return house == null ? fail(player, "no_dynasty") : body.run(player, colony, data, house);
     }
 

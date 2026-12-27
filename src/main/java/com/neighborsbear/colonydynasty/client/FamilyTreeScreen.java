@@ -2,8 +2,10 @@ package com.neighborsbear.colonydynasty.client;
 
 import com.neighborsbear.colonydynasty.core.DynastyState;
 import com.neighborsbear.colonydynasty.platform.BaseScreen;
+import com.neighborsbear.colonydynasty.platform.Net;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
@@ -66,6 +68,8 @@ public final class FamilyTreeScreen extends BaseScreen {
 
     @Override
     protected void init() {
+        addRenderableWidget(Button.builder(Component.translatable("gui.colonydynasty.realm"), button -> Net.toServer(ClientViews.message("realm")))
+                .bounds(width - 50, 2, 48, 15).build());
         nodes.clear();
         lines.clear();
         more.clear();
