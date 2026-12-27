@@ -1,6 +1,7 @@
 package com.neighborsbear.colonydynasty.platform;
 
 import com.neighborsbear.colonydynasty.client.ClientViews;
+import com.neighborsbear.colonydynasty.world.CourtService;
 import com.neighborsbear.colonydynasty.world.Followers;
 import com.neighborsbear.colonydynasty.world.PlayerService;
 import net.minecraft.network.chat.Component;
@@ -42,6 +43,7 @@ public final class ModEvents {
         bus.addListener((PlayerEvent.PlayerLoggedInEvent event) -> {
             if (event.getEntity() instanceof ServerPlayer player) {
                 PlayerService.onRespawn(player);
+                CourtService.remind(player);
             }
         });
         bus.addListener((PlayerEvent.PlayerRespawnEvent event) -> {

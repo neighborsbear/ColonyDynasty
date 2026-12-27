@@ -17,6 +17,12 @@ public final class House {
     public int prestige;
     /** 지금까지 즉위한 통치자 수. */
     public int reigns;
+    /** 답을 기다리는 궁정 사건. 없으면 null. */
+    public Court court;
+    /** 지난번에 일어난 사건. 같은 일이 잇달아 일어나지 않게 한다. */
+    public CourtEvent lastCourt;
+    /** 사건이 있으면 답할 수 있는 남은 틱, 없으면 다음 사건까지의 틱. */
+    public long courtTicks;
 
     public House(UUID id, String colony, UUID founder, String name) {
         this.id = id;

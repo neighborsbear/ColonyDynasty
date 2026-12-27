@@ -23,6 +23,7 @@ import com.minecolonies.core.client.gui.WindowInteraction;
 import com.neighborsbear.colonydynasty.ColonyDynasty;
 import com.neighborsbear.colonydynasty.client.CitizenScreen;
 import com.neighborsbear.colonydynasty.client.ClientViews;
+import com.neighborsbear.colonydynasty.client.CourtScreen;
 import com.neighborsbear.colonydynasty.client.FamilyTreeScreen;
 import com.neighborsbear.colonydynasty.client.FoundingScreen;
 import com.neighborsbear.colonydynasty.client.Puppets;
@@ -37,10 +38,12 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.Items;
 import com.neighborsbear.colonydynasty.compat.Citizens;
+import com.neighborsbear.colonydynasty.core.CourtEvent;
 import com.neighborsbear.colonydynasty.core.Genome;
 import com.neighborsbear.colonydynasty.core.House;
 import com.neighborsbear.colonydynasty.core.Person;
 import com.neighborsbear.colonydynasty.platform.ModItems;
+import com.neighborsbear.colonydynasty.world.CourtService;
 import com.neighborsbear.colonydynasty.world.DynastyData;
 import com.neighborsbear.colonydynasty.world.DynastyService;
 import com.neighborsbear.colonydynasty.world.PersonHolder;
@@ -254,6 +257,17 @@ public final class ClientTour {
     /** 사용 키를 실제로 누른 것과 같은 경로로 처리된다. */
     private static void rightClick() {
         client(12, () -> KeyMapping.click(Minecraft.getInstance().options.keyUse.getKey()));
+    }
+
+    private static void court(CourtEvent event, String name) {
+        server(5, () -> {
+            if (!CourtService.open(data(), colony, house(), event)) {
+                throw new IllegalStateException("No cast for " + event);
+            }
+        });
+        client(5, () -> Minecraft.getInstance().player.connection.sendCommand("dynasty court"));
+        expectScreen("the court event opens: " + event.key(), CourtScreen.class);
+        shot(12, name);
     }
 
     private static void closeScreen() {
@@ -553,6 +567,37 @@ public final class ClientTour {
         shot(5, "11_family_tree_tooltip");
         client(3, () -> hover(2, 2));
         closeScreen();
+
+        // 궁정 사건: 알림을 누른 것과 같은 명령으로 창을 열고 답한다
+        clearChat();
+        server(5, () -> CREW.stream().filter(c -> c.getName().startsWith("로웬")).forEach(ClientTour::grow));
+        court(CourtEvent.INHERITANCE, "21_court_inheritance");
+        client(3, () -> hover(Minecraft.getInstance().screen.width / 2.0 - 120, Minecraft.getInstance().screen.height / 2.0 + 60));
+        shot(8, "22_court_tooltip");
+        client(3, () -> hover(2, 2));
+        press(3, "court.colonydynasty.inheritance.settle");
+        shot(15, "23_court_answer");
+        check("the court event is settled", () -> house().court == null && house().courtTicks > 0);
+        press(3, "gui.done");
+        court(CourtEvent.AFFAIR, "24_court_affair");
+        press(3, "court.colonydynasty.affair.ignore");
+        closeScreen();
+        court(CourtEvent.ILLNESS, "25_court_illness");
+        press(3, "court.colonydynasty.illness.physician");
+        closeScreen();
+
+        // 때가 되면 저절로 열리고, 답하지 않으면 저절로 끝난다
+        server(5, () -> {
+            house().courtTicks = 1;
+            PlayerService.tick(level().getServer());
+        });
+        check("a court event starts on its own", () -> house().court != null && house().courtTicks > Life.DAY);
+        shot(5, "26_court_notice");
+        server(5, () -> {
+            house().courtTicks = 1;
+            PlayerService.tick(level().getServer());
+        });
+        check("an unanswered court event ends on its own", () -> house().court == null && house().courtTicks > Life.DAY);
 
         // 죽지 않고 딸의 삶으로 옮겨 간다
         clearChat();

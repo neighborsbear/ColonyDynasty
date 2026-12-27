@@ -7,6 +7,7 @@ import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
 import com.neighborsbear.colonydynasty.compat.Citizens;
 import com.neighborsbear.colonydynasty.compat.McaBridge;
 import com.neighborsbear.colonydynasty.core.Bond;
+import com.neighborsbear.colonydynasty.core.Court;
 import com.neighborsbear.colonydynasty.core.Deed;
 import com.neighborsbear.colonydynasty.core.DynastyState;
 import com.neighborsbear.colonydynasty.core.Gift;
@@ -30,6 +31,7 @@ import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.stream.Stream;
 
 /** 화면에 보여 줄 내용을 만들어 보내고, 화면에서 온 요청을 처리한다. */
@@ -89,6 +91,11 @@ public final class Views {
                 ItemStack held = player.getMainHandItem();
                 if (result.success() && held.is(ModItems.CHARTER.get()) && !player.getAbilities().instabuild) {
                     held.shrink(1);
+                }
+            }
+            case "court" -> {
+                if (tag.hasUUID("id")) {
+                    CourtService.choose(player, tag.getUUID("id"), tag.getInt("choice"));
                 }
             }
             case "mortal" -> player.sendSystemMessage(PlayerService.setMortal(player, tag.getBoolean("mortal")).message());
@@ -181,6 +188,37 @@ public final class Views {
         ListTag list = new ListTag();
         lines.forEach(line -> list.add(StringTag.valueOf(Net.write(line))));
         return list;
+    }
+
+    // ---- 궁정 사건 화면 ----
+
+    /** 답을 고르기 전이면 choice는 -1이고, 고른 뒤에는 그 번호와 결과를 보낸다. */
+    static void sendCourt(ServerPlayer player, IColony colony, House house, int choice, boolean good) {
+        DynastyData data = DynastyData.get(player.server);
+        Court court = house.court;
+        CompoundTag tag = message("court");
+        tag.putUUID("id", court.id());
+        tag.putString("event", court.event().key());
+        tag.putInt("story", court.story());
+        tag.putString("house", house.name);
+        tag.putString("left", String.format(Locale.ROOT, "%.1f", house.courtTicks / (double) Life.DAY));
+        tag.putInt("gold", CourtService.gold(player));
+        if (choice >= 0) {
+            tag.putInt("choice", choice);
+            tag.putBoolean("good", good);
+        }
+        ListTag people = new ListTag();
+        for (Person person : CourtService.people(data, court)) {
+            ICitizenData citizen = Citizens.find(colony, person.id);
+            CompoundTag entry = new CompoundTag();
+            entry.putString("name", person.name);
+            entry.putBoolean("child", citizen.isChild());
+            entry.putInt("opinion", SocialService.bond(data, SocialService.personOf(data, player), person).opinion);
+            entry.put("look", Looks.of(data, player.serverLevel(), citizen));
+            people.add(entry);
+        }
+        tag.put("people", people);
+        Net.toPlayer(player, tag);
     }
 
     // ---- 가계도 화면 ----

@@ -33,6 +33,9 @@ public final class ModConfig {
     private static final ForgeConfigSpec.IntValue PREGNANCY = whole("life.pregnancyDays", "Days until the child of a player and a citizen is born.", 1);
     private static final ForgeConfigSpec.IntValue CHILD_COOLDOWN = whole("life.childCooldownDays", "Days a player must wait between two births.", 2);
 
+    private static final ForgeConfigSpec.IntValue COURT_DAYS = whole("court.days", "Average days between court events while a manager of the colony is online. 0 disables them.", 3);
+    private static final ForgeConfigSpec.IntValue COURT_ANSWER = whole("court.answerDays", "Days to answer a court event before it resolves on its own.", 2);
+
     private static final ForgeConfigSpec.BooleanValue MCA_VILLAGERS = BUILDER.comment("Let MCA turn villagers into MCA villagers and run its own villages (inn visitors, bounty hunters, grim reaper). Off: MCA only provides the looks of citizens.").define("mca.villagers", false);
 
     public static final ForgeConfigSpec SPEC = BUILDER.build();
@@ -96,6 +99,14 @@ public final class ModConfig {
 
     public static int childCooldownDays() {
         return CHILD_COOLDOWN.get();
+    }
+
+    public static int courtDays() {
+        return COURT_DAYS.get();
+    }
+
+    public static int courtAnswerDays() {
+        return COURT_ANSWER.get();
     }
 
     public static boolean mcaVillagers() {
