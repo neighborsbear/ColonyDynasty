@@ -205,10 +205,12 @@ public final class FamilyTreeScreen extends BaseScreen {
             return;
         }
         int middle = (upper.get(0).middle() + upper.get(upper.size() - 1).middle()) / 2;
+        // 부부마다 선의 높이를 달리해서 옆 부부의 선과 합쳐져 보이지 않게 한다
+        List<List<UUID>> couples = lower.stream().map(Node::parents).distinct().toList();
         for (Node child : lower) {
             List<Integer> parents = !byParent ? List.of(middle) : upper.stream().filter(p -> child.parents.contains(p.id)).map(Node::middle).toList();
             int top = upper.get(0).y + NODE_HEIGHT;
-            int bend = (top + child.y) / 2;
+            int bend = (top + child.y) / 2 + (byParent && couples.size() > 1 ? couples.indexOf(child.parents) % 2 * 6 - 3 : 0);
             for (int from : parents) {
                 lines.add(new int[]{from, byParent ? top : top - NODE_HEIGHT / 2, from, bend, 0xFFE6D6AC});
                 lines.add(new int[]{from, bend, child.middle(), bend, 0xFFE6D6AC});
