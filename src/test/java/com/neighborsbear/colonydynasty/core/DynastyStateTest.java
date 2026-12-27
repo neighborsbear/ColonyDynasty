@@ -277,4 +277,38 @@ class DynastyStateTest {
             assertTrue(Gift.taste(id, Gift.favorite(id)) > 0 && Gift.taste(id, Gift.disliked(id)) < 0);
         }
     }
+
+    @Test
+    void houselessPlayerLivesOnAsOwnChild() {
+        DynastyState state = new DynastyState();
+        Person guest = state.addWild(UUID.randomUUID(), "guest", false, true, genome(50));
+        Person wife = state.addWild(UUID.randomUUID(), "wife", true, false, genome(50));
+        assertNull(state.nextLife(guest));
+        Person kid = state.addChild(UUID.randomUUID(), "kid", true, genome(50), guest, wife);
+        kid.colony = "colony";
+        assertEquals(kid, state.nextLife(guest));
+        state.passOn(guest, kid, null, null, null, Rules.DEFAULT);
+        assertTrue(kid.player);
+        assertEquals("colony", kid.colony);
+        assertFalse(guest.alive);
+    }
+
+    @Test
+    void deadPlayerNeverTakesAnotherPlayersPerson() {
+        DynastyState state = new DynastyState();
+        Person king = state.addWild(UUID.randomUUID(), "king", false, true, genome(50));
+        House house = state.foundAsPlayer(UUID.randomUUID(), "colony", king, "house", true);
+        king.colony = "colony";
+        Person other = state.addWild(UUID.randomUUID(), "other", false, true, genome(50));
+        other.house = house.id;
+        other.colony = "colony";
+        assertNull(state.nextLife(other));
+        Person cousin = state.addWild(UUID.randomUUID(), "cousin", false, false, genome(50));
+        cousin.house = house.id;
+        cousin.colony = "colony";
+        assertEquals(cousin, state.nextLife(other));
+        state.passOn(other, cousin, null, null, null, Rules.DEFAULT);
+        assertEquals(king.id, house.ruler);
+        assertTrue(cousin.player);
+    }
 }

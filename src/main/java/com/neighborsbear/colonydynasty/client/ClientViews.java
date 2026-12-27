@@ -7,15 +7,20 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.player.Player;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /** 서버가 보낸 내용으로 화면을 열고, 화면의 요청을 서버에 보낸다. */
 public final class ClientViews {
     /** 서버가 알려 준 지금의 방식. 아직 역할이 없으면 null. */
     static Boolean mortal;
+    /** 서버가 알려 준 플레이어들의 지금 이름. 자기 이름 그대로면 빈 글이다. */
+    private static final Map<UUID, String> NAMES = new HashMap<>();
 
     private ClientViews() {
     }
@@ -24,6 +29,13 @@ public final class ClientViews {
         Minecraft mc = Minecraft.getInstance();
         switch (tag.getString("type")) {
             case "look" -> Puppets.receive(tag);
+            case "name" -> {
+                NAMES.put(tag.getUUID("player"), tag.getString("name"));
+                Player player = mc.level == null ? null : mc.level.getPlayerByUUID(tag.getUUID("player"));
+                if (player != null) {
+                    player.refreshDisplayName();
+                }
+            }
             case "role" -> mortal = tag.getBoolean("known") ? tag.getBoolean("mortal") : null;
             case "citizen" -> {
                 if (mc.screen instanceof CitizenScreen screen && screen.shows(tag)) {
@@ -42,6 +54,12 @@ public final class ClientViews {
             default -> {
             }
         }
+    }
+
+    /** 이 플레이어가 맡은 사람의 이름. 자기 이름 그대로면 null. */
+    public static String nameOf(UUID player) {
+        String name = NAMES.getOrDefault(player, "");
+        return name.isEmpty() ? null : name;
     }
 
     static CompoundTag message(String type) {

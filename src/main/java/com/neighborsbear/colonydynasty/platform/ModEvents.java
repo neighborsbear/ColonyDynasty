@@ -1,5 +1,6 @@
 package com.neighborsbear.colonydynasty.platform;
 
+import com.neighborsbear.colonydynasty.client.ClientViews;
 import com.neighborsbear.colonydynasty.world.Followers;
 import com.neighborsbear.colonydynasty.world.PlayerService;
 import net.minecraft.network.chat.Component;
@@ -50,10 +51,19 @@ public final class ModEvents {
             }
         });
         bus.addListener((PlayerEvent.NameFormat event) -> {
+            String name = event.getEntity() instanceof ServerPlayer player
+                    ? player.server == null ? null : PlayerService.displayName(player)
+                    : event.getEntity().level().isClientSide ? ClientViews.nameOf(event.getEntity().getUUID()) : null;
+            if (name != null) {
+                event.setDisplayname(Component.literal(name));
+            }
+        });
+        // 접속자 목록에는 누구인지 알 수 있게 원래 이름도 함께 쓴다
+        bus.addListener((PlayerEvent.TabListNameFormat event) -> {
             if (event.getEntity() instanceof ServerPlayer player && player.server != null) {
                 String name = PlayerService.displayName(player);
                 if (name != null) {
-                    event.setDisplayname(Component.literal(name));
+                    event.setDisplayName(Component.literal(name + " (" + player.getGameProfile().getName() + ")"));
                 }
             }
         });

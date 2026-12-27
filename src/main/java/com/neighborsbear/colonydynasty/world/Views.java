@@ -299,6 +299,15 @@ public final class Views {
     }
 
     /** 설정 화면이 지금의 방식을 보여 줄 수 있게 접속할 때와 바뀔 때 알려 준다. */
+    /** named의 지금 이름을 viewer에게 알린다. 자기 이름 그대로면 빈 글을 보낸다. */
+    static void sendName(ServerPlayer viewer, ServerPlayer named) {
+        String name = PlayerService.displayName(named);
+        CompoundTag tag = message("name");
+        tag.putUUID("player", named.getUUID());
+        tag.putString("name", name == null ? "" : name);
+        Net.toPlayer(viewer, tag);
+    }
+
     public static void sendRole(ServerPlayer player) {
         Role role = DynastyData.get(player.server).roles.get(player.getUUID());
         CompoundTag tag = message("role");
