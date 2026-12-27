@@ -350,13 +350,36 @@ public final class DynastyState {
         return heir;
     }
 
-    /** 플레이어 old가 죽었을 때 이어받을 사람. 통치자였으면 후계자, 아니면 지금의 통치자. 없으면 null. */
+    /** 플레이어 old가 죽었을 때 이어받을 사람. 통치자였으면 후계자, 아니면 지금의 통치자. 가문이 없으면 자기 자손. 없으면 null. */
     public Person nextLife(Person old) {
         House house = house(old.house);
         if (house == null) {
+            return descendant(old, new HashSet<>());
+        }
+        if (old.id.equals(house.ruler) || house.ruler == null) {
+            return heir(house);
+        }
+        Person ruler = person(house.ruler);
+        if (ruler == null || !ruler.player) {
+            return ruler;
+        }
+        // 다른 플레이어가 다스리고 있으면 그 사람을 빼앗지 않는다
+        Person own = descendant(old, new HashSet<>());
+        return own != null ? own : heir(house);
+    }
+
+    /** 정착지에 살고 있는 맏이 쪽 자손. 다른 플레이어가 맡은 사람은 건너뛴다. */
+    private Person descendant(Person parent, Set<UUID> visited) {
+        if (!visited.add(parent.id)) {
             return null;
         }
-        return old.id.equals(house.ruler) || house.ruler == null ? heir(house) : person(house.ruler);
+        for (Person child : childrenOf(parent.id)) {
+            Person found = child.alive && !child.player && child.colony != null ? child : descendant(child, visited);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
     }
 
     /** 플레이어의 삶을 다음 사람에게 넘긴다. next는 nextLife가 고른 사람이고, null이면 먼 친척이 새로 나타난다. */
@@ -370,10 +393,15 @@ public final class DynastyState {
             next.house = old.house;
             next.houseGeneration = old.houseGeneration + 1;
         }
+        // 이어받을 사람을 표시하기 전에 본다. 다른 플레이어의 왕좌는 건드리지 않는다
+        Person ruler = house == null ? null : person(house.ruler);
+        boolean crowned = ruler != null && (ruler == next || ruler.player);
         next.player = true;
         next.adult = true;
-        next.colony = colony;
-        if (house != null && !next.id.equals(house.ruler)) {
+        if (next.colony == null) {
+            next.colony = colony;
+        }
+        if (house != null && !crowned) {
             crown(house, next);
         }
         return succession != null ? succession : new Succession(house, old, next, 0);

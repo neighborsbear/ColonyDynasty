@@ -4,7 +4,7 @@ MineColonies 정착지에서 대를 이어 더 뛰어난 아이를 낳고 더 �
 
 *A dynasty mod for MineColonies, inspired by Crusader Kings. Befriend and marry citizens, raise gifted heirs, and pass your colony down the generations. Citizens wear MCA Reborn looks.*
 
-아직 개발 중인 0.2.0 버전입니다. 멀티플레이와 긴 플레이의 밸런스는 충분히 시험하지 않았습니다.
+아직 개발 중인 0.2.0 버전입니다. 긴 플레이의 밸런스는 충분히 시험하지 않았습니다.
 
 | 대화 | 가계도 |
 | --- | --- |

@@ -117,7 +117,10 @@ public final class PlayerService {
         Person person = data.played(player.getUUID());
         Body.apply(player, role != null && role.mortal ? person : null);
         player.refreshDisplayName();
+        player.refreshTabListName();
         Views.sendRole(player);
+        // 머리 위 이름은 각자의 클라이언트가 그리므로 모두에게 알린다
+        player.server.getPlayerList().getPlayers().forEach(p -> Views.sendName(p, player));
     }
 
     /** 이어받은 사람의 이름. 자기 이름 그대로면 null. */
@@ -139,6 +142,7 @@ public final class PlayerService {
     }
 
     public static void onRespawn(ServerPlayer player) {
+        player.server.getPlayerList().getPlayers().forEach(p -> Views.sendName(player, p));
         Role role = DynastyData.get(player.server).roles.get(player.getUUID());
         if (role != null && role.dead && player.isAlive()) {
             succeed(player);
@@ -158,8 +162,9 @@ public final class PlayerService {
         role.dead = false;
         role.nextChild = 0;
         House house = data.state.house(old.house);
-        IColony colony = house == null ? Citizens.colonyFor(player) : Citizens.byKey(house.colony);
         Person next = data.state.nextLife(old);
+        IColony colony = next != null && next.colony != null ? Citizens.byKey(next.colony)
+                : house == null ? Citizens.colonyFor(player) : Citizens.byKey(house.colony);
         ICitizenData citizen = next == null || colony == null ? null : Citizens.find(colony, next.id);
 
         UUID relativeId = UUID.randomUUID();
