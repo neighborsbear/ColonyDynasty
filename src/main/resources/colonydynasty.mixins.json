@@ -8,6 +8,8 @@
     "CitizenAIMixin",
     "CitizenDataMixin",
     "CitizenSkillHandlerMixin",
+    "McaSpawnMixin",
+    "McaVillageMixin",
     "ReproductionManagerMixin"
   ],
   "client": [

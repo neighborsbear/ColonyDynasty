@@ -20,6 +20,7 @@ import com.neighborsbear.colonydynasty.core.House;
 import com.neighborsbear.colonydynasty.core.Life;
 import com.neighborsbear.colonydynasty.core.Person;
 import com.neighborsbear.colonydynasty.platform.ItemActions;
+import com.neighborsbear.colonydynasty.platform.ModConfig;
 import com.neighborsbear.colonydynasty.platform.ModItems;
 import com.neighborsbear.colonydynasty.world.DynastyData;
 import com.neighborsbear.colonydynasty.world.DynastyService;
@@ -38,10 +39,14 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.entity.npc.AbstractVillager;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.common.util.FakePlayerFactory;
 import net.minecraftforge.gametest.GameTestHolder;
@@ -475,5 +480,39 @@ public class DynastyGameTests {
             s.check(s.level.getRecipeManager().byKey(new ResourceLocation(ColonyDynasty.MOD_ID, name)).isPresent(), "Missing recipe " + name);
         }
         s.done();
+    }
+
+    /** MCA는 외형만 맡는다. 마을 주민은 바닐라로 남고, 설정을 켰을 때만 MCA 주민으로 바뀐다. */
+    @GameTest(template = EMPTY, batch = "villagersStayVanilla", timeoutTicks = 200)
+    public static void villagersStayVanilla(GameTestHelper helper) {
+        BlockPos pos = helper.absolutePos(new BlockPos(16, 2, 16));
+        helper.setBlock(16, 1, 16, Blocks.STONE);
+        spawnVillagers(helper, pos);
+        helper.runAfterDelay(40, () -> {
+            List<String> kept = villagers(helper, pos);
+            ModConfig.setMcaVillagers(true);
+            spawnVillagers(helper, pos);
+            helper.runAfterDelay(40, () -> {
+                List<String> changed = villagers(helper, pos);
+                ModConfig.setMcaVillagers(false);
+                helper.getLevel().getEntitiesOfClass(AbstractVillager.class, new AABB(pos).inflate(12)).forEach(Entity::discard);
+                if (!kept.equals(List.of("minecraft", "minecraft"))) {
+                    helper.fail("Villagers changed while the setting was off: " + kept);
+                } else if (!changed.equals(List.of("mca", "mca", "minecraft", "minecraft"))) {
+                    helper.fail("The setting did not bring MCA villagers back: " + changed);
+                }
+                helper.succeed();
+            });
+        });
+    }
+
+    private static void spawnVillagers(GameTestHelper helper, BlockPos pos) {
+        EntityType.VILLAGER.spawn(helper.getLevel(), pos, MobSpawnType.NATURAL);
+        EntityType.VILLAGER.spawn(helper.getLevel(), pos, MobSpawnType.STRUCTURE);
+    }
+
+    private static List<String> villagers(GameTestHelper helper, BlockPos pos) {
+        return helper.getLevel().getEntitiesOfClass(AbstractVillager.class, new AABB(pos).inflate(12)).stream()
+                .map(villager -> EntityType.getKey(villager.getType()).getNamespace()).sorted().toList();
     }
 }

@@ -33,6 +33,8 @@ public final class ModConfig {
     private static final ForgeConfigSpec.IntValue PREGNANCY = whole("life.pregnancyDays", "Days until the child of a player and a citizen is born.", 1);
     private static final ForgeConfigSpec.IntValue CHILD_COOLDOWN = whole("life.childCooldownDays", "Days a player must wait between two births.", 2);
 
+    private static final ForgeConfigSpec.BooleanValue MCA_VILLAGERS = BUILDER.comment("Let MCA turn villagers into MCA villagers and run its own villages (inn visitors, bounty hunters, grim reaper). Off: MCA only provides the looks of citizens.").define("mca.villagers", false);
+
     public static final ForgeConfigSpec SPEC = BUILDER.build();
 
     private ModConfig() {
@@ -96,14 +98,23 @@ public final class ModConfig {
         return CHILD_COOLDOWN.get();
     }
 
+    public static boolean mcaVillagers() {
+        return MCA_VILLAGERS.get();
+    }
+
+    public static void setMcaVillagers(boolean value) {
+        MCA_VILLAGERS.set(value);
+    }
+
     /** 설정 화면에서 바꾼 값을 저장한다. */
-    public static void saveLife(boolean defaultMortal, int playerDays, int citizenDays, double spread, boolean everyoneAges, boolean deathIsFinal) {
+    public static void save(boolean defaultMortal, int playerDays, int citizenDays, double spread, boolean everyoneAges, boolean deathIsFinal, boolean mcaVillagers) {
         DEFAULT_MORTAL.set(defaultMortal);
         PLAYER_DAYS.set(playerDays);
         CITIZEN_DAYS.set(citizenDays);
         LIFE_SPREAD.set(spread);
         EVERYONE_AGES.set(everyoneAges);
         DEATH_IS_FINAL.set(deathIsFinal);
+        setMcaVillagers(mcaVillagers);
         SPEC.save();
     }
 }

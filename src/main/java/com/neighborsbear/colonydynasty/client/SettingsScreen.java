@@ -27,6 +27,7 @@ public final class SettingsScreen extends BaseScreen {
     private int citizenDays = ModConfig.citizenDays();
     private boolean everyoneAges = ModConfig.everyoneAges();
     private boolean deathIsFinal = ModConfig.deathIsFinal();
+    private boolean mcaVillagers = ModConfig.mcaVillagers();
     private int spread = (int) Math.round(ModConfig.lifeSpread() * 100);
     private int row;
     private final List<Label> labels = new ArrayList<>();
@@ -42,7 +43,7 @@ public final class SettingsScreen extends BaseScreen {
     @Override
     protected void init() {
         labels.clear();
-        row = Math.max(28, height / 2 - 96);
+        row = Math.max(26, height / 2 - 100);
         if (minecraft.level == null) {
             mine = null;
         }
@@ -55,6 +56,7 @@ public final class SettingsScreen extends BaseScreen {
         number("spread", spread, 90, value -> spread = value);
         option("everyone", yes(everyoneAges), () -> everyoneAges = !everyoneAges);
         option("final", yes(deathIsFinal), () -> deathIsFinal = !deathIsFinal);
+        option("mca", yes(mcaVillagers), () -> mcaVillagers = !mcaVillagers);
         addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> {
             save();
             onClose();
@@ -67,7 +69,7 @@ public final class SettingsScreen extends BaseScreen {
             change.run();
             rebuildWidgets();
         }).bounds((width - WIDTH) / 2, row, WIDTH, 20).tooltip(Tooltip.create(Component.translatable("gui.colonydynasty.settings." + key + ".tip"))).build());
-        row += 24;
+        row += 22;
     }
 
     /** 숫자를 직접 적는 칸. 비워 두면 0이다. */
@@ -81,7 +83,7 @@ public final class SettingsScreen extends BaseScreen {
         box.setResponder(text -> change.accept(text.isEmpty() ? 0 : Math.min(max, Integer.parseInt(text))));
         box.setTooltip(Tooltip.create(Component.translatable("gui.colonydynasty.settings." + key + ".tip")));
         addRenderableWidget(box);
-        row += 24;
+        row += 22;
     }
 
     private static Component mode(boolean mortal) {
@@ -93,7 +95,7 @@ public final class SettingsScreen extends BaseScreen {
     }
 
     private void save() {
-        ModConfig.saveLife(defaultMortal, playerDays, citizenDays, spread / 100.0, everyoneAges, deathIsFinal);
+        ModConfig.save(defaultMortal, playerDays, citizenDays, spread / 100.0, everyoneAges, deathIsFinal, mcaVillagers);
         if (mine != null && !mine.equals(ClientViews.mortal)) {
             CompoundTag tag = ClientViews.message("mortal");
             tag.putBoolean("mortal", mine);
