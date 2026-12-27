@@ -30,6 +30,8 @@ import com.neighborsbear.colonydynasty.client.Puppets;
 import com.neighborsbear.colonydynasty.client.SettingsScreen;
 import com.neighborsbear.colonydynasty.core.Life;
 import com.neighborsbear.colonydynasty.platform.Net;
+import com.neighborsbear.colonydynasty.world.Archive;
+import com.neighborsbear.colonydynasty.world.Looks;
 import com.neighborsbear.colonydynasty.world.PlayerService;
 import com.neighborsbear.colonydynasty.world.SocialService;
 import com.neighborsbear.colonydynasty.world.Views;
@@ -664,6 +666,13 @@ public final class ClientTour {
                 }
                 person = data().state.addChild(UUID.randomUUID(), i + "대손 에버하트", i % 2 == 0, person.genome, person, spouse);
             }
+            // 오래전에 죽은 것으로 쳐서 기록을 줄여도 초상화가 그대로인지 함께 본다
+            for (Person each : List.copyOf(data().state.people())) {
+                Looks.of(data(), level(), each);
+            }
+            Archive.run(data(), 1, 100);
+            int archived = Archive.run(data(), 1 + 100 * Life.DAY, 100);
+            ColonyDynasty.LOGGER.info("TOUR archived {}", archived);
             Views.openTree(player(), person);
         });
         shot(15, "18_tree_deep");

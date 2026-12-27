@@ -36,6 +36,8 @@ public final class ModConfig {
     private static final ModConfigSpec.IntValue COURT_DAYS = whole("court.days", "Average days between court events while a manager of the colony is online. 0 disables them.", 3);
     private static final ModConfigSpec.IntValue COURT_ANSWER = whole("court.answerDays", "Days to answer a court event before it resolves on its own.", 2);
 
+    private static final ModConfigSpec.IntValue ARCHIVE = whole("records.archiveDays", "Days after a death until the record is reduced to name, parents, house, aptitudes and portrait. The family tree stays complete. 0 disables it.", 100);
+
     private static final ModConfigSpec.BooleanValue MCA_VILLAGERS = BUILDER.comment("Let MCA turn villagers into MCA villagers and run its own villages (inn visitors, bounty hunters, grim reaper). Off: MCA only provides the looks of citizens.").define("mca.villagers", false);
 
     public static final ModConfigSpec SPEC = BUILDER.build();
@@ -107,6 +109,10 @@ public final class ModConfig {
 
     public static int courtAnswerDays() {
         return COURT_ANSWER.get();
+    }
+
+    public static int archiveDays() {
+        return ARCHIVE.get();
     }
 
     public static boolean mcaVillagers() {

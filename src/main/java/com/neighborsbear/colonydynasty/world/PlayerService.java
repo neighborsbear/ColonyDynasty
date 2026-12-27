@@ -269,8 +269,12 @@ public final class PlayerService {
                 CourtService.tick(data, colony);
             }
         }
+        long now = server.overworld().getGameTime();
+        if (now % Life.DAY < INTERVAL) {
+            Archive.run(data, now, ModConfig.archiveDays());
+        }
         for (Pregnancy pregnancy : List.copyOf(data.pregnancies)) {
-            if (server.overworld().getGameTime() >= pregnancy.due()) {
+            if (now >= pregnancy.due()) {
                 SocialService.birth(data, server, pregnancy);
             }
         }

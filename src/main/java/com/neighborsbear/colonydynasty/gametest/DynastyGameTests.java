@@ -19,6 +19,7 @@ import com.neighborsbear.colonydynasty.core.Court;
 import com.neighborsbear.colonydynasty.core.CourtEvent;
 import com.neighborsbear.colonydynasty.core.Deed;
 import com.neighborsbear.colonydynasty.core.Genome;
+import com.neighborsbear.colonydynasty.core.Heredity;
 import com.neighborsbear.colonydynasty.core.House;
 import com.neighborsbear.colonydynasty.core.Life;
 import com.neighborsbear.colonydynasty.core.Person;
@@ -26,6 +27,7 @@ import com.neighborsbear.colonydynasty.platform.Ids;
 import com.neighborsbear.colonydynasty.platform.ItemActions;
 import com.neighborsbear.colonydynasty.platform.ModConfig;
 import com.neighborsbear.colonydynasty.platform.ModItems;
+import com.neighborsbear.colonydynasty.world.Archive;
 import com.neighborsbear.colonydynasty.world.CourtService;
 import com.neighborsbear.colonydynasty.world.DynastyData;
 import com.neighborsbear.colonydynasty.world.DynastyService;
@@ -432,6 +434,70 @@ public class DynastyGameTests {
             s.check(copy.roles.get(s.player.getUUID()).mortal && copy.played(s.player.getUUID()).player && copy.looks.containsKey(heir.id), "The role was not saved");
             s.done();
         });
+    }
+
+    /** 오래전에 죽은 사람은 기록이 줄지만 가계도와 초상화에 필요한 것은 그대로다. */
+    @GameTest(template = EMPTY, timeoutTicks = 200, batch = "oldRecordsAreArchived")
+    public static void oldRecordsAreArchived(GameTestHelper helper) {
+        Scene s = scene(helper);
+        s.ok(PlayerService.found(s.player, "Lion", false, false));
+        Person first = s.data.played(s.player.getUUID());
+        Person dead = s.data.state.addChild(UUID.randomUUID(), "Old Lion", true, new Genome(new int[]{100, 1, 57, 33}, new int[]{3, -1, 0, 2}, true), first, null);
+        Person child = s.data.state.addChild(UUID.randomUUID(), "Young Lion", false, genome(50, 0), dead, null);
+        dead.age = 12345;
+        dead.partner = first.id;
+        CompoundTag before = Looks.of(s.data, s.level, dead).copy();
+        SocialService.bond(s.data, first, dead).change(30);
+        s.data.state.die(dead, ModConfig.rules());
+        int empty = size(s);
+        for (int i = 0; i < 200; i++) {
+            Person old = s.data.state.addWild(UUID.randomUUID(), "Old Reed " + i, i % 2 == 0, false, Heredity.wild(new java.util.Random(i), 40));
+            Looks.of(s.data, s.level, old);
+            s.data.state.die(old, ModConfig.rules());
+        }
+        int full = (size(s) - empty) / 200;
+
+        Archive.run(s.data, 1000, 100);
+        s.check(Archive.run(s.data, 1000 + 99 * Life.DAY, 100) == 0 && !dead.archived, "Archived too early");
+        s.check(Archive.run(s.data, 1000 + 100 * Life.DAY, 0) == 0, "Archived although disabled");
+        s.check(Archive.run(s.data, 1000 + 100 * Life.DAY, 100) >= 1 && dead.archived, "Not archived");
+        s.check(!s.data.bonds.getOrDefault(first.id, java.util.Map.of()).containsKey(dead.id), "The bond was kept");
+        s.check(!first.archived && !child.archived, "Living people were archived");
+
+        DynastyData copy = DynastyData.load(s.data.save(new CompoundTag(), s.level.registryAccess()), s.level.registryAccess());
+        Person read = copy.state.person(dead.id);
+        s.check(read.name.equals("Old Lion") && read.female && !read.alive && read.archived && read.adult == dead.adult && read.age == 12345 && read.died == 1000
+                && read.order == dead.order && read.depth == dead.depth && first.id.equals(read.parentA) && first.id.equals(read.partner)
+                && read.house.equals(dead.house) && read.houseGeneration == 2, "The archived record changed");
+        s.check(read.genome.pack() == dead.genome.pack() && read.genome.total() == dead.genome.total() && read.genome.inbred(), "The aptitudes changed");
+        s.check(copy.state.childrenOf(first.id).contains(read) && copy.state.ancestors(copy.state.person(child.id), 2).contains(copy.state.person(first.id)), "The family tree broke");
+        CompoundTag after = copy.looks.get(dead.id);
+        for (String key : after.getAllKeys()) {
+            s.check(after.get(key).equals(before.get(key)), "The portrait changed: " + key);
+        }
+        for (String key : List.of("Skin", "Clothes", "HairStyle", "HairBase", "GeneSize", "GeneMelanin", "EyeColor")) {
+            s.check(after.getString(key).equals(before.getString(key)) && (after.contains(key) || before.getString(key).isEmpty()), "The portrait lost " + key);
+        }
+        int slim = (size(s) - empty) / 200;
+        System.out.println("Archived record: " + full + " -> " + slim + " bytes on disk");
+        s.check(slim * 10 < full * 7, "The record is still large: " + full + " -> " + slim);
+
+        // 되살아나면 보통 기록으로 돌아간다
+        dead.alive = true;
+        Archive.run(s.data, 1000 + 101 * Life.DAY, 100);
+        s.check(!dead.archived && dead.died == 0, "A revived person stayed archived");
+        s.done();
+    }
+
+    /** 저장 파일의 크기. */
+    private static int size(Scene s) {
+        try {
+            java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+            net.minecraft.nbt.NbtIo.writeCompressed(s.data.save(new CompoundTag(), s.level.registryAccess()), bytes);
+            return bytes.size();
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
     }
 
     /** 가문 사람은 늙어 죽고, 가문 밖의 시민은 늙지 않는다. */

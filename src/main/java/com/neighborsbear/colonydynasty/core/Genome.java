@@ -63,6 +63,26 @@ public final class Genome {
         return grades.clone();
     }
 
+    /** 모든 값을 숫자 하나에 담는다. 오래된 기록을 작게 저장할 때 쓴다. */
+    public long pack() {
+        long packed = inbred ? 1 : 0;
+        for (int i = 0; i < Aptitude.COUNT; i++) {
+            packed = packed << 10 | base[i] << 3 | grades[i] - MIN_GRADE;
+        }
+        return packed;
+    }
+
+    public static Genome unpack(long packed) {
+        int[] base = new int[Aptitude.COUNT];
+        int[] grades = new int[Aptitude.COUNT];
+        for (int i = Aptitude.COUNT - 1; i >= 0; i--) {
+            grades[i] = (int) (packed & 7) + MIN_GRADE;
+            base[i] = (int) (packed >> 3 & 127);
+            packed >>= 10;
+        }
+        return new Genome(base, grades, packed != 0);
+    }
+
     static int clamp(int value, int min, int max) {
         return Math.max(min, Math.min(max, value));
     }

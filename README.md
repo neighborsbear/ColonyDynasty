@@ -96,6 +96,12 @@ Structurize, BlockUI, Domum Ornamentum은 MineColonies가 요구하는 모드입
 - 계승법은 장자, 말자, 능력 가운데 고르고 후계자를 직접 지명할 수도 있습니다.
 - 가계도에서 사람을 누르면 그 사람이 중심이 됩니다. 휠을 올리면 시조까지 볼 수 있습니다.
 
+### 궁정 사건
+
+- 병, 후원 요청, 상속 다툼, 불륜이 평균 3일마다 하나씩 일어납니다. 정착지를 관리하는 플레이어가 답을 고릅니다.
+- 채팅 알림을 누르거나 `/dynasty court`를 치면 창이 열립니다. 2일 안에 답하지 않으면 나서지 않은 것으로 끝납니다.
+- 답에 따라 위신, 호감도, 능력치, 나이, 후계자, 혼인이 바뀝니다. 관리자가 여럿이면 먼저 고른 답이 적용됩니다.
+
 ## 아이템
 
 모두 순서 없는 조합법입니다.
@@ -116,6 +122,8 @@ Structurize, BlockUI, Domum Ornamentum은 MineColonies가 요구하는 모드입
 | `/dynasty heir <시민 id>`, `/dynasty heir clear` | 후계자 지명과 취소 |
 | `/dynasty law <계승법>` | 계승법 바꾸기 |
 | `/dynasty name <이름>` | 가문 이름 바꾸기 |
+| `/dynasty court` | 답을 기다리는 궁정 사건 열기 |
+| `/dynasty court start <사건>` | 궁정 사건 일으키기 (OP) |
 | `/dynasty prestige <값>` | 위신 정하기 (OP) |
 
 ## MCA 주민
