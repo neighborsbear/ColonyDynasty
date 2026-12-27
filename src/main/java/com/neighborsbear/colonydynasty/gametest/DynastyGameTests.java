@@ -7,6 +7,7 @@ import com.minecolonies.api.colony.IColonyManager;
 import com.minecolonies.api.colony.buildings.IBuilding;
 import com.minecolonies.api.entity.citizen.Skill;
 import com.minecolonies.api.tileentities.AbstractTileEntityColonyBuilding;
+import com.minecolonies.api.util.WorldUtil;
 import com.minecolonies.core.colony.buildings.modules.WorkerBuildingModule;
 import com.minecolonies.core.colony.managers.ReproductionManager;
 import com.mojang.authlib.GameProfile;
@@ -65,6 +66,8 @@ import java.util.UUID;
 @PrefixGameTestTemplate(false)
 public class DynastyGameTests {
     private static final String EMPTY = "gametest_empty";
+    /** 시험장 지붕의 높이. */
+    private static final int ROOF = 10;
     private static int players;
 
     /** 테스트마다 새로 만드는 정착지. */
@@ -105,9 +108,19 @@ public class DynastyGameTests {
 
     private static Scene scene(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        for (int x = 0; x < 32; x++) {
-            for (int z = 0; z < 32; z++) {
-                helper.setBlock(x, 1, z, Blocks.STONE);
+        BlockPos corner = helper.absolutePos(BlockPos.ZERO);
+        for (int x = -16; x <= 48; x += 16) {
+            for (int z = -16; z <= 48; z += 16) {
+                awaitChunk(helper, corner.offset(x, 0, z));
+            }
+        }
+        // 시험장은 땅속에 있다. 자갈이나 용암이 들어와 시민의 길을 막지 않게 돌로 감싼다
+        for (int x = -1; x <= 32; x++) {
+            for (int z = -1; z <= 32; z++) {
+                for (int y = 1; y <= ROOF; y++) {
+                    boolean shell = x < 0 || z < 0 || x > 31 || z > 31 || y == 1 || y == ROOF;
+                    level.setBlock(corner.offset(x, y, z), (shell ? Blocks.STONE : Blocks.AIR).defaultBlockState(), 2);
+                }
             }
         }
         BlockPos center = helper.absolutePos(new BlockPos(16, 2, 16));
@@ -120,6 +133,21 @@ public class DynastyGameTests {
         }
         colony.getCitizenManager().setMaxCitizens(50);
         return new Scene(helper, level, player, colony, DynastyData.get(level.getServer()), center);
+    }
+
+    /** MineColonies가 불러온 것으로 볼 때까지 청크를 기다린다. 그 전에 세운 건물은 블록 엔티티를 찾지 못한다. */
+    private static void awaitChunk(GameTestHelper helper, BlockPos pos) {
+        ServerLevel level = helper.getLevel();
+        level.getChunkAt(pos);
+        long end = System.nanoTime() + 10_000_000_000L;
+        while (!WorldUtil.isBlockLoaded(level, pos)) {
+            if (System.nanoTime() > end) {
+                helper.fail("Chunk was not loaded at " + pos);
+            }
+            if (!level.getChunkSource().pollTask()) {
+                Thread.yield();
+            }
+        }
     }
 
     private static Genome genome(int base, int grade) {
