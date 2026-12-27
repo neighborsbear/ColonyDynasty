@@ -28,6 +28,10 @@ public final class Person {
     public int houseGeneration;
     /** 지금 사는 정착지. 정착지 밖에 있으면 null. */
     public String colony;
+    /** 죽은 것을 안 게임 시각. 살아 있으면 0. */
+    public long died;
+    /** 오래전에 죽어 기록을 간소하게 줄였는지. */
+    public boolean archived;
 
     public Person(UUID id, long order, String name, boolean female, boolean player, Genome genome, int depth,
                   UUID parentA, UUID parentB) {

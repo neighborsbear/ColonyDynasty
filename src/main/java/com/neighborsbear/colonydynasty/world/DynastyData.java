@@ -149,7 +149,52 @@ public class DynastyData extends SavedData {
         return tag;
     }
 
+    /** 줄인 기록. 이름이 한 글자인 항목에 기본값과 다른 것만 적는다. */
+    private static CompoundTag writeArchived(Person p) {
+        CompoundTag tag = new CompoundTag();
+        tag.putUUID("i", p.id);
+        tag.putLong("o", p.order);
+        tag.putString("n", p.name);
+        tag.putLong("g", p.genome.pack());
+        tag.putInt("d", p.depth);
+        tag.putLong("t", p.died);
+        if (p.age != 0) {
+            tag.putLong("l", p.age);
+        }
+        if (p.female) {
+            tag.putBoolean("f", true);
+        }
+        if (!p.adult) {
+            tag.putBoolean("c", true);
+        }
+        putId(tag, "a", p.parentA);
+        putId(tag, "b", p.parentB);
+        putId(tag, "p", p.partner);
+        if (p.house != null) {
+            putId(tag, "h", p.house);
+            tag.putInt("r", p.houseGeneration);
+        }
+        return tag;
+    }
+
+    private static Person readArchived(CompoundTag tag) {
+        Person p = new Person(tag.getUUID("i"), tag.getLong("o"), tag.getString("n"), tag.getBoolean("f"), false,
+                Genome.unpack(tag.getLong("g")), tag.getInt("d"), getId(tag, "a"), getId(tag, "b"));
+        p.alive = false;
+        p.archived = true;
+        p.adult = !tag.getBoolean("c");
+        p.died = tag.getLong("t");
+        p.age = tag.getLong("l");
+        p.partner = getId(tag, "p");
+        p.house = getId(tag, "h");
+        p.houseGeneration = tag.getInt("r");
+        return p;
+    }
+
     private static CompoundTag writePerson(Person p) {
+        if (p.archived && !p.alive && !p.player) {
+            return writeArchived(p);
+        }
         CompoundTag tag = new CompoundTag();
         tag.putUUID("id", p.id);
         tag.putLong("order", p.order);
@@ -159,6 +204,7 @@ public class DynastyData extends SavedData {
         tag.putBoolean("alive", p.alive);
         tag.putBoolean("adult", p.adult);
         tag.putLong("age", p.age);
+        tag.putLong("died", p.died);
         tag.putInt("depth", p.depth);
         tag.putIntArray("base", p.genome.baseArray());
         tag.putIntArray("grades", p.genome.gradeArray());
@@ -175,12 +221,16 @@ public class DynastyData extends SavedData {
     }
 
     private static Person readPerson(CompoundTag tag) {
+        if (tag.hasUUID("i")) {
+            return readArchived(tag);
+        }
         Genome genome = new Genome(tag.getIntArray("base"), tag.getIntArray("grades"), tag.getBoolean("inbred"));
         Person p = new Person(tag.getUUID("id"), tag.getLong("order"), tag.getString("name"), tag.getBoolean("female"),
                 tag.getBoolean("player"), genome, tag.getInt("depth"), getId(tag, "parentA"), getId(tag, "parentB"));
         p.alive = tag.getBoolean("alive");
         p.adult = !tag.contains("adult") || tag.getBoolean("adult");
         p.age = tag.getLong("age");
+        p.died = tag.getLong("died");
         p.partner = getId(tag, "partner");
         p.house = getId(tag, "house");
         p.houseGeneration = tag.getInt("houseGeneration");
