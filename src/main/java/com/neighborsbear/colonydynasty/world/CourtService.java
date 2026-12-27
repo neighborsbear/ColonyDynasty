@@ -1,0 +1,344 @@
+package com.neighborsbear.colonydynasty.world;
+
+import com.minecolonies.api.colony.ICitizenData;
+import com.minecolonies.api.colony.IColony;
+import com.minecolonies.api.colony.IColonyManager;
+import com.minecolonies.api.entity.citizen.Skill;
+import com.neighborsbear.colonydynasty.compat.Citizens;
+import com.neighborsbear.colonydynasty.core.Aptitude;
+import com.neighborsbear.colonydynasty.core.Court;
+import com.neighborsbear.colonydynasty.core.CourtEvent;
+import com.neighborsbear.colonydynasty.core.CourtEvent.Choice;
+import com.neighborsbear.colonydynasty.core.CourtEvent.Effect;
+import com.neighborsbear.colonydynasty.core.House;
+import com.neighborsbear.colonydynasty.core.Life;
+import com.neighborsbear.colonydynasty.core.Person;
+import com.neighborsbear.colonydynasty.platform.ModConfig;
+import com.neighborsbear.colonydynasty.world.DynastyService.Result;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.ClickEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.Random;
+import java.util.UUID;
+
+/** 궁정 사건: 가끔 정착지에서 일이 벌어지고, 정착지를 관리하는 플레이어가 답을 고른다. */
+public final class CourtService {
+    private static final Random RANDOM = new Random();
+
+    private CourtService() {
+    }
+
+    // ---- 시간 ----
+
+    /** PlayerService.INTERVAL마다 부른다. 답할 사람이 접속해 있을 때만 시간이 흐른다. */
+    static void tick(DynastyData data, IColony colony) {
+        House house = data.state.houseOf(Citizens.key(colony));
+        if (house == null || house.court == null && ModConfig.courtDays() <= 0) {
+            return;
+        }
+        List<ServerPlayer> managers = managers(colony);
+        if (managers.isEmpty()) {
+            return;
+        }
+        data.setDirty();
+        if (house.court != null && !stands(data, colony, house)) {
+            close(house);
+            return;
+        }
+        if (house.court == null && house.courtTicks <= 0) {
+            house.courtTicks = pause();
+        }
+        house.courtTicks -= PlayerService.INTERVAL;
+        if (house.courtTicks > 0) {
+            return;
+        }
+        if (house.court == null) {
+            if (!open(data, colony, house, null)) {
+                house.courtTicks = Life.DAY / 2; // 아직 사건이 될 사람이 없다
+            }
+        } else {
+            CourtEvent event = house.court.event();
+            Choice choice = event.choices.get(event.choices.size() - 1);
+            DynastyService.announce(colony, Component.translatable("message.colonydynasty.court_ignored", title(event)).withStyle(ChatFormatting.GRAY));
+            settle(data, colony, house, null, choice, RANDOM.nextDouble() < choice.chance());
+        }
+    }
+
+    /** 다음 사건까지의 틱. 평균의 60~140%다. */
+    private static long pause() {
+        return Math.max(1, (long) (Math.max(1, ModConfig.courtDays()) * Life.DAY * (0.6 + 0.8 * RANDOM.nextDouble())));
+    }
+
+    private static void close(House house) {
+        house.court = null;
+        house.courtTicks = pause();
+    }
+
+    // ---- 사건을 연다 ----
+
+    /** event가 null이면 지난번과 다른 것 가운데 하나를 고른다. 일어날 수 있는 사건이 없으면 false. */
+    public static boolean open(DynastyData data, IColony colony, House house, CourtEvent event) {
+        List<Court> possible = new ArrayList<>();
+        for (CourtEvent kind : event == null ? CourtEvent.values() : new CourtEvent[]{event}) {
+            List<List<UUID>> casts = casts(data, colony, house, kind, colony.getCitizenManager().getCitizens());
+            if (!casts.isEmpty()) {
+                possible.add(new Court(UUID.randomUUID(), kind, casts.get(RANDOM.nextInt(casts.size()))));
+            }
+        }
+        if (possible.size() > 1) {
+            possible.removeIf(court -> court.event() == house.lastCourt);
+        }
+        if (possible.isEmpty()) {
+            return false;
+        }
+        house.court = possible.get(RANDOM.nextInt(possible.size()));
+        house.lastCourt = house.court.event();
+        house.courtTicks = Math.max(1, ModConfig.courtAnswerDays()) * Life.DAY;
+        data.setDirty();
+        managers(colony).forEach(player -> notify(player, house));
+        return true;
+    }
+
+    /** citizens 가운데 이 사건의 주인공이 될 수 있는 사람들. */
+    private static List<List<UUID>> casts(DynastyData data, IColony colony, House house, CourtEvent event, List<ICitizenData> citizens) {
+        List<List<UUID>> casts = new ArrayList<>();
+        Person heir = data.state.heir(house);
+        for (ICitizenData citizen : citizens) {
+            Person person = Citizens.person(data, citizen);
+            switch (event) {
+                case ILLNESS -> {
+                    if (house.id.equals(person.house)) {
+                        casts.add(List.of(person.id));
+                    }
+                }
+                case PATRONAGE -> {
+                    if (!citizen.isChild()) {
+                        casts.add(List.of(person.id));
+                    }
+                }
+                case INHERITANCE -> {
+                    if (heir != null && heir != person && !citizen.isChild() && house.id.equals(person.house)
+                            && !person.id.equals(house.ruler) && Citizens.find(colony, heir.id) != null) {
+                        casts.add(List.of(person.id, heir.id));
+                    }
+                }
+                case AFFAIR -> {
+                    ICitizenData partner = citizen.getPartner();
+                    if (partner == null || citizen.isChild() || partner.isChild()) {
+                        continue;
+                    }
+                    Person spouse = Citizens.person(data, partner);
+                    if (!house.id.equals(person.house) && !house.id.equals(spouse.house)) {
+                        continue;
+                    }
+                    for (ICitizenData other : citizens) {
+                        Person lover = Citizens.person(data, other);
+                        if (other != citizen && !other.isChild() && other.isFemale() == partner.isFemale()
+                                && !DynastyService.taken(other, lover) && data.state.kinship(person, lover) < ModConfig.maxKinship()) {
+                            casts.add(List.of(person.id, spouse.id, lover.id));
+                        }
+                    }
+                }
+            }
+        }
+        return casts;
+    }
+
+    /** 그사이 죽거나 떠나거나 사정이 바뀌면 사건은 없던 일이 된다. */
+    private static boolean stands(DynastyData data, IColony colony, House house) {
+        List<UUID> people = house.court.people();
+        List<ICitizenData> citizens = people.stream().map(id -> Citizens.find(colony, id)).filter(Objects::nonNull).toList();
+        return citizens.size() == people.size() && casts(data, colony, house, house.court.event(), citizens).contains(people);
+    }
+
+    // ---- 답 ----
+
+    /** 플레이어의 답. */
+    static void choose(ServerPlayer player, UUID id, int index) {
+        DynastyData data = DynastyData.get(player.server);
+        for (IColony colony : List.copyOf(IColonyManager.getInstance().getAllColonies())) {
+            House house = DynastyService.level(colony) == null ? null : data.state.houseOf(Citizens.key(colony));
+            if (house == null || house.court == null || !house.court.id().equals(id)) {
+                continue;
+            }
+            Result result = answer(data, colony, house, player, index, RANDOM.nextDouble());
+            if (!result.success()) {
+                player.sendSystemMessage(result.message());
+            }
+            return;
+        }
+        player.sendSystemMessage(Result.fail("court_over").message());
+    }
+
+    /** luck이 답의 성공 확률보다 작으면 잘 풀린다. */
+    public static Result answer(DynastyData data, IColony colony, House house, ServerPlayer player, int index, double luck) {
+        if (!Citizens.canManage(player, colony)) {
+            return Result.fail("no_permission");
+        }
+        Court court = house.court;
+        if (court == null) {
+            return Result.fail("court_over");
+        }
+        if (!stands(data, colony, house)) {
+            close(house);
+            data.setDirty();
+            return Result.fail("court_over");
+        }
+        if (index < 0 || index >= court.event().choices.size()) {
+            return Result.fail("court_over");
+        }
+        Choice choice = court.event().choices.get(index);
+        if (gold(player) < choice.gold()) {
+            return Result.fail("court_gold", choice.gold());
+        }
+        pay(player, choice.gold());
+        boolean good = luck < choice.chance();
+        // 혼인이나 레벨이 바뀌기 전의 사람들로 화면을 만든다
+        Views.sendCourt(player, colony, house, index, good);
+        settle(data, colony, house, player, choice, good);
+        return Result.ok("court_done");
+    }
+
+    private static void settle(DynastyData data, IColony colony, House house, ServerPlayer player, Choice choice, boolean good) {
+        Court court = house.court;
+        Effect effect = choice.effect(good);
+        List<Person> people = people(data, court);
+        close(house);
+        data.setDirty();
+        DynastyService.announce(colony, outcome(court, choice, good, people, house).withStyle(ChatFormatting.GOLD));
+
+        for (int i = 0; player != null && i < people.size(); i++) {
+            SocialService.bond(data, SocialService.personOf(data, player), people.get(i)).change(effect.opinion(i));
+        }
+        Person first = people.get(0);
+        ICitizenData citizen = Citizens.find(colony, first.id);
+        if (effect.levels() != 0) {
+            Aptitude aptitude = effect.levels() < 0 ? Aptitude.MIGHT : best(first);
+            for (Skill skill : Skill.values()) {
+                if (Aptitude.ofSkill(skill.name()) == aptitude) {
+                    citizen.getCitizenSkillHandler().incrementLevel(skill, effect.levels());
+                }
+            }
+            citizen.markDirty(0);
+        }
+        first.age += effect.days() * Life.DAY;
+        switch (choice.act()) {
+            case NONE -> {
+            }
+            case NAME_HEIR -> house.chosenHeir = first.id;
+            case REMARRY -> {
+                ICitizenData spouse = Citizens.find(colony, people.get(1).id);
+                citizen.setPartner(0);
+                spouse.setPartner(0);
+                spouse.markDirty(0);
+                first.partner = null;
+                people.get(1).partner = null;
+                DynastyService.marry(citizen, Citizens.find(colony, people.get(2).id));
+            }
+        }
+        if (effect.prestige() != 0) {
+            DynastyService.addPrestige(colony, data, house, effect.prestige());
+        }
+    }
+
+    private static Aptitude best(Person person) {
+        Aptitude best = Aptitude.MIGHT;
+        for (Aptitude aptitude : Aptitude.values()) {
+            if (person.genome.effective(aptitude) > person.genome.effective(best)) {
+                best = aptitude;
+            }
+        }
+        return best;
+    }
+
+    /** 지닌 금괴. 크리에이티브면 얼마든지 낼 수 있다. */
+    static int gold(ServerPlayer player) {
+        return player.getAbilities().instabuild ? Integer.MAX_VALUE
+                : player.getInventory().items.stream().filter(stack -> stack.is(Items.GOLD_INGOT)).mapToInt(ItemStack::getCount).sum();
+    }
+
+    private static void pay(ServerPlayer player, int amount) {
+        if (player.getAbilities().instabuild) {
+            return;
+        }
+        for (ItemStack stack : player.getInventory().items) {
+            if (amount > 0 && stack.is(Items.GOLD_INGOT)) {
+                int taken = Math.min(amount, stack.getCount());
+                stack.shrink(taken);
+                amount -= taken;
+            }
+        }
+    }
+
+    // ---- 알림 ----
+
+    private static List<ServerPlayer> managers(IColony colony) {
+        return DynastyService.level(colony).getServer().getPlayerList().getPlayers().stream().filter(p -> Citizens.canManage(p, colony)).toList();
+    }
+
+    /** 답을 기다리는 사건이 있으면 창을 연다. 지금 있는 정착지의 것을 먼저 본다. */
+    public static Result show(ServerPlayer player) {
+        DynastyData data = DynastyData.get(player.server);
+        List<IColony> colonies = new ArrayList<>(IColonyManager.getInstance().getAllColonies());
+        IColony here = Citizens.colonyFor(player);
+        if (here != null) {
+            colonies.add(0, here);
+        }
+        for (IColony colony : colonies) {
+            House house = DynastyService.level(colony) == null ? null : data.state.houseOf(Citizens.key(colony));
+            if (house != null && house.court != null && Citizens.canManage(player, colony) && stands(data, colony, house)) {
+                Views.sendCourt(player, colony, house, -1, false);
+                return Result.ok("court_done");
+            }
+        }
+        return Result.fail("no_court");
+    }
+
+    /** 접속했을 때 밀린 사건을 알린다. */
+    public static void remind(ServerPlayer player) {
+        DynastyData data = DynastyData.get(player.server);
+        for (IColony colony : IColonyManager.getInstance().getAllColonies()) {
+            House house = DynastyService.level(colony) == null ? null : data.state.houseOf(Citizens.key(colony));
+            if (house != null && house.court != null && Citizens.canManage(player, colony)) {
+                notify(player, house);
+            }
+        }
+    }
+
+    private static void notify(ServerPlayer player, House house) {
+        player.sendSystemMessage(Component.translatable("message.colonydynasty.court", house.name, title(house.court.event())).withStyle(style -> style
+                .withColor(ChatFormatting.LIGHT_PURPLE)
+                .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/dynasty court"))
+                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.translatable("message.colonydynasty.court.tip")))));
+    }
+
+    static List<Person> people(DynastyData data, Court court) {
+        return court.people().stream().map(data.state::person).toList();
+    }
+
+    private static Component title(CourtEvent event) {
+        return Component.translatable("court.colonydynasty." + event.key());
+    }
+
+    private static MutableComponent outcome(Court court, Choice choice, boolean good, List<Person> people, House house) {
+        return Component.translatable("court.colonydynasty." + court.event().key() + "." + choice.key() + (good ? ".good" : ".bad"), names(people, house));
+    }
+
+    /** 이야기에 넣을 이름. 1~3은 사람, 4는 가문이다. */
+    static Object[] names(List<Person> people, House house) {
+        Object[] names = {"", "", "", house.name};
+        for (int i = 0; i < people.size(); i++) {
+            names[i] = people.get(i).name;
+        }
+        return names;
+    }
+}

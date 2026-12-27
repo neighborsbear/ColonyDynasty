@@ -1,6 +1,8 @@
 package com.neighborsbear.colonydynasty.world;
 
 import com.neighborsbear.colonydynasty.core.Bond;
+import com.neighborsbear.colonydynasty.core.Court;
+import com.neighborsbear.colonydynasty.core.CourtEvent;
 import com.neighborsbear.colonydynasty.core.DynastyState;
 import com.neighborsbear.colonydynasty.core.Genome;
 import com.neighborsbear.colonydynasty.core.House;
@@ -18,6 +20,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 /** 가계도와 왕조를 월드에 저장한다. 모든 차원이 하나를 같이 쓴다. */
 public class DynastyData extends SavedData {
@@ -197,6 +200,19 @@ public class DynastyData extends SavedData {
         tag.putString("law", h.law.key());
         tag.putInt("prestige", h.prestige);
         tag.putInt("reigns", h.reigns);
+        tag.putLong("courtTicks", h.courtTicks);
+        if (h.lastCourt != null) {
+            tag.putString("lastCourt", h.lastCourt.key());
+        }
+        if (h.court != null) {
+            CompoundTag court = new CompoundTag();
+            court.putUUID("id", h.court.id());
+            court.putString("event", h.court.event().key());
+            for (int i = 0; i < h.court.people().size(); i++) {
+                court.putUUID("person" + i, h.court.people().get(i));
+            }
+            tag.put("court", court);
+        }
         return tag;
     }
 
@@ -207,6 +223,13 @@ public class DynastyData extends SavedData {
         h.law = Law.byKey(tag.getString("law"));
         h.prestige = tag.getInt("prestige");
         h.reigns = tag.getInt("reigns");
+        h.courtTicks = tag.getLong("courtTicks");
+        h.lastCourt = CourtEvent.byKey(tag.getString("lastCourt"));
+        CompoundTag court = tag.getCompound("court");
+        CourtEvent event = CourtEvent.byKey(court.getString("event"));
+        if (event != null) {
+            h.court = new Court(court.getUUID("id"), event, IntStream.range(0, event.people).mapToObj(i -> court.getUUID("person" + i)).toList());
+        }
         return h;
     }
 

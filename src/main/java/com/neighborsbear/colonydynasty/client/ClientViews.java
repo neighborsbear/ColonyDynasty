@@ -50,6 +50,7 @@ public final class ClientViews {
                     tree.addAncestors(tag);
                 }
             }
+            case "court" -> mc.setScreen(new CourtScreen(tag));
             case "founding" -> mc.setScreen(new FoundingScreen(tag.getBoolean("female"), tag.getBoolean("mortal")));
             default -> {
             }

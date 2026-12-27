@@ -1,9 +1,11 @@
 package com.neighborsbear.colonydynasty.platform;
 
 import com.neighborsbear.colonydynasty.compat.Citizens;
+import com.neighborsbear.colonydynasty.core.CourtEvent;
 import com.neighborsbear.colonydynasty.core.House;
 import com.neighborsbear.colonydynasty.core.Law;
 import com.neighborsbear.colonydynasty.core.Person;
+import com.neighborsbear.colonydynasty.world.CourtService;
 import com.neighborsbear.colonydynasty.world.DynastyData;
 import com.neighborsbear.colonydynasty.world.DynastyService;
 import com.neighborsbear.colonydynasty.world.Texts;
@@ -42,6 +44,20 @@ public final class DynastyCommand {
                     return ok(player, "law_set", Component.translatable("law.colonydynasty." + value.key()));
                 }))));
 
+        // 사건을 바로 일으키는 것은 시험이나 진행자용이다
+        var start = Commands.literal("start").requires(source -> source.hasPermission(2));
+        Arrays.stream(CourtEvent.values()).forEach(event -> start.then(Commands.literal(event.key())
+                .executes(c -> run(c.getSource(), true, (player, colony, data, house) ->
+                        CourtService.open(data, colony, house, event) ? 1 : fail(player, "court_impossible")))));
+        var court = Commands.literal("court").executes(c -> {
+            ServerPlayer player = c.getSource().getPlayerOrException();
+            DynastyService.Result result = CourtService.show(player);
+            if (!result.success()) {
+                player.sendSystemMessage(result.message());
+            }
+            return result.success() ? 1 : 0;
+        }).then(start);
+
         dispatcher.register(Commands.literal("dynasty")
                 .executes(c -> showOverview(c.getSource().getPlayerOrException()))
                 .then(Commands.literal("members").executes(c -> run(c.getSource(), false, (player, colony, data, house) -> {
@@ -60,6 +76,7 @@ public final class DynastyCommand {
                                 .executes(c -> run(c.getSource(), true, (player, colony, data, house) ->
                                         chooseHeir(player, colony, data, house, IntegerArgumentType.getInteger(c, "citizen"))))))
                 .then(law)
+                .then(court)
                 .then(Commands.literal("name").then(Commands.argument("name", StringArgumentType.greedyString())
                         .executes(c -> run(c.getSource(), true, (player, colony, data, house) -> {
                             String name = StringArgumentType.getString(c, "name").trim();

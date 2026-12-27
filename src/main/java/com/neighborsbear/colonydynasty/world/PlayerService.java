@@ -266,6 +266,7 @@ public final class PlayerService {
         for (IColony colony : List.copyOf(IColonyManager.getInstance().getAllColonies())) {
             if (DynastyService.level(colony) != null) {
                 age(data, colony);
+                CourtService.tick(data, colony);
             }
         }
         for (Pregnancy pregnancy : List.copyOf(data.pregnancies)) {

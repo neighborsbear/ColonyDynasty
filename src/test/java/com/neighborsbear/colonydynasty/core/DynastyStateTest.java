@@ -311,4 +311,22 @@ class DynastyStateTest {
         assertEquals(king.id, house.ruler);
         assertTrue(cousin.player);
     }
+
+    @Test
+    void courtEventsAreComplete() {
+        for (CourtEvent event : CourtEvent.values()) {
+            assertEquals(event, CourtEvent.byKey(event.key()));
+            // 답하지 않았을 때 쓰는 마지막 답은 금이 들거나 사람의 자리를 바꾸면 안 된다
+            CourtEvent.Choice last = event.choices.get(event.choices.size() - 1);
+            assertTrue(last.gold() == 0 && last.act() == CourtEvent.Act.NONE, event.key());
+            for (CourtEvent.Choice choice : event.choices) {
+                assertTrue(choice.chance() > 0 && choice.chance() <= 1);
+                assertTrue(choice.chance() < 1 || choice.bad() == CourtEvent.Effect.NONE);
+                for (int i = event.people; i < 3; i++) {
+                    assertTrue(choice.good().opinion(i) == 0 && choice.bad().opinion(i) == 0);
+                }
+            }
+        }
+        assertNull(CourtEvent.byKey("nothing"));
+    }
 }

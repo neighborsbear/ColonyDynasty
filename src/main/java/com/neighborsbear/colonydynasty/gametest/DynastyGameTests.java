@@ -14,6 +14,8 @@ import com.neighborsbear.colonydynasty.ColonyDynasty;
 import com.neighborsbear.colonydynasty.compat.Citizens;
 import com.neighborsbear.colonydynasty.compat.McaBridge;
 import com.neighborsbear.colonydynasty.core.Bond;
+import com.neighborsbear.colonydynasty.core.Court;
+import com.neighborsbear.colonydynasty.core.CourtEvent;
 import com.neighborsbear.colonydynasty.core.Deed;
 import com.neighborsbear.colonydynasty.core.Genome;
 import com.neighborsbear.colonydynasty.core.House;
@@ -23,6 +25,7 @@ import com.neighborsbear.colonydynasty.platform.Ids;
 import com.neighborsbear.colonydynasty.platform.ItemActions;
 import com.neighborsbear.colonydynasty.platform.ModConfig;
 import com.neighborsbear.colonydynasty.platform.ModItems;
+import com.neighborsbear.colonydynasty.world.CourtService;
 import com.neighborsbear.colonydynasty.world.DynastyData;
 import com.neighborsbear.colonydynasty.world.DynastyService;
 import com.neighborsbear.colonydynasty.world.Looks;
@@ -52,6 +55,7 @@ import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 
@@ -514,5 +518,91 @@ public class DynastyGameTests {
     private static List<String> villagers(GameTestHelper helper, BlockPos pos) {
         return helper.getLevel().getEntitiesOfClass(AbstractVillager.class, new AABB(pos).inflate(12)).stream()
                 .map(villager -> EntityType.getKey(villager.getType()).getNamespace()).sorted().toList();
+    }
+
+    /** 궁정 사건이 열리고, 답에 따라 금, 위신, 호감도, 후계자, 혼인이 바뀐다. */
+    @GameTest(template = EMPTY, timeoutTicks = 200, batch = "courtEvents")
+    public static void courtEvents(GameTestHelper helper) {
+        Scene s = scene(helper);
+        s.ok(PlayerService.found(s.player, "Lion", false, false));
+        Person me = s.data.played(s.player.getUUID());
+        s.check(!CourtService.open(s.data, s.colony, s.house(), null), "An event without anyone in the colony");
+        ICitizenData[] kids = new ICitizenData[3];
+        for (int i = 0; i < 3; i++) {
+            UUID id = UUID.randomUUID();
+            s.data.state.addChild(id, "Kid" + i + " Lion", false, genome(60, 0), me, null).colony = Citizens.key(s.colony);
+            kids[i] = Citizens.create(s.colony, "Kid" + i + " Lion", false, false, id);
+            Citizens.spawn(s.colony, kids[i], s.center.offset(2, 0, 2));
+        }
+        ICitizenData wife = gifted(s, "Mira Reed", true, 60, 0);
+        ICitizenData lover = gifted(s, "Lena Ash", true, 60, 0);
+        helper.runAfterDelay(5, () -> {
+            House house = s.house();
+            s.data.state.fillThrone(house);
+            Person ruler = s.person(kids[0]);
+            s.check(ruler.id.equals(house.ruler), "The eldest does not rule");
+            house.prestige = 100;
+
+            // 후원: 금이 모자라면 못 하고, 내면 레벨과 호감도가 오른다
+            s.check(CourtService.open(s.data, s.colony, house, CourtEvent.PATRONAGE), "No patronage");
+            Court asked = house.court;
+            Person petitioner = s.data.state.person(asked.people().get(0));
+            Bond bond = SocialService.bond(s.data, me, petitioner);
+            int opinion = bond.opinion;
+            s.refused(CourtService.answer(s.data, s.colony, house, s.player, 0, 0));
+            s.check(house.court == asked, "A refused answer closed the event");
+            FakePlayer stranger = FakePlayerFactory.get(s.level, new GameProfile(UUID.randomUUID(), "Stranger"));
+            s.refused(CourtService.answer(s.data, s.colony, house, stranger, 2, 0));
+            s.check(house.court == asked, "A stranger answered the event");
+            s.player.getInventory().add(new ItemStack(Items.GOLD_INGOT, 7));
+            int[] before = levels(Citizens.find(s.colony, petitioner.id));
+            DynastyData copy = DynastyData.load(s.data.save(new CompoundTag(), s.level.registryAccess()), s.level.registryAccess());
+            s.check(asked.equals(copy.state.houseOf(Citizens.key(s.colony)).court), "The event was not saved");
+            s.ok(CourtService.answer(s.data, s.colony, house, s.player, 0, 0));
+            s.check(s.player.getInventory().countItem(Items.GOLD_INGOT) == 1, "Wrong price");
+            s.check(house.court == null && house.courtTicks > 0 && house.prestige == 105 && bond.opinion == opinion + 20, "Patronage had the wrong effect");
+            s.check(Arrays.stream(levels(Citizens.find(s.colony, petitioner.id))).sum() > Arrays.stream(before).sum(), "No skills were gained");
+            s.refused(CourtService.answer(s.data, s.colony, house, s.player, 0, 0));
+
+            // 병: 잘못되면 약해지고 늙는다
+            s.check(CourtService.open(s.data, s.colony, house, CourtEvent.ILLNESS), "No illness");
+            Person patient = s.data.state.person(house.court.people().get(0));
+            s.check(house.id.equals(patient.house), "Someone outside the house is ill");
+            long age = patient.age;
+            s.ok(CourtService.answer(s.data, s.colony, house, s.player, 1, 0.99));
+            s.check(patient.age == age + 20 * Life.DAY && patient.alive, "The illness had no effect");
+
+            // 상속 다툼: 도전자가 지명 후계자가 된다
+            s.check(CourtService.open(s.data, s.colony, house, CourtEvent.INHERITANCE), "No dispute");
+            UUID claimant = house.court.people().get(0);
+            s.check(house.court.people().get(1).equals(s.data.state.heir(house).id) && !claimant.equals(house.ruler), "Wrong dispute");
+            s.ok(CourtService.answer(s.data, s.colony, house, s.player, 1, 0));
+            s.check(claimant.equals(house.chosenHeir) && s.data.state.heir(house).id.equals(claimant), "The challenger is not the heir");
+
+            // 불륜: 배우자가 있어야 하고, 맺어 주면 짝이 바뀐다
+            s.check(!CourtService.open(s.data, s.colony, house, CourtEvent.AFFAIR), "An affair without a marriage");
+            s.ok(DynastyService.marry(kids[0], wife));
+            s.check(CourtService.open(s.data, s.colony, house, CourtEvent.AFFAIR), "No affair");
+            Court affair = house.court;
+            Person cheater = s.data.state.person(affair.people().get(0));
+            Person left = s.data.state.person(affair.people().get(1));
+            Person partner = s.data.state.person(affair.people().get(2));
+            s.check(cheater.partner.equals(left.id) && partner.partner == null, "Wrong people in the affair");
+            s.ok(CourtService.answer(s.data, s.colony, house, s.player, 2, 0));
+            s.check(partner.id.equals(cheater.partner) && cheater.id.equals(partner.partner) && left.partner == null
+                    && Citizens.find(s.colony, left.id).getPartner() == null, "The couples did not change");
+
+            // 얽힌 사람이 없어지면 사건도 없던 일이 된다
+            s.check(CourtService.open(s.data, s.colony, house, CourtEvent.PATRONAGE), "No second patronage");
+            ICitizenData gone = Citizens.find(s.colony, house.court.people().get(0));
+            Citizens.remove(gone, s.level, s.center);
+            s.refused(CourtService.answer(s.data, s.colony, house, s.player, 1, 0));
+            s.check(house.court == null, "An event outlived its people");
+            s.done();
+        });
+    }
+
+    private static int[] levels(ICitizenData citizen) {
+        return Arrays.stream(Skill.values()).mapToInt(citizen.getCitizenSkillHandler()::getLevel).toArray();
     }
 }
