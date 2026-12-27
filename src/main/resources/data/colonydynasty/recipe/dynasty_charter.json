@@ -12,10 +12,14 @@
       "item": "minecraft:ink_sac"
     },
     {
-      "item": "minecraft:poppy"
+      "item": "minecraft:gold_ingot"
+    },
+    {
+      "item": "minecraft:red_dye"
     }
   ],
   "result": {
-    "item": "colonydynasty:marriage_contract"
+    "id": "colonydynasty:dynasty_charter",
+    "count": 1
   }
 }

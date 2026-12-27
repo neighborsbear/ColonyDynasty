@@ -1,8 +1,8 @@
 package com.neighborsbear.colonydynasty.client;
 
-import forge.net.conczin.mca.entity.EntitiesMCA;
-import forge.net.conczin.mca.entity.VillagerEntityMCA;
-import forge.net.conczin.mca.entity.ai.relationship.AgeState;
+import net.conczin.mca.registry.EntitiesMCA;
+import net.conczin.mca.entity.VillagerEntityMCA;
+import net.conczin.mca.entity.ai.relationship.AgeState;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.entity.Mob;
@@ -13,7 +13,7 @@ final class McaLooks {
     }
 
     static Mob create(ClientLevel level, CompoundTag look, boolean child) {
-        VillagerEntityMCA villager = EntitiesMCA.MALE_VILLAGER.get().create(level);
+        VillagerEntityMCA villager = EntitiesMCA.MALE_VILLAGER.create(level);
         if (villager == null) {
             return null;
         }

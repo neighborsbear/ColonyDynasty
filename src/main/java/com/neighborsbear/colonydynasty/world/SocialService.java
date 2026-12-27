@@ -22,6 +22,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.ItemTags;
@@ -225,7 +226,7 @@ public final class SocialService {
         if (stack.is(ItemTags.FLOWERS)) {
             return Gift.FLOWERS;
         }
-        if (stack.is(ItemTags.MUSIC_DISCS) || stack.is(Items.NOTE_BLOCK) || stack.is(Items.JUKEBOX) || stack.is(Items.GOAT_HORN)) {
+        if (stack.has(DataComponents.JUKEBOX_PLAYABLE) || stack.is(Items.NOTE_BLOCK) || stack.is(Items.JUKEBOX) || stack.is(Items.GOAT_HORN)) {
             return Gift.MUSIC;
         }
         if (stack.getItem() instanceof TieredItem || stack.getItem() instanceof ArmorItem || stack.getItem() instanceof ProjectileWeaponItem || stack.is(Items.SHIELD)) {

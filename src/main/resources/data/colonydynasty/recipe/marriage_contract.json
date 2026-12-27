@@ -3,19 +3,20 @@
   "category": "misc",
   "ingredients": [
     {
-      "item": "minecraft:book"
-    },
-    {
-      "item": "minecraft:gold_nugget"
+      "item": "minecraft:paper"
     },
     {
       "item": "minecraft:feather"
     },
     {
       "item": "minecraft:ink_sac"
+    },
+    {
+      "item": "minecraft:poppy"
     }
   ],
   "result": {
-    "item": "colonydynasty:dynasty_chronicle"
+    "id": "colonydynasty:marriage_contract",
+    "count": 1
   }
 }

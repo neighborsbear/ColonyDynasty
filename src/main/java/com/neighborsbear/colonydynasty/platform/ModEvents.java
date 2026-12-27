@@ -5,30 +5,31 @@ import com.neighborsbear.colonydynasty.world.PlayerService;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.event.RegisterCommandsEvent;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.event.entity.living.LivingDeathEvent;
-import net.minecraftforge.event.entity.player.PlayerEvent;
-import net.minecraftforge.event.entity.player.PlayerInteractEvent;
-import net.minecraftforge.event.server.ServerStoppedEvent;
-import net.minecraftforge.eventbus.api.EventPriority;
-import net.minecraftforge.eventbus.api.IEventBus;
-import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
-import net.minecraftforge.fml.loading.FMLEnvironment;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
+import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.loading.FMLEnvironment;
 
 /** 로더 이벤트. */
 public final class ModEvents {
     private ModEvents() {
     }
 
-    public static void register(IEventBus modBus) {
+    public static void register(IEventBus modBus, ModContainer container) {
         modBus.addListener((FMLCommonSetupEvent event) -> event.enqueueWork(() -> {
-            Net.register();
             ColonyEvents.register();
         }));
-        IEventBus bus = MinecraftForge.EVENT_BUS;
+        modBus.addListener(Net::register);
+        IEventBus bus = NeoForge.EVENT_BUS;
         bus.addListener((RegisterCommandsEvent event) -> DynastyCommand.register(event.getDispatcher()));
         bus.addListener(ModEvents::onInteract);
         bus.addListener((ServerStoppedEvent event) -> Followers.clear());
@@ -56,13 +57,13 @@ public final class ModEvents {
                 }
             }
         });
-        bus.addListener((TickEvent.ServerTickEvent event) -> {
-            if (event.phase == TickEvent.Phase.END && event.getServer().getTickCount() % PlayerService.INTERVAL == 0) {
+        bus.addListener((ServerTickEvent.Post event) -> {
+            if (event.getServer().getTickCount() % PlayerService.INTERVAL == 0) {
                 PlayerService.tick(event.getServer());
             }
         });
         if (FMLEnvironment.dist == Dist.CLIENT) {
-            ClientEvents.register();
+            ClientEvents.register(container);
         }
     }
 

@@ -20,10 +20,8 @@ public abstract class RenderBipedCitizenMixin extends MobRenderer<AbstractEntity
         super(context, null, 0);
     }
 
-    // MineColonies의 메서드라 자동 변환이 안 된다. 개발 환경의 이름과 배포 환경의 이름을 함께 적는다
-    @Inject(method = {"render(Lcom/minecolonies/api/entity/citizen/AbstractEntityCitizen;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",
-            "m_7392_(Lcom/minecolonies/api/entity/citizen/AbstractEntityCitizen;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V"},
-            at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(method = "render(Lcom/minecolonies/api/entity/citizen/AbstractEntityCitizen;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",
+            at = @At("HEAD"), cancellable = true)
     private void colonydynasty$drawAsMca(AbstractEntityCitizen citizen, float yaw, float partialTicks, PoseStack matrices, MultiBufferSource buffers, int light, CallbackInfo callback) {
         // 유령 시간과, 후원자의 전용 그림이 있는 시민은 원래대로 그린다
         if (RenderBipedCitizen.isItGhostTime || citizen.getCitizenDataView() != null && citizen.getCitizenDataView().getCustomTexture() != null
@@ -31,7 +29,7 @@ public abstract class RenderBipedCitizenMixin extends MobRenderer<AbstractEntity
             return;
         }
         if (shouldShowName(citizen)) {
-            renderNameTag(citizen, citizen.getDisplayName(), matrices, buffers, light);
+            renderNameTag(citizen, citizen.getDisplayName(), matrices, buffers, light, partialTicks);
         }
         callback.cancel();
     }

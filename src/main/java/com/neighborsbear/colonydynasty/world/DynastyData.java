@@ -6,6 +6,7 @@ import com.neighborsbear.colonydynasty.core.Genome;
 import com.neighborsbear.colonydynasty.core.House;
 import com.neighborsbear.colonydynasty.core.Law;
 import com.neighborsbear.colonydynasty.core.Person;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -59,10 +60,10 @@ public class DynastyData extends SavedData {
     }
 
     public static DynastyData get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(DynastyData::load, DynastyData::new, FILE);
+        return server.overworld().getDataStorage().computeIfAbsent(new Factory<>(DynastyData::new, DynastyData::load), FILE);
     }
 
-    public static DynastyData load(CompoundTag tag) {
+    public static DynastyData load(CompoundTag tag, HolderLookup.Provider registries) {
         DynastyData data = new DynastyData();
         for (Tag entry : tag.getList("people", Tag.TAG_COMPOUND)) {
             data.state.load(readPerson((CompoundTag) entry));
@@ -96,7 +97,7 @@ public class DynastyData extends SavedData {
     }
 
     @Override
-    public CompoundTag save(CompoundTag tag) {
+    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         ListTag people = new ListTag();
         state.people().forEach(p -> people.add(writePerson(p)));
         tag.put("people", people);

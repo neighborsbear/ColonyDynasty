@@ -1,6 +1,9 @@
 package com.neighborsbear.colonydynasty.platform;
 
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.CustomData;
 
 import java.util.UUID;
 
@@ -10,14 +13,17 @@ final class StackData {
     }
 
     static UUID getId(ItemStack stack, String key) {
-        return stack.getTag() != null && stack.getTag().hasUUID(key) ? stack.getTag().getUUID(key) : null;
+        CompoundTag tag = stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
+        return tag.hasUUID(key) ? tag.getUUID(key) : null;
     }
 
     static void setId(ItemStack stack, String key, UUID id) {
-        if (id == null) {
-            stack.removeTagKey(key);
-        } else {
-            stack.getOrCreateTag().putUUID(key, id);
-        }
+        CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> {
+            if (id == null) {
+                tag.remove(key);
+            } else {
+                tag.putUUID(key, id);
+            }
+        });
     }
 }

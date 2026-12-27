@@ -19,6 +19,7 @@ import com.neighborsbear.colonydynasty.core.Genome;
 import com.neighborsbear.colonydynasty.core.House;
 import com.neighborsbear.colonydynasty.core.Life;
 import com.neighborsbear.colonydynasty.core.Person;
+import com.neighborsbear.colonydynasty.platform.Ids;
 import com.neighborsbear.colonydynasty.platform.ItemActions;
 import com.neighborsbear.colonydynasty.platform.ModItems;
 import com.neighborsbear.colonydynasty.world.DynastyData;
@@ -34,7 +35,6 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
@@ -42,10 +42,10 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraftforge.common.util.FakePlayer;
-import net.minecraftforge.common.util.FakePlayerFactory;
-import net.minecraftforge.gametest.GameTestHolder;
-import net.minecraftforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.common.util.FakePlayer;
+import net.neoforged.neoforge.common.util.FakePlayerFactory;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import java.util.List;
 import java.util.UUID;
@@ -198,12 +198,12 @@ public class DynastyGameTests {
         ICitizenData citizen = s.citizen("Ida Ash", true);
         s.ok(DynastyService.found(citizen, "Ashford"));
         Person person = s.person(citizen);
-        CompoundTag saved = citizen.serializeNBT();
+        CompoundTag saved = citizen.serializeNBT(s.level.registryAccess());
         ICitizenData other = s.citizen("Otto Elm", false);
-        other.deserializeNBT(saved);
+        other.deserializeNBT(s.level.registryAccess(), saved);
         s.check(person.id.equals(((PersonHolder) other).colonydynasty$getPerson()), "Person id was not saved with the citizen");
 
-        DynastyData copy = DynastyData.load(s.data.save(new CompoundTag()));
+        DynastyData copy = DynastyData.load(s.data.save(new CompoundTag(), s.level.registryAccess()), s.level.registryAccess());
         House house = copy.state.houseOf(Citizens.key(s.colony));
         Person loaded = copy.state.person(person.id);
         s.check(house != null && house.name.equals("Ashford") && person.id.equals(house.ruler), "House was not saved");
@@ -391,7 +391,7 @@ public class DynastyGameTests {
             s.check(s.house().ruler == null && s.data.state.regent(s.house()) == relative && s.player.getMaxHealth() == 20, "Immortality did not work");
             s.ok(PlayerService.setMortal(s.player, true));
             s.check(relative.id.equals(s.house().ruler), "Mortality did not work");
-            DynastyData copy = DynastyData.load(s.data.save(new CompoundTag()));
+            DynastyData copy = DynastyData.load(s.data.save(new CompoundTag(), s.level.registryAccess()), s.level.registryAccess());
             s.check(copy.roles.get(s.player.getUUID()).mortal && copy.played(s.player.getUUID()).player && copy.looks.containsKey(heir.id), "The role was not saved");
             s.done();
         });
@@ -472,7 +472,7 @@ public class DynastyGameTests {
         s.check(house.law.key().equals("merit") && house.name.equals("House of Vale") && house.prestige == 600
                 && house.rank().key().equals("duchy"), "Commands had no effect");
         for (String name : List.of("dynasty_charter", "marriage_contract", "dynasty_chronicle")) {
-            s.check(s.level.getRecipeManager().byKey(new ResourceLocation(ColonyDynasty.MOD_ID, name)).isPresent(), "Missing recipe " + name);
+            s.check(s.level.getRecipeManager().byKey(Ids.of(ColonyDynasty.MOD_ID, name)).isPresent(), "Missing recipe " + name);
         }
         s.done();
     }

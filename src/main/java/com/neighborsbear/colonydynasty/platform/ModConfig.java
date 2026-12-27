@@ -1,48 +1,48 @@
 package com.neighborsbear.colonydynasty.platform;
 
 import com.neighborsbear.colonydynasty.core.Rules;
-import net.minecraftforge.common.ForgeConfigSpec;
+import net.neoforged.neoforge.common.ModConfigSpec;
 
 /** 설정 파일 config/colonydynasty-common.toml. */
 public final class ModConfig {
-    private static final ForgeConfigSpec.Builder BUILDER = new ForgeConfigSpec.Builder();
+    private static final ModConfigSpec.Builder BUILDER = new ModConfigSpec.Builder();
 
-    private static final ForgeConfigSpec.DoubleValue COMMONER_MEAN = number("heredity.commonerMean", "Average aptitude of people with unknown parents.", 40, 1, 100);
-    private static final ForgeConfigSpec.DoubleValue PLAYER_MEAN = number("heredity.playerMean", "Average aptitude players pass on to their children.", 60, 1, 100);
-    private static final ForgeConfigSpec.DoubleValue MUTATION = number("heredity.mutation", "Random spread of a child's aptitude around the parents.", 4, 0, 50);
-    private static final ForgeConfigSpec.DoubleValue LEGACY = number("heredity.legacy", "Aptitude a child gains when both parents have maximum skills.", 8, 0, 100);
-    private static final ForgeConfigSpec.DoubleValue INBREEDING = number("heredity.inbreedingPenalty", "Aptitude lost per 1.0 inbreeding coefficient (siblings are 0.25).", 80, 0, 400);
-    private static final ForgeConfigSpec.DoubleValue MAX_KINSHIP = number("heredity.maxKinship", "Marriage contracts are refused at or above this coefficient. Siblings are 0.25, cousins 0.0625.", 0.125, 0, 1);
+    private static final ModConfigSpec.DoubleValue COMMONER_MEAN = number("heredity.commonerMean", "Average aptitude of people with unknown parents.", 40, 1, 100);
+    private static final ModConfigSpec.DoubleValue PLAYER_MEAN = number("heredity.playerMean", "Average aptitude players pass on to their children.", 60, 1, 100);
+    private static final ModConfigSpec.DoubleValue MUTATION = number("heredity.mutation", "Random spread of a child's aptitude around the parents.", 4, 0, 50);
+    private static final ModConfigSpec.DoubleValue LEGACY = number("heredity.legacy", "Aptitude a child gains when both parents have maximum skills.", 8, 0, 100);
+    private static final ModConfigSpec.DoubleValue INBREEDING = number("heredity.inbreedingPenalty", "Aptitude lost per 1.0 inbreeding coefficient (siblings are 0.25).", 80, 0, 400);
+    private static final ModConfigSpec.DoubleValue MAX_KINSHIP = number("heredity.maxKinship", "Marriage contracts are refused at or above this coefficient. Siblings are 0.25, cousins 0.0625.", 0.125, 0, 1);
 
-    private static final ForgeConfigSpec.DoubleValue BIRTH_LEVELS = number("effects.birthLevelMultiplier", "Multiplier for bonus skill levels at birth.", 1, 0, 10);
-    private static final ForgeConfigSpec.DoubleValue LEARNING = number("effects.learningMultiplier", "Multiplier for the experience bonus or penalty of aptitudes, rank and ruler. 0 disables it.", 1, 0, 10);
+    private static final ModConfigSpec.DoubleValue BIRTH_LEVELS = number("effects.birthLevelMultiplier", "Multiplier for bonus skill levels at birth.", 1, 0, 10);
+    private static final ModConfigSpec.DoubleValue LEARNING = number("effects.learningMultiplier", "Multiplier for the experience bonus or penalty of aptitudes, rank and ruler. 0 disables it.", 1, 0, 10);
 
-    private static final ForgeConfigSpec.IntValue PRESTIGE_BIRTH = whole("prestige.birth", "Prestige for a birth in the ruling house.", 10);
-    private static final ForgeConfigSpec.IntValue PRESTIGE_ADULT = whole("prestige.adult", "Prestige when a child of the ruling house comes of age.", 5);
-    private static final ForgeConfigSpec.IntValue PRESTIGE_BUILDING = whole("prestige.buildingLevel", "Prestige per level of a finished building.", 5);
-    private static final ForgeConfigSpec.IntValue PRESTIGE_TOP = whole("prestige.topGrade", "Prestige for a child born with a grade 3 trait.", 25);
-    private static final ForgeConfigSpec.IntValue PRESTIGE_SUCCESSION = whole("prestige.succession", "Prestige for a peaceful succession.", 20);
-    private static final ForgeConfigSpec.DoubleValue CRISIS = number("prestige.crisisLoss", "Share of prestige lost when a ruler dies without an heir.", 0.3, 0, 1);
+    private static final ModConfigSpec.IntValue PRESTIGE_BIRTH = whole("prestige.birth", "Prestige for a birth in the ruling house.", 10);
+    private static final ModConfigSpec.IntValue PRESTIGE_ADULT = whole("prestige.adult", "Prestige when a child of the ruling house comes of age.", 5);
+    private static final ModConfigSpec.IntValue PRESTIGE_BUILDING = whole("prestige.buildingLevel", "Prestige per level of a finished building.", 5);
+    private static final ModConfigSpec.IntValue PRESTIGE_TOP = whole("prestige.topGrade", "Prestige for a child born with a grade 3 trait.", 25);
+    private static final ModConfigSpec.IntValue PRESTIGE_SUCCESSION = whole("prestige.succession", "Prestige for a peaceful succession.", 20);
+    private static final ModConfigSpec.DoubleValue CRISIS = number("prestige.crisisLoss", "Share of prestige lost when a ruler dies without an heir.", 0.3, 0, 1);
 
-    private static final ForgeConfigSpec.BooleanValue DEFAULT_MORTAL = BUILDER.comment("Preselected choice when a player founds a dynasty: false = immortal founder, true = mortal ruler who lives on as the heir.").define("life.defaultMortal", false);
-    private static final ForgeConfigSpec.IntValue PLAYER_DAYS = whole("life.playerDays", "Average lifespan of mortal players in played Minecraft days (20 minutes each). 0 disables aging.", 400);
-    private static final ForgeConfigSpec.IntValue CITIZEN_DAYS = whole("life.citizenDays", "Average adult lifespan of dynasty members and their spouses in Minecraft days. 0 disables aging.", 400);
-    private static final ForgeConfigSpec.DoubleValue LIFE_SPREAD = number("life.spread", "How far a lifespan may be above or below the average. 0.2 means 80% to 120%.", 0.2, 0, 0.9);
-    private static final ForgeConfigSpec.BooleanValue EVERYONE_AGES = BUILDER.comment("Let every citizen grow old, not only dynasty members and their spouses.").define("life.everyoneAges", false);
-    private static final ForgeConfigSpec.BooleanValue DEATH_IS_FINAL = BUILDER.comment("Mortal players continue as their heir after any death, not only after dying of old age.").define("life.deathIsFinal", false);
-    private static final ForgeConfigSpec.IntValue PREGNANCY = whole("life.pregnancyDays", "Days until the child of a player and a citizen is born.", 1);
-    private static final ForgeConfigSpec.IntValue CHILD_COOLDOWN = whole("life.childCooldownDays", "Days a player must wait between two births.", 2);
+    private static final ModConfigSpec.BooleanValue DEFAULT_MORTAL = BUILDER.comment("Preselected choice when a player founds a dynasty: false = immortal founder, true = mortal ruler who lives on as the heir.").define("life.defaultMortal", false);
+    private static final ModConfigSpec.IntValue PLAYER_DAYS = whole("life.playerDays", "Average lifespan of mortal players in played Minecraft days (20 minutes each). 0 disables aging.", 400);
+    private static final ModConfigSpec.IntValue CITIZEN_DAYS = whole("life.citizenDays", "Average adult lifespan of dynasty members and their spouses in Minecraft days. 0 disables aging.", 400);
+    private static final ModConfigSpec.DoubleValue LIFE_SPREAD = number("life.spread", "How far a lifespan may be above or below the average. 0.2 means 80% to 120%.", 0.2, 0, 0.9);
+    private static final ModConfigSpec.BooleanValue EVERYONE_AGES = BUILDER.comment("Let every citizen grow old, not only dynasty members and their spouses.").define("life.everyoneAges", false);
+    private static final ModConfigSpec.BooleanValue DEATH_IS_FINAL = BUILDER.comment("Mortal players continue as their heir after any death, not only after dying of old age.").define("life.deathIsFinal", false);
+    private static final ModConfigSpec.IntValue PREGNANCY = whole("life.pregnancyDays", "Days until the child of a player and a citizen is born.", 1);
+    private static final ModConfigSpec.IntValue CHILD_COOLDOWN = whole("life.childCooldownDays", "Days a player must wait between two births.", 2);
 
-    public static final ForgeConfigSpec SPEC = BUILDER.build();
+    public static final ModConfigSpec SPEC = BUILDER.build();
 
     private ModConfig() {
     }
 
-    private static ForgeConfigSpec.DoubleValue number(String path, String comment, double value, double min, double max) {
+    private static ModConfigSpec.DoubleValue number(String path, String comment, double value, double min, double max) {
         return BUILDER.comment(comment).defineInRange(path, value, min, max);
     }
 
-    private static ForgeConfigSpec.IntValue whole(String path, String comment, int value) {
+    private static ModConfigSpec.IntValue whole(String path, String comment, int value) {
         return BUILDER.comment(comment).defineInRange(path, value, 0, 100000);
     }
 

@@ -1,13 +1,12 @@
 package com.neighborsbear.colonydynasty.compat;
 
-import forge.net.conczin.mca.entity.EntitiesMCA;
-import forge.net.conczin.mca.entity.VillagerEntityMCA;
-import forge.net.conczin.mca.entity.ai.Genetics;
-import forge.net.conczin.mca.entity.ai.relationship.Gender;
-import forge.net.conczin.mca.cobalt.network.NetworkHandler;
-import forge.net.conczin.mca.network.s2c.PlayerDataMessage;
-import forge.net.conczin.mca.resources.ClothingList;
-import forge.net.conczin.mca.server.world.data.PlayerSaveData;
+import net.conczin.mca.registry.EntitiesMCA;
+import net.conczin.mca.entity.VillagerEntityMCA;
+import net.conczin.mca.entity.ai.relationship.Gender;
+import net.conczin.mca.network.Network;
+import net.conczin.mca.network.s2c.PlayerDataMessage;
+import net.conczin.mca.resources.ClothingList;
+import net.conczin.mca.server.world.data.PlayerSaveData;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -25,13 +24,13 @@ public final class McaBridge {
 
     /** 월드에 넣지 않고 외형을 계산하는 데만 쓰는 주민. */
     private static VillagerEntityMCA model(ServerLevel level, boolean female) {
-        VillagerEntityMCA villager = Objects.requireNonNull(EntitiesMCA.MALE_VILLAGER.get().create(level));
+        VillagerEntityMCA villager = Objects.requireNonNull(EntitiesMCA.MALE_VILLAGER.create(level));
         villager.getGenetics().setGender(female ? Gender.FEMALE : Gender.MALE);
         return villager;
     }
 
     private static VillagerEntityMCA model(ServerLevel level, CompoundTag look) {
-        VillagerEntityMCA villager = Objects.requireNonNull(EntitiesMCA.MALE_VILLAGER.get().create(level));
+        VillagerEntityMCA villager = Objects.requireNonNull(EntitiesMCA.MALE_VILLAGER.create(level));
         villager.readNbtForConversion(look);
         return villager;
     }
@@ -74,7 +73,7 @@ public final class McaBridge {
     /** 플레이어가 MCA에서 정한 성별. 정하지 않았으면 남성으로 본다. */
     public static boolean isFemale(ServerPlayer player) {
         CompoundTag look = playerLook(player);
-        return look != null && Genetics.readGender(look) == Gender.FEMALE;
+        return look != null && Gender.byId(look.getInt("Gender")) == Gender.FEMALE;
     }
 
     /** 플레이어를 이 외형으로 보이게 한다. */
@@ -85,6 +84,6 @@ public final class McaBridge {
         merged.putInt("PlayerModel", 0);
         data.setEntityData(merged);
         data.setEntityDataSet(true);
-        player.server.getPlayerList().getPlayers().forEach(p -> NetworkHandler.sendToPlayer(new PlayerDataMessage(player.getUUID(), merged), p));
+        player.server.getPlayerList().getPlayers().forEach(p -> Network.sendToPlayer(new PlayerDataMessage(player.getUUID(), merged), p));
     }
 }

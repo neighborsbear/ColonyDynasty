@@ -1,7 +1,7 @@
 plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.149'
     id 'idea'
-    id 'net.minecraftforge.gradle' version '[6.0,6.2)'
-    id 'org.spongepowered.mixin' version '0.7.+'
 }
 
 version = mod_version
@@ -11,65 +11,8 @@ base {
     archivesName = mod_id
 }
 
-// 마인크래프트 1.20.1은 Java 17로 돈다
-java.toolchain.languageVersion = JavaLanguageVersion.of(17)
-
-minecraft {
-    mappings channel: mapping_channel, version: mapping_version
-    copyIdeResources = true
-
-    runs {
-        configureEach {
-            workingDirectory project.file('run')
-            property 'forge.logging.markers', 'REGISTRIES'
-            property 'forge.logging.console.level', 'debug'
-            property 'forge.enabledGameTestNamespaces', mod_id
-            mods {
-                "${mod_id}" {
-                    source sourceSets.main
-                }
-            }
-        }
-
-        client {
-        }
-
-        // 두 번째 클라이언트: LAN 멀티플레이 테스트용
-        client2 {
-            parent runs.client
-            workingDirectory project.file('run2')
-            args '--username', 'Dev2'
-        }
-
-        server {
-            args '--nogui'
-        }
-
-        // 자동 테스트. runServer의 월드와 섞이지 않게 폴더를 따로 쓴다
-        gameTestServer {
-            workingDirectory project.file('run-gametest')
-        }
-
-        // 게임 창에서 기능을 차례로 써 보고 run-tour/screenshots에 찍는다. 다른 실행에서는 꺼져 있다
-        tour {
-            parent runs.client
-            workingDirectory project.file('run-tour')
-            property 'colonydynasty.tour', 'true'
-            args '--width', '1600', '--height', '900', '--mixin.config', 'colonydynasty.tour.mixins.json'
-        }
-
-        data {
-            args '--mod', mod_id, '--all', '--output', file('src/generated/resources/'), '--existing', file('src/main/resources/')
-        }
-    }
-}
-
-// 믹스인: refmap 생성, 실행 설정과 jar manifest에 설정 파일 등록.
-// 의존 모드의 믹스인이 개발 환경에서 동작하는 데에도 이 플러그인이 필요하다
-mixin {
-    add sourceSets.main, "${mod_id}.refmap.json"
-    config "${mod_id}.mixins.json"
-}
+// 마인크래프트 1.21.1은 Java 21로 돈다
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
 sourceSets.main.resources {
     srcDir 'src/generated/resources'
@@ -94,19 +37,74 @@ repositories {
     }
 }
 
-dependencies {
-    minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
-    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+neoForge {
+    version = project.neo_version
 
+    parchment {
+        mappingsVersion = project.parchment_mappings_version
+        minecraftVersion = project.parchment_minecraft_version
+    }
+
+    runs {
+        client {
+            client()
+        }
+
+        // 두 번째 클라이언트: LAN 멀티플레이 테스트용
+        client2 {
+            client()
+            gameDirectory = project.file('run2')
+            programArguments.addAll '--username', 'Dev2'
+        }
+
+        server {
+            server()
+            programArgument '--nogui'
+        }
+
+        gameTestServer {
+            type = 'gameTestServer'
+            // runServer의 월드와 섞이지 않게 폴더를 따로 쓴다
+            gameDirectory = project.file('run-gametest')
+        }
+
+        // 게임 창에서 기능을 차례로 써 보고 run-tour/screenshots에 찍는다. 다른 실행에서는 꺼져 있다
+        tour {
+            client()
+            gameDirectory = project.file('run-tour')
+            systemProperty 'colonydynasty.tour', 'true'
+            programArguments.addAll '--width', '1600', '--height', '900', '--mixin.config', 'colonydynasty.tour.mixins.json'
+        }
+
+        data {
+            data()
+            programArguments.addAll '--mod', project.mod_id, '--all', '--output', file('src/generated/resources/').getAbsolutePath(), '--existing', file('src/main/resources/').getAbsolutePath()
+        }
+
+        configureEach {
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+            systemProperty 'forge.logging.markers', 'REGISTRIES'
+            logLevel = org.slf4j.event.Level.DEBUG
+        }
+    }
+
+    mods {
+        "${mod_id}" {
+            sourceSet(sourceSets.main)
+        }
+    }
+}
+
+dependencies {
     // 이 모드가 잇는 두 모드. 배포 jar에는 들어가지 않는다
-    implementation fg.deobf("maven.modrinth:minecraft-comes-alive-reborn:${mca_file}")
-    implementation fg.deobf(dependencies.create("com.ldtteam:minecolonies:${minecolonies_version}") { transitive = false })
+    implementation "maven.modrinth:minecraft-comes-alive-reborn:${mca_file}"
+    implementation("com.ldtteam:minecolonies:${minecolonies_version}") { transitive = false }
 
     // MineColonies가 요구하는 모드
-    implementation fg.deobf(dependencies.create("com.ldtteam:structurize:${structurize_version}") { transitive = false })
-    implementation fg.deobf(dependencies.create("com.ldtteam:blockui:${blockui_version}") { transitive = false })
-    implementation fg.deobf(dependencies.create("com.ldtteam:domum_ornamentum:${domum_ornamentum_version}:universal") { transitive = false })
-    runtimeOnly fg.deobf(dependencies.create("com.ldtteam:multipiston:${multipiston_version}") { transitive = false })
+    implementation("com.ldtteam:structurize:${structurize_version}") { transitive = false }
+    implementation("com.ldtteam:blockui:${blockui_version}") { transitive = false }
+    implementation("com.ldtteam:domum-ornamentum:${domum_ornamentum_version}:main") { transitive = false }
+    runtimeOnly("com.ldtteam:multipiston:${multipiston_version}") { transitive = false }
 
     testImplementation platform('org.junit:junit-bom:5.10.2')
     testImplementation 'org.junit.jupiter:junit-jupiter'
@@ -118,11 +116,50 @@ tasks.named('test', Test).configure {
     useJUnitPlatform()
 }
 
-tasks.named('processResources', ProcessResources).configure {
+// 이전 실행의 테스트 월드가 남아 있으면 정착지 번호가 겹친다
+var cleanGameTestWorld = tasks.register('cleanGameTestWorld', Delete) {
+    delete 'run-gametest/world', 'run-gametest/gametestworld'
+}
+tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+    dependsOn cleanGameTestWorld
+}
+
+tasks.matching { it.name == 'runTour' }.configureEach {
+    timeout = java.time.Duration.ofMinutes(4)
+    // 설정 캐시 때문에 실행 중에는 file()을 쓸 수 없다
+    var tourDir = file('run-tour')
+    var hiderScript = file('../tools/hide_window.py').path
+    doFirst {
+        new File(tourDir, 'saves').deleteDir()
+        new File(tourDir, 'screenshots').deleteDir()
+        // 로딩 창이 포커스를 가져가지 않게 끈다. 화면 크기와 언어는 1.20.1의 투어와 같게 한다
+        var fml = new File(tourDir, 'config/fml.toml')
+        if (!fml.exists()) {
+            fml.parentFile.mkdirs()
+            fml.text = 'earlyWindowControl = false\n'
+        }
+        var options = new File(tourDir, 'options.txt')
+        if (!options.exists()) {
+            options.text = 'lang:ko_kr\nguiScale:3\npauseOnLostFocus:false\ntutorialStep:none\nonboardAccessibility:false\nnarrator:0\nsoundCategory_master:0.0\n'
+        }
+        // MCA의 첫 실행 화면은 장면을 가린다
+        var mca = new File(tourDir, 'config/mca.json')
+        if (!mca.exists()) {
+            mca.text = '{"version": 2, "launchIntoDestiny": false}'
+        }
+        // 창 숨기기가 준비되지 않으면 게임을 켜지 않는다
+        var hider = new ProcessBuilder('python', hiderScript, '600').start()
+        if (hider.inputStream.newReader().readLine() != 'ready') {
+            throw new GradleException('tools/hide_window.py did not start')
+        }
+    }
+}
+
+// src/main/templates의 모드 정보 파일에 gradle.properties의 값을 채워 넣는다
+var generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {
     var replaceProperties = [
             minecraft_version_range   : minecraft_version_range,
-            forge_version_range       : forge_version_range,
-            loader_version_range      : loader_version_range,
+            neo_version_range         : neo_version_range,
             mca_version_range         : mca_version_range,
             minecolonies_version_range: minecolonies_version_range,
             mod_id                    : mod_id,
@@ -132,49 +169,19 @@ tasks.named('processResources', ProcessResources).configure {
             mod_authors               : mod_authors,
     ]
     inputs.properties replaceProperties
-
-    filesMatching(['META-INF/mods.toml', 'pack.mcmeta']) {
-        expand replaceProperties
-    }
+    expand replaceProperties
+    from 'src/main/templates'
+    into 'build/generated/sources/modMetadata'
 }
+sourceSets.main.resources.srcDir generateModMetadata
+neoForge.ideSyncTask generateModMetadata
 
 tasks.named('jar', Jar).configure {
     from 'LICENSE'
     // 게임 안 테스트는 배포 jar에 넣지 않는다
-    exclude 'com/neighborsbear/colonydynasty/gametest/**', 'data/colonydynasty/structures/gametest_*.nbt', 'colonydynasty.tour.mixins.json'
+    exclude 'com/neighborsbear/colonydynasty/gametest/**', 'data/colonydynasty/structure/gametest_*.nbt', 'colonydynasty.tour.mixins.json'
     // jar 이름: 모드 id-모드 버전-로더-마인크래프트 버전
-    archiveClassifier = "forge-${minecraft_version}"
-    manifest {
-        attributes([
-                'Specification-Title'   : mod_id,
-                'Specification-Vendor'  : mod_authors,
-                'Specification-Version' : '1',
-                'Implementation-Title'  : project.name,
-                'Implementation-Version': project.jar.archiveVersion,
-                'Implementation-Vendor' : mod_authors
-        ])
-    }
-    // 배포용 이름(SRG)으로 다시 바꾼다. 이 과정을 거친 jar만 실제 게임에서 동작한다
-    finalizedBy 'reobfJar'
-}
-
-// 이전 실행의 테스트 월드가 남아 있으면 정착지 번호가 겹친다
-tasks.matching { it.name == 'runGameTestServer' }.configureEach {
-    doFirst {
-        delete file('run-gametest/world')
-    }
-}
-
-tasks.matching { it.name == 'runTour' }.configureEach {
-    timeout = java.time.Duration.ofMinutes(4)
-    doFirst {
-        delete file('run-tour/saves'), file('run-tour/screenshots')
-        // 창 숨기기가 준비되지 않으면 게임을 켜지 않는다
-        var hider = new ProcessBuilder('python', file('../tools/hide_window.py').path, '600').start()
-        if (hider.inputStream.newReader().readLine() != 'ready') {
-            throw new GradleException('tools/hide_window.py did not start')
-        }
-    }
+    archiveClassifier = "neoforge-${minecraft_version}"
 }
 
 tasks.withType(JavaCompile).configureEach {

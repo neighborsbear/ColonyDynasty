@@ -3,68 +3,61 @@ package com.neighborsbear.colonydynasty.platform;
 import com.neighborsbear.colonydynasty.ColonyDynasty;
 import com.neighborsbear.colonydynasty.client.ClientViews;
 import com.neighborsbear.colonydynasty.world.Views;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraftforge.network.NetworkDirection;
-import net.minecraftforge.network.NetworkEvent;
-import net.minecraftforge.network.NetworkRegistry;
-import net.minecraftforge.network.PacketDistributor;
-import net.minecraftforge.network.simple.SimpleChannel;
-
-import java.util.function.Supplier;
+import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 /** 클라이언트와 서버가 주고받는 패킷. 종류는 하나뿐이고 내용은 NBT의 "type"으로 나눈다. 버전마다 이 파일만 다르다. */
 public final class Net {
-    private static final String VERSION = "1";
-    private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(new ResourceLocation(ColonyDynasty.MOD_ID, "main"),
-            () -> VERSION, VERSION::equals, VERSION::equals);
+    private record Packet(CompoundTag tag) implements CustomPacketPayload {
+        static final Type<Packet> TYPE = new Type<>(Ids.of(ColonyDynasty.MOD_ID, "main"));
+        static final StreamCodec<FriendlyByteBuf, Packet> CODEC = StreamCodec.composite(ByteBufCodecs.TRUSTED_COMPOUND_TAG, Packet::tag, Packet::new);
 
-    private record Packet(CompoundTag tag) {
-        void write(FriendlyByteBuf buffer) {
-            buffer.writeNbt(tag);
+        @Override
+        public Type<Packet> type() {
+            return TYPE;
         }
 
-        static Packet read(FriendlyByteBuf buffer) {
-            return new Packet(buffer.readNbt());
-        }
-
-        void handle(Supplier<NetworkEvent.Context> supplier) {
-            NetworkEvent.Context context = supplier.get();
+        void handle(IPayloadContext context) {
             context.enqueueWork(() -> {
-                if (context.getDirection() == NetworkDirection.PLAY_TO_SERVER) {
-                    Views.receive(context.getSender(), tag);
+                if (context.player() instanceof ServerPlayer player) {
+                    Views.receive(player, tag);
                 } else {
                     ClientViews.receive(tag);
                 }
             });
-            context.setPacketHandled(true);
         }
     }
 
     private Net() {
     }
 
-    static void register() {
-        CHANNEL.registerMessage(0, Packet.class, Packet::write, Packet::read, Packet::handle);
+    static void register(RegisterPayloadHandlersEvent event) {
+        event.registrar("1").playBidirectional(Packet.TYPE, Packet.CODEC, Packet::handle);
     }
 
     public static void toPlayer(ServerPlayer player, CompoundTag tag) {
-        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new Packet(tag));
+        PacketDistributor.sendToPlayer(player, new Packet(tag));
     }
 
     public static void toServer(CompoundTag tag) {
-        CHANNEL.sendToServer(new Packet(tag));
+        PacketDistributor.sendToServer(new Packet(tag));
     }
 
     public static String write(Component text) {
-        return Component.Serializer.toJson(text);
+        return Component.Serializer.toJson(text, RegistryAccess.EMPTY);
     }
 
     public static Component read(String json) {
-        Component text = Component.Serializer.fromJson(json);
+        Component text = Component.Serializer.fromJson(json, RegistryAccess.EMPTY);
         return text == null ? Component.empty() : text;
     }
 }

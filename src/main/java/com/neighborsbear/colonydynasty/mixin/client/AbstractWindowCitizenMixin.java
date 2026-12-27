@@ -41,7 +41,7 @@ public abstract class AbstractWindowCitizenMixin extends AbstractWindowSkeleton 
     private static ButtonImage colonydynasty$button(String id, ResourceLocation image, int x, int y, int width, int height) {
         ButtonImage button = new ButtonImage();
         button.setID(id);
-        button.setImage(image, false);
+        button.setImage(image);
         button.setSize(width, height);
         button.setPosition(x, y);
         return button;

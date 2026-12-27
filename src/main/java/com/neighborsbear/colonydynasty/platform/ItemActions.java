@@ -9,6 +9,7 @@ import com.neighborsbear.colonydynasty.world.Views;
 import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
 import net.minecraft.ChatFormatting;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -57,7 +58,7 @@ public final class ItemActions {
             return;
         }
         switch (kind) {
-            case CHARTER -> finish(player, stack, DynastyService.found(citizen, stack.hasCustomHoverName() ? stack.getHoverName().getString() : null));
+            case CHARTER -> finish(player, stack, DynastyService.found(citizen, stack.has(DataComponents.CUSTOM_NAME) ? stack.getHoverName().getString() : null));
             case CONTRACT -> contract(player, stack, data, citizen);
             default -> {
             }

@@ -3,7 +3,7 @@ package com.neighborsbear.colonydynasty.gametest;
 import com.ldtteam.structurize.operations.PlaceStructureOperation;
 import com.ldtteam.structurize.placement.StructurePlacer;
 import com.ldtteam.structurize.storage.StructurePacks;
-import com.ldtteam.structurize.util.PlacementSettings;
+import com.ldtteam.structurize.api.RotationMirror;
 import com.minecolonies.api.blocks.AbstractBlockHut;
 import com.minecolonies.api.blocks.ModBlocks;
 import com.minecolonies.api.colony.ICitizenData;
@@ -70,11 +70,13 @@ import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.minecraft.world.phys.Vec3;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
-import net.minecraftforge.fml.util.ObfuscationReflectionHelper;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RenderFrameEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.fml.util.ObfuscationReflectionHelper;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayDeque;
@@ -90,7 +92,7 @@ import java.util.function.Supplier;
 
 /** 게임 창에서 모드를 처음부터 끝까지 써 보고 장면마다 스크린샷을 찍는다. ./gradlew runTour 로 켠다.
  * 우클릭은 실제 키 입력으로, 화면의 버튼은 실제 클릭과 같은 경로로 한다. 배포 jar에는 들어가지 않는다. */
-@Mod.EventBusSubscriber(modid = ColonyDynasty.MOD_ID, value = Dist.CLIENT)
+@EventBusSubscriber(modid = ColonyDynasty.MOD_ID, value = Dist.CLIENT)
 public final class ClientTour {
     private static final boolean ON = Boolean.getBoolean("colonydynasty.tour");
     private static final BlockPos CENTER = new BlockPos(0, -60, 0);
@@ -120,8 +122,8 @@ public final class ClientTour {
     }
 
     @SubscribeEvent
-    public static void onServerTick(TickEvent.ServerTickEvent event) {
-        if (ON && event.phase == TickEvent.Phase.END) {
+    public static void onServerTick(ServerTickEvent.Post event) {
+        if (ON) {
             PINS.entrySet().removeIf(e -> e.getKey().isRemoved());
             PINS.forEach((entity, pos) -> {
                 entity.moveTo(pos.x, pos.y, pos.z, 0, 0);
@@ -132,14 +134,11 @@ public final class ClientTour {
     }
 
     @SubscribeEvent
-    public static void onClientTick(TickEvent.ClientTickEvent event) {
+    public static void onClientTick(ClientTickEvent.Post event) {
         if (!ON) {
             return;
         }
         freeMouse();
-        if (event.phase != TickEvent.Phase.END) {
-            return;
-        }
         Minecraft mc = Minecraft.getInstance();
         if (!started) {
             if (mc.screen instanceof TitleScreen && ++ticks > 40) {
@@ -177,7 +176,7 @@ public final class ClientTour {
     }
 
     @SubscribeEvent
-    public static void onFrame(TickEvent.RenderTickEvent event) {
+    public static void onFrame(RenderFrameEvent.Pre event) {
         if (ON) {
             freeMouse();
         }
@@ -301,8 +300,8 @@ public final class ClientTour {
     private static void hover(double guiX, double guiY) {
         Minecraft mc = Minecraft.getInstance();
         double scale = mc.getWindow().getGuiScale();
-        ObfuscationReflectionHelper.setPrivateValue(MouseHandler.class, mc.mouseHandler, guiX * scale, "f_91507_");
-        ObfuscationReflectionHelper.setPrivateValue(MouseHandler.class, mc.mouseHandler, guiY * scale, "f_91508_");
+        ObfuscationReflectionHelper.setPrivateValue(MouseHandler.class, mc.mouseHandler, guiX * scale, "xpos");
+        ObfuscationReflectionHelper.setPrivateValue(MouseHandler.class, mc.mouseHandler, guiY * scale, "ypos");
     }
 
     private static ServerPlayer player() {
@@ -351,8 +350,8 @@ public final class ClientTour {
         tile.setBlueprintPath(path + level + ".blueprint");
         IBuilding building = colony.getServerBuildingManager().addNewBuilding(tile, level());
         building.setBuildingLevel(level);
-        var handler = new CreativeBuildingStructureHandler(level(), pos, StructurePacks.getBlueprint("Medieval Oak", path + level + ".blueprint"),
-                new PlacementSettings(Mirror.NONE, rotation), true);
+        var handler = new CreativeBuildingStructureHandler(level(), pos, StructurePacks.getBlueprint("Medieval Oak", path + level + ".blueprint", level().registryAccess()),
+                RotationMirror.of(rotation, Mirror.NONE), true);
         var operation = new PlaceStructureOperation(new StructurePlacer(handler), player());
         int calls = 0;
         while (!operation.apply(level()) && calls < 20000) {
@@ -408,7 +407,7 @@ public final class ClientTour {
         rules.getRule(GameRules.RULE_SENDCOMMANDFEEDBACK).set(false, null);
         LevelSettings settings = new LevelSettings("tour", GameType.CREATIVE, false, Difficulty.PEACEFUL, true, rules, WorldDataConfiguration.DEFAULT);
         mc.createWorldOpenFlows().createFreshLevel("tour", settings, new WorldOptions(7, false, false),
-                access -> access.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(WorldPresets.FLAT).value().createWorldDimensions());
+                access -> access.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(WorldPresets.FLAT).value().createWorldDimensions(), mc.screen);
     }
 
     // ---- 장면 ----

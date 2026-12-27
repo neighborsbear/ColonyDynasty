@@ -21,8 +21,6 @@ public abstract class BaseScreen extends Screen {
 
     @Override
     public final void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        renderBackground(graphics);
-        drawBack(graphics, mouseX, mouseY);
         super.render(graphics, mouseX, mouseY, partialTick);
         drawFront(graphics, mouseX, mouseY);
     }
@@ -33,8 +31,14 @@ public abstract class BaseScreen extends Screen {
     }
 
     @Override
-    public final boolean mouseScrolled(double mouseX, double mouseY, double amount) {
-        return scrolled(amount) || super.mouseScrolled(mouseX, mouseY, amount);
+    public final boolean mouseScrolled(double mouseX, double mouseY, double amountX, double amount) {
+        return scrolled(amount) || super.mouseScrolled(mouseX, mouseY, amountX, amount);
+    }
+
+    @Override
+    public final void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        super.renderBackground(graphics, mouseX, mouseY, partialTick);
+        drawBack(graphics, mouseX, mouseY);
     }
 
     @Override
@@ -44,10 +48,10 @@ public abstract class BaseScreen extends Screen {
 
     /** 상자 안에 사람을 그린다. footY는 발의 높이다. 상자 밖은 잘라 낸다. */
     protected static void drawPerson(GuiGraphics graphics, LivingEntity entity, int left, int top, int right, int bottom, int footY, int scale, int mouseX, int mouseY) {
-        int x = (left + right) / 2;
-        graphics.enableScissor(left, top, right, bottom);
         int eyes = footY - (int) (entity.getEyeHeight() * scale);
-        InventoryScreen.renderEntityInInventoryFollowsMouse(graphics, x, footY, scale, x - mouseX, eyes - mouseY, entity);
-        graphics.disableScissor();
+        float middle = (top + bottom) / 2F;
+        // 상자 가운데에 몸의 가운데가 오므로 발이 footY에 닿도록 옮긴다
+        float offset = (footY - middle) / scale - entity.getBbHeight() / entity.getScale() / 2;
+        InventoryScreen.renderEntityInInventoryFollowsMouse(graphics, left, top, right, bottom, scale, offset, mouseX, mouseY + middle - eyes, entity);
     }
 }
