@@ -18,6 +18,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.player.Player;
 
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 
 /** 게임에서 일어난 일을 왕조 규칙에 전하고 결과를 게임에 반영한다. 서버 스레드에서만 부른다. */
@@ -287,7 +289,10 @@ public final class DynastyService {
     }
 
     public static void announce(IColony colony, Component message) {
-        for (Player player : colony.getMessagePlayerEntities()) {
+        // getMessagePlayerEntities에는 정착지 가까이 있는 사람만 들어 있어 멀리 있는 관리자를 더한다
+        Set<Player> players = new HashSet<>(colony.getMessagePlayerEntities());
+        players.addAll(CourtService.managers(colony));
+        for (Player player : players) {
             player.sendSystemMessage(message);
         }
     }

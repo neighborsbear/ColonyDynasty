@@ -281,8 +281,8 @@ public final class CourtService {
 
     // ---- 알림 ----
 
-    private static List<ServerPlayer> managers(IColony colony) {
-        return DynastyService.level(colony).getServer().getPlayerList().getPlayers().stream().filter(p -> Citizens.canManage(p, colony)).toList();
+    static List<ServerPlayer> managers(IColony colony) {
+        return DynastyService.level(colony) == null ? List.of() : DynastyService.level(colony).getServer().getPlayerList().getPlayers().stream().filter(p -> Citizens.canManage(p, colony)).toList();
     }
 
     /** 답을 기다리는 사건이 있으면 창을 연다. 지금 있는 정착지의 것을 먼저 본다. */
