@@ -68,7 +68,7 @@ public final class FamilyTreeScreen extends BaseScreen {
 
     @Override
     protected void init() {
-        addRenderableWidget(Button.builder(Component.translatable("gui.colonydynasty.realm"), button -> Net.toServer(ClientViews.message("realm")))
+        addRenderableWidget(Button.builder(Component.translatable("gui.colonydynasty.realm"), button -> ClientViews.askBoard("realm"))
                 .bounds(width - 50, 2, 48, 15).build());
         nodes.clear();
         lines.clear();

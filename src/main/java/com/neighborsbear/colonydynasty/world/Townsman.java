@@ -1,0 +1,144 @@
+package com.neighborsbear.colonydynasty.world;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.PathfinderMob;
+import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.goal.AvoidEntityGoal;
+import net.minecraft.world.entity.ai.goal.FloatGoal;
+import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
+import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
+import net.minecraft.world.entity.ai.goal.MoveTowardsRestrictionGoal;
+import net.minecraft.world.entity.ai.goal.OpenDoorGoal;
+import net.minecraft.world.entity.ai.goal.PanicGoal;
+import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
+import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
+import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
+import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
+import net.minecraft.world.entity.ai.navigation.GroundPathNavigation;
+import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
+
+import java.util.UUID;
+
+/** 이웃 마을에 사는 사람. 플레이어가 가까이 있을 때만 있고 저장하지 않는다. */
+public class Townsman extends PathfinderMob {
+    /** 사는 이웃. 우리 정착지로 쳐들어온 병사도 고향을 적는다. */
+    public UUID land;
+    public int slot;
+    public Folk job = Folk.FARMER;
+    /** 이야기하고 있는 플레이어. 그동안 걷지 않는다. */
+    private Player talking;
+    private int talk;
+
+    public Townsman(EntityType<? extends Townsman> type, Level level) {
+        super(type, level);
+        ((GroundPathNavigation) getNavigation()).setCanOpenDoors(true);
+    }
+
+    public static AttributeSupplier.Builder attributes() {
+        return Mob.createMobAttributes().add(Attributes.MAX_HEALTH, 20).add(Attributes.MOVEMENT_SPEED, 0.3)
+                .add(Attributes.ATTACK_DAMAGE, 3).add(Attributes.FOLLOW_RANGE, 24);
+    }
+
+    @Override
+    protected void registerGoals() {
+        goalSelector.addGoal(0, new FloatGoal(this));
+        goalSelector.addGoal(3, new OpenDoorGoal(this, true));
+        goalSelector.addGoal(4, new MoveTowardsRestrictionGoal(this, 0.7));
+        goalSelector.addGoal(6, new WaterAvoidingRandomStrollGoal(this, 0.55, 0.002F));
+        goalSelector.addGoal(7, new LookAtPlayerGoal(this, Player.class, 8));
+        goalSelector.addGoal(8, new RandomLookAroundGoal(this));
+    }
+
+    /** 마을에 나타날 때 하는 일에 맞는 행동을 더한다. */
+    void employ(UUID land, int slot, Folk job) {
+        this.land = land;
+        this.slot = slot;
+        this.job = job;
+        if (job == Folk.GUARD) {
+            goalSelector.addGoal(1, new MeleeAttackGoal(this, 0.8, true));
+            targetSelector.addGoal(1, new HurtByTargetGoal(this));
+            // 크리퍼에게 달려들면 마을이 부서진다
+            targetSelector.addGoal(2, new NearestAttackableTargetGoal<>(this, Monster.class, 10, true, false, mob -> !(mob instanceof Creeper)));
+        } else {
+            goalSelector.addGoal(1, new PanicGoal(this, 0.8));
+            goalSelector.addGoal(2, new AvoidEntityGoal<>(this, Monster.class, 8, 0.6, 0.8));
+        }
+    }
+
+    void hold(Player player) {
+        talking = player;
+        talk = 200;
+        getNavigation().stop();
+    }
+
+    @Override
+    protected void customServerAiStep() {
+        super.customServerAiStep();
+        if (talk > 0 && talking != null && talking.distanceToSqr(this) < 64 && getTarget() == null) {
+            talk--;
+            getNavigation().stop();
+            getLookControl().setLookAt(talking);
+        } else {
+            talking = null;
+        }
+    }
+
+    @Override
+    protected InteractionResult mobInteract(Player player, InteractionHand hand) {
+        if (hand != InteractionHand.MAIN_HAND || land == null && !level().isClientSide || this instanceof Enemy) {
+            return InteractionResult.PASS;
+        }
+        if (player instanceof ServerPlayer serverPlayer) {
+            hold(player);
+            Board.openFolk(serverPlayer, this);
+        }
+        return InteractionResult.sidedSuccess(level().isClientSide);
+    }
+
+    @Override
+    public void die(DamageSource source) {
+        super.die(source);
+        if (level().getServer() != null && land != null) {
+            Villages.onDeath(this, source.getEntity() instanceof ServerPlayer player ? player : null);
+        }
+    }
+
+    @Override
+    protected void actuallyHurt(DamageSource source, float amount) {
+        super.actuallyHurt(source, amount);
+        if (source.getEntity() instanceof ServerPlayer player && land != null && !(this instanceof Enemy)) {
+            Villages.onHurt(this, player);
+        }
+    }
+
+    @Override
+    public boolean removeWhenFarAway(double distance) {
+        return false;
+    }
+
+    @Override
+    protected boolean shouldDespawnInPeaceful() {
+        return false;
+    }
+
+    @Override
+    protected Component getTypeName() {
+        return Component.translatable("folk.colonydynasty." + job.key());
+    }
+
+    void settleAt(BlockPos center, int radius) {
+        restrictTo(center, radius);
+    }
+}

@@ -70,13 +70,13 @@ import java.util.UUID;
 @GameTestHolder(ColonyDynasty.MOD_ID)
 @PrefixGameTestTemplate(false)
 public class DynastyGameTests {
-    private static final String EMPTY = "gametest_empty";
+    static final String EMPTY = "gametest_empty";
     /** 시험장 지붕의 높이. */
     private static final int ROOF = 10;
     private static int players;
 
     /** 테스트마다 새로 만드는 정착지. */
-    private record Scene(GameTestHelper helper, ServerLevel level, FakePlayer player, IColony colony, DynastyData data, BlockPos center) {
+    record Scene(GameTestHelper helper, ServerLevel level, FakePlayer player, IColony colony, DynastyData data, BlockPos center) {
         ICitizenData citizen(String name, boolean female) {
             ICitizenData citizen = Citizens.create(colony, name, female, false, null);
             Citizens.spawn(colony, citizen, center.offset(2, 0, 2));
@@ -111,7 +111,7 @@ public class DynastyGameTests {
         }
     }
 
-    private static Scene scene(GameTestHelper helper) {
+    static Scene scene(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos corner = helper.absolutePos(BlockPos.ZERO);
         for (int x = -16; x <= 48; x += 16) {
@@ -160,7 +160,7 @@ public class DynastyGameTests {
     }
 
     /** 재능을 정해 놓은 시민. */
-    private static ICitizenData gifted(Scene s, String name, boolean female, int base, int grade) {
+    static ICitizenData gifted(Scene s, String name, boolean female, int base, int grade) {
         ICitizenData citizen = s.citizen(name, female);
         UUID id = UUID.randomUUID();
         Person person = s.data.state.addWild(id, name, female, false, genome(base, grade));
@@ -623,7 +623,9 @@ public class DynastyGameTests {
         Scene s = scene(helper);
         s.ok(PlayerService.found(s.player, "Lion", false, false));
         Person me = s.data.played(s.player.getUUID());
-        s.check(!CourtService.open(s.data, s.colony, s.house(), null), "An event without anyone in the colony");
+        for (CourtEvent event : CourtEvent.values()) {
+            s.check(event.guest || !CourtService.open(s.data, s.colony, s.house(), event), "An event without anyone in the colony: " + event);
+        }
         ICitizenData[] kids = new ICitizenData[3];
         for (int i = 0; i < 3; i++) {
             UUID id = UUID.randomUUID();

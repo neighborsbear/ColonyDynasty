@@ -51,11 +51,16 @@ public final class ClientViews {
                 }
             }
             case "court" -> mc.setScreen(new CourtScreen(tag));
-            case "realm" -> {
-                if (mc.screen instanceof RealmScreen screen) {
+            case "board" -> {
+                if (mc.screen instanceof BoardScreen screen) {
                     screen.update(tag);
                 } else {
-                    mc.setScreen(new RealmScreen(tag));
+                    mc.setScreen(new BoardScreen(tag));
+                }
+            }
+            case "close" -> {
+                if (mc.screen instanceof BoardScreen) {
+                    mc.setScreen(null);
                 }
             }
             case "founding" -> mc.setScreen(new FoundingScreen(tag.getBoolean("female"), tag.getBoolean("mortal"), tag.getBoolean("noble")));
@@ -88,6 +93,13 @@ public final class ClientViews {
         tag.putInt("colony", colony);
         tag.putInt("citizen", citizen);
         tag.putString("deed", deed.key());
+        Net.toServer(tag);
+    }
+
+    /** 왕국 화면을 연다. */
+    public static void askBoard(String tab) {
+        CompoundTag tag = message("board");
+        tag.putString("tab", tab);
         Net.toServer(tag);
     }
 

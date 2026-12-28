@@ -41,6 +41,15 @@ public final class ModConfig {
     private static final ForgeConfigSpec.IntValue REBELLION_DAYS = whole("realm.rebellionDays", "Days between the call to rebel and its outcome.", 2);
     private static final ForgeConfigSpec.IntValue TRUCE = whole("realm.truceDays", "Days a defeated rebel must wait before trying again.", 20);
 
+    private static final ForgeConfigSpec.BooleanValue LANDS = BUILDER.comment("Turn vanilla villages into neighbors ruled by NPCs that grow on their own. Their villagers are replaced.").define("lands.enabled", true);
+    private static final ForgeConfigSpec.BooleanValue LAND_BUILDINGS = BUILDER.comment("Let neighbors put up MineColonies buildings while a player is near.").define("lands.buildings", true);
+    private static final ForgeConfigSpec.IntValue SAFE_DISTANCE = whole("lands.safeDistance", "Blocks around the world spawn and player colonies in which only small neighbors are found. Empires are found only beyond 2.5 times this distance.", 1500);
+    private static final ForgeConfigSpec.IntValue LAND_CROWD = whole("lands.crowd", "Most people of one neighbor that walk around at the same time.", 24);
+    private static final ForgeConfigSpec.BooleanValue LAND_WARS = BUILDER.comment("Let neighbors conquer each other.").define("lands.wars", true);
+    private static final ForgeConfigSpec.BooleanValue RAIDS = BUILDER.comment("Let hostile neighbors declare war on players and send soldiers to their colonies. Only while the player is online.").define("lands.raids", true);
+    private static final ForgeConfigSpec.IntValue NATION = whole("nation.holdings", "Colonies and conquered neighbors needed to found a nation.", 3);
+    private static final ForgeConfigSpec.IntValue VOYAGES = whole("voyages.max", "Citizens of one colony that may be away on expeditions at the same time.", 3);
+
     private static final ForgeConfigSpec.IntValue ARCHIVE = whole("records.archiveDays", "Days after a death until the record is reduced to name, parents, house, aptitudes and portrait. The family tree stays complete. 0 disables it.", 100);
 
     private static final ForgeConfigSpec.BooleanValue MCA_VILLAGERS = BUILDER.comment("Let MCA turn villagers into MCA villagers and run its own villages (inn visitors, bounty hunters, grim reaper). Off: MCA only provides the looks of citizens.").define("mca.villagers", false);
@@ -134,6 +143,38 @@ public final class ModConfig {
 
     public static int truceDays() {
         return TRUCE.get();
+    }
+
+    public static boolean lands() {
+        return LANDS.get();
+    }
+
+    public static boolean landBuildings() {
+        return LAND_BUILDINGS.get();
+    }
+
+    public static int safeDistance() {
+        return SAFE_DISTANCE.get();
+    }
+
+    public static int landCrowd() {
+        return LAND_CROWD.get();
+    }
+
+    public static boolean landWars() {
+        return LAND_WARS.get();
+    }
+
+    public static boolean raids() {
+        return RAIDS.get();
+    }
+
+    public static int nationHoldings() {
+        return Math.max(1, NATION.get());
+    }
+
+    public static int voyages() {
+        return VOYAGES.get();
     }
 
     public static int archiveDays() {

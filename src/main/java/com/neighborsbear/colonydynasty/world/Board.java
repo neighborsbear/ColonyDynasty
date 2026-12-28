@@ -1,0 +1,732 @@
+package com.neighborsbear.colonydynasty.world;
+
+import com.minecolonies.api.colony.ICitizenData;
+import com.minecolonies.api.colony.IColony;
+import com.neighborsbear.colonydynasty.compat.Citizens;
+import com.neighborsbear.colonydynasty.core.Aptitude;
+import com.neighborsbear.colonydynasty.core.Bond;
+import com.neighborsbear.colonydynasty.core.Faction;
+import com.neighborsbear.colonydynasty.core.House;
+import com.neighborsbear.colonydynasty.core.Land;
+import com.neighborsbear.colonydynasty.core.Life;
+import com.neighborsbear.colonydynasty.core.Nation;
+import com.neighborsbear.colonydynasty.core.Office;
+import com.neighborsbear.colonydynasty.core.Person;
+import com.neighborsbear.colonydynasty.core.Personality;
+import com.neighborsbear.colonydynasty.core.Petition;
+import com.neighborsbear.colonydynasty.core.Relation;
+import com.neighborsbear.colonydynasty.core.RealmDeed;
+import com.neighborsbear.colonydynasty.core.Residence;
+import com.neighborsbear.colonydynasty.core.Route;
+import com.neighborsbear.colonydynasty.core.Story;
+import com.neighborsbear.colonydynasty.core.Tale;
+import com.neighborsbear.colonydynasty.core.Voyage;
+import com.neighborsbear.colonydynasty.core.War;
+import com.neighborsbear.colonydynasty.platform.ModConfig;
+import com.neighborsbear.colonydynasty.platform.ModItems;
+import com.neighborsbear.colonydynasty.platform.Net;
+import com.neighborsbear.colonydynasty.world.DynastyService.Result;
+import net.minecraft.ChatFormatting;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Random;
+import java.util.Set;
+import java.util.UUID;
+
+/** 왕국 화면의 내용. 탭마다 왼쪽 목록과, 고른 줄의 글과 버튼을 만들어 보낸다. */
+public final class Board {
+    public enum Tab {
+        FOLK, REALM, COURT, WORLD, NATION, VOYAGE, LIFE, STORY;
+
+        public String key() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+
+        public static Tab byKey(String key) {
+            for (Tab tab : values()) {
+                if (tab.key().equals(key)) {
+                    return tab;
+                }
+            }
+            return REALM;
+        }
+    }
+
+    private static final int GREEN = 0xFF5FA046;
+    private static final int GRAY = 0xFF9A958A;
+    private static final int RED = 0xFFB8443A;
+    private static final int GOLD = 0xFFD9A520;
+    /** 한 번에 보내는 줄 수. */
+    private static final int ROWS = 60;
+    private static final int CANDIDATES = 6;
+    private static final int FEAST = 12;
+
+    /** 한 화면의 내용. */
+    private static final class Page {
+        final List<Component> header = new ArrayList<>();
+        final CompoundTag tag = new CompoundTag();
+        final ListTag rows = new ListTag();
+        final List<Component> lines = new ArrayList<>();
+        final ListTag acts = new ListTag();
+        String selected = "";
+
+        /** 목록에 한 줄을 더한다. 고른 것이 없으면 첫 줄이 고른 줄이 된다. 이 줄이 고른 줄이면 true. */
+        boolean row(String id, String name, Component sub, int dot, boolean mark) {
+            CompoundTag row = new CompoundTag();
+            row.putString("id", id);
+            row.putString("name", name);
+            row.putString("sub", Net.write(sub));
+            row.putInt("dot", dot);
+            row.putBoolean("mark", mark);
+            rows.add(row);
+            if (selected.isEmpty()) {
+                selected = id;
+            }
+            return selected.equals(id);
+        }
+
+        void act(Act act) {
+            String name = "act.colonydynasty." + act.key().split("/")[0];
+            button(act.key(), Component.translatable(name, act.args()), act.why() != null ? act.why() : Component.translatable(name + ".tip", act.args()), act.why() == null, act.grave());
+        }
+
+        void button(String key, Component name, Component tip, boolean active, boolean grave) {
+            CompoundTag button = new CompoundTag();
+            button.putString("act", key);
+            button.putString("name", Net.write(name));
+            button.putString("tip", Net.write(tip));
+            button.putBoolean("active", active);
+            button.putBoolean("grave", grave);
+            acts.add(button);
+        }
+
+        void line(String key, Object... args) {
+            lines.add(text(key, args));
+        }
+    }
+
+    private Board() {
+    }
+
+    private static Component text(String key, Object... args) {
+        return Component.translatable("text.colonydynasty." + key, args);
+    }
+
+    // ---- 열기와 요청 ----
+
+    public static void open(ServerPlayer player, Tab tab) {
+        send(player, tab, "", null, null);
+    }
+
+    /** 이웃 사람과 이야기한다. */
+    public static void openFolk(ServerPlayer player, Townsman townsman) {
+        Land land = WorldData.get(player.server).lands.get(townsman.land);
+        if (land == null) {
+            return;
+        }
+        Lands.meetLand(player, land);
+        Residents.onTalk(player, land, townsman);
+        Relation relation = land.relation(player.getUUID());
+        Component said = relation.war != null ? SocialService.say("folk.war", new Random(), 0)
+                : relation.hostile() ? SocialService.say("folk.hate", new Random(), 0) : SocialService.say("folk.hello", new Random(), 0);
+        send(player, Tab.FOLK, "person", said, townsman);
+    }
+
+    static void receive(ServerPlayer player, CompoundTag tag) {
+        Tab tab = Tab.byKey(tag.getString("tab"));
+        String id = tag.getString("id");
+        Townsman townsman = tag.contains("entity") && player.level().getEntity(tag.getInt("entity")) instanceof Townsman found
+                && found.isAlive() && found.distanceToSqr(player) < 100 && found.land != null ? found : null;
+        if (tab == Tab.FOLK && townsman == null) {
+            tab = Tab.WORLD;
+            id = "";
+        }
+        if (townsman != null) {
+            townsman.hold(player);
+        }
+        Component said = null;
+        String act = tag.getString("act");
+        if (!act.isEmpty()) {
+            // 화면에 보이던 버튼이라도 그사이 할 수 없게 되었을 수 있어 다시 확인한다
+            CompoundTag offered = build(player, tab, id, townsman).acts.stream().map(t -> (CompoundTag) t)
+                    .filter(t -> t.getString("act").equals(act)).findFirst().orElse(null);
+            if (offered == null) {
+                said = Component.translatable("message.colonydynasty.not_now").withStyle(ChatFormatting.DARK_RED);
+            } else if (!offered.getBoolean("active")) {
+                said = Net.read(offered.getString("tip")).copy().withStyle(ChatFormatting.DARK_RED);
+            } else {
+                String text = tag.getString("text");
+                said = act(player, tab, id, act, text, townsman);
+                if (said == null) {
+                    return; // 다른 화면을 열었다
+                }
+            }
+        }
+        send(player, tab, id, said, townsman);
+    }
+
+    static void send(ServerPlayer player, Tab tab, String selected, Component said, Townsman townsman) {
+        Page page = build(player, tab, selected, townsman);
+        CompoundTag tag = page.tag;
+        tag.putString("type", "board");
+        tag.putString("tab", tab.key());
+        tag.putString("selected", page.selected);
+        tag.put("header", Views.write(page.header));
+        tag.put("rows", page.rows);
+        tag.put("lines", Views.write(page.lines));
+        tag.put("acts", page.acts);
+        ListTag tabs = new ListTag();
+        for (Tab each : Tab.values()) {
+            if (each != Tab.FOLK || townsman != null) {
+                tabs.add(StringTag.valueOf(each.key()));
+            }
+        }
+        tag.put("tabs", tabs);
+        if (townsman != null) {
+            tag.putInt("entity", townsman.getId());
+        }
+        if (said != null) {
+            tag.putString("said", Net.write(said));
+        }
+        Net.toPlayer(player, tag);
+    }
+
+    private static Page build(ServerPlayer player, Tab tab, String selected, Townsman townsman) {
+        Page page = new Page();
+        page.selected = selected;
+        fill(player, tab, page, townsman);
+        boolean there = page.rows.stream().anyMatch(row -> ((CompoundTag) row).getString("id").equals(page.selected));
+        if (!there && page.rows.size() > 0) {
+            // 고른 줄이 없어졌으면 첫 줄을 고른다
+            return build(player, tab, "", townsman);
+        }
+        return page;
+    }
+
+    private static void fill(ServerPlayer player, Tab tab, Page page, Townsman townsman) {
+        switch (tab) {
+            case FOLK -> folk(player, page, townsman);
+            case REALM -> realm(player, page);
+            case COURT -> court(player, page);
+            case WORLD -> world(player, page);
+            case NATION -> nation(player, page);
+            case VOYAGE -> voyage(player, page);
+            case LIFE -> life(player, page);
+            case STORY -> story(player, page);
+        }
+    }
+
+    /** 글로 돌려줄 답. 다른 화면을 열었으면 null. */
+    private static Component act(ServerPlayer player, Tab tab, String id, String act, String text, Townsman townsman) {
+        WorldData data = WorldData.get(player.server);
+        IColony colony = Citizens.colonyFor(player);
+        return switch (tab) {
+            case FOLK -> {
+                Land land = data.lands.get(townsman.land);
+                if (!id.equals("person")) {
+                    yield land(player, land, act);
+                }
+                if (act.equals("trade")) {
+                    Market.open(player, land, townsman);
+                    yield null;
+                }
+                Component said = Residents.folkAct(player, land, townsman, act);
+                if (townsman.isRemoved()) {
+                    player.sendSystemMessage(said);
+                    player.closeContainer();
+                    Net.toPlayer(player, closed());
+                    yield null;
+                }
+                yield said;
+            }
+            case REALM -> {
+                RealmDeed deed = RealmDeed.byKey(act);
+                Result result = Realm.act(player, colony, UUID.fromString(id), deed);
+                yield deed == RealmDeed.FOUND && result.success() ? null : answer(result);
+            }
+            case COURT -> {
+                if (act.equals("audience")) {
+                    Result result = CourtService.show(player);
+                    yield result.success() ? null : answer(result);
+                }
+                yield answer(courtAct(player, colony, id, act));
+            }
+            case WORLD -> land(player, data.lands.get(UUID.fromString(id)), act);
+            case NATION -> answer(nationAct(player, id, act, text));
+            case VOYAGE -> {
+                if (act.equals("route_drop")) {
+                    data.routes.removeIf(route -> route.id.toString().equals(id) && route.player.equals(player.getUUID()));
+                    data.setDirty();
+                    yield answer(Result.ok("done"));
+                }
+                IColony own = Nations.colonies(player.server, player.getUUID()).get(0);
+                ICitizenData citizen = Citizens.find(own, UUID.fromString(id));
+                yield answer(citizen == null ? Result.fail("not_citizen") : Trade.send(player, own, citizen, act));
+            }
+            case LIFE -> land(player, data.lands.get(Residents.home(player).land), act);
+            case STORY -> null;
+        };
+    }
+
+    private static CompoundTag closed() {
+        CompoundTag tag = new CompoundTag();
+        tag.putString("type", "close");
+        return tag;
+    }
+
+    private static Component land(ServerPlayer player, Land land, String act) {
+        boolean home = Residents.homeActs(player, land).stream().anyMatch(a -> a.key().equals(act));
+        return answer(home ? Residents.homeAct(player, land, act) : Diplomacy.act(player, land, act));
+    }
+
+    /** 양피지 위에서 읽히는 색으로 바꾼다. */
+    private static Component answer(Result result) {
+        return result.message().copy().withStyle(result.success() ? ChatFormatting.DARK_GREEN : ChatFormatting.DARK_RED);
+    }
+
+    // ---- 이웃 사람 ----
+
+    private static void folk(ServerPlayer player, Page page, Townsman townsman) {
+        DynastyData data = DynastyData.get(player.server);
+        Land land = WorldData.get(player.server).lands.get(townsman.land);
+        Person other = Lands.meet(player.server, land, townsman.slot);
+        Component job = Component.translatable("folk.colonydynasty." + townsman.job.key());
+        page.header.add(Component.literal(other.name));
+        page.header.add(text("folk_of", land.name, job));
+        Relation relation = land.relation(player.getUUID());
+        if (page.row("person", other.name, job, GREEN, false)) {
+            Bond bond = SocialService.bond(data, SocialService.personOf(data, player), other);
+            page.tag.putInt("opinion", bond.opinion);
+            page.tag.put("look", Villages.look(player.serverLevel(), townsman));
+            page.lines.add(Component.literal(other.name));
+            page.line("personality", Component.translatable("personality.colonydynasty." + Personality.of(other.id).key()));
+            page.line("age", other.age / Life.DAY, text(Life.elder(other, ModConfig.citizenDays(), ModConfig.lifeSpread()) ? "elder" : "adult"));
+            List<Component> profile = Texts.profile(data.state, other);
+            page.lines.addAll(profile.subList(1, profile.size()));
+            Residents.folkActs(player, land, townsman).forEach(page::act);
+        }
+        if (page.row("land", land.name, Component.translatable("scale.colonydynasty." + land.scale.key()), color(relation), alert(player, land))) {
+            describe(player, page, land);
+        }
+    }
+
+    // ---- 왕과 시민 ----
+
+    private static void realm(ServerPlayer player, Page page) {
+        IColony colony = Citizens.colonyFor(player);
+        if (colony == null) {
+            page.header.add(text("no_colony"));
+            return;
+        }
+        DynastyData data = DynastyData.get(player.server);
+        House throne = data.state.houseOf(Citizens.key(colony));
+        page.header.add(throne == null ? Component.literal(colony.getName()) : text("overview", throne.name, Texts.rank(throne.rank()), colony.getName()));
+        page.header.add(throne == null ? Component.translatable("why.colonydynasty.no_throne") : throne.rebellion != null ? Realm.news(data, colony, throne)
+                : text("king", Realm.nameOf(data, player.server, colony, Realm.king(colony))));
+        Set<UUID> subjects = Realm.subjects(data, colony);
+        subjects.add(player.getUUID());
+        if (page.selected.isEmpty()) {
+            // 왕은 먼저 청원한 사람을, 다른 사람은 자기 자신을 본다
+            page.selected = (throne != null && Realm.isKing(player, colony) && !throne.petitions.isEmpty() ? throne.petitions.get(0).player() : player.getUUID()).toString();
+        }
+        for (UUID id : subjects) {
+            Person person = data.played(id);
+            House house = person == null ? null : data.state.house(person.house);
+            Petition petition = throne == null ? null : throne.petition(id);
+            Component station = Component.translatable("station.colonydynasty." + Realm.station(data, colony, id));
+            String name = Realm.nameOf(data, player.server, colony, id);
+            if (page.row(id.toString(), name, house == null ? station : Component.translatable("station.colonydynasty.house", station, house.name),
+                    Realm.online(player.server, id) != null ? GREEN : GRAY, petition != null)) {
+                page.lines.add(Component.literal(name));
+                page.lines.add(station);
+                subject(player, page, data, colony, throne, id, person, house, petition);
+            }
+        }
+    }
+
+    private static void subject(ServerPlayer viewer, Page page, DynastyData data, IColony colony, House throne, UUID id, Person person, House house, Petition petition) {
+        if (house != null) {
+            page.line("profile_house", house.name, person.houseGeneration);
+            page.line("prestige_max", house.prestige);
+        }
+        Person partner = person == null ? null : data.state.person(person.partner);
+        if (partner != null) {
+            page.line("profile_partner", partner.name);
+        }
+        if (throne != null && id.equals(throne.successor)) {
+            page.lines.add(text("successor").copy().withStyle(ChatFormatting.DARK_GREEN));
+        }
+        if (throne != null && throne.rebellion != null && id.equals(throne.rebellion.player)) {
+            page.lines.add(text("rebel").copy().withStyle(ChatFormatting.DARK_RED));
+        }
+        if (petition != null) {
+            page.lines.add(text("petition", Component.translatable("petition.colonydynasty." + petition.kind().key(), Realm.subject(data, petition))).copy().withStyle(ChatFormatting.DARK_PURPLE));
+        }
+        if (person != null) {
+            page.tag.put("look", Looks.of(data, viewer.serverLevel(), person));
+        }
+        for (RealmDeed deed : RealmDeed.values()) {
+            Component obstacle = Realm.obstacle(data, colony, viewer, id, deed);
+            if (obstacle == null || !obstacle.getString().isEmpty()) {
+                String name = "realm.colonydynasty." + deed.key();
+                page.button(deed.key(), Component.translatable(name), obstacle != null ? obstacle : Component.translatable(name + ".tip"), obstacle == null, deed.grave());
+            }
+        }
+    }
+
+    // ---- 조정 ----
+
+    private static void court(ServerPlayer player, Page page) {
+        IColony colony = Citizens.colonyFor(player);
+        DynastyData data = DynastyData.get(player.server);
+        House throne = colony == null ? null : data.state.houseOf(Citizens.key(colony));
+        if (throne == null) {
+            page.header.add(text(colony == null ? "no_colony" : "no_throne_yet"));
+            return;
+        }
+        boolean king = Realm.isKing(player, colony);
+        page.header.add(text("overview", throne.name, Texts.rank(throne.rank()), colony.getName()));
+        page.header.add(text(throne.anointed != null && data.played(Realm.king(colony)) != null && data.played(Realm.king(colony)).id.equals(throne.anointed) ? "anointed" : "not_anointed"));
+        Faction faction = Offices.faction(data, colony);
+        if (page.row("people", text("people").getString(), faction == null ? text("calm") : text("faction_share", Texts.percent(faction.share())),
+                faction == null ? GREEN : faction.share() >= Faction.DEMAND ? RED : GOLD, throne.court != null)) {
+            if (faction == null) {
+                page.line("calm");
+                page.line("calm_long");
+            } else {
+                page.tag.put("look", Looks.of(data, player.serverLevel(), faction.leader()));
+                page.lines.add(text("faction", faction.leader().name));
+                page.line("faction_long", faction.followers().size(), faction.adults(), Texts.percent(faction.share()), Texts.percent(Faction.DEMAND));
+                page.line("faction_near", String.join(", ", faction.closest(4).stream().map(p -> p.name).toList()));
+            }
+            if (throne.court != null) {
+                page.act(Act.of("audience", null));
+            }
+            if (king) {
+                page.act(Act.of("feast", CourtService.gold(player) < FEAST ? Act.why("gold", FEAST) : null, FEAST));
+            }
+        }
+        for (Office office : Office.values()) {
+            Person holder = Offices.holder(data, colony, office);
+            Component title = Component.translatable("office.colonydynasty." + office.key());
+            if (!page.row(office.key(), title.getString(), holder == null ? text("vacant") : Component.literal(holder.name), holder == null ? GRAY : GREEN, false)) {
+                continue;
+            }
+            Component aptitude = Component.translatable("aptitude.colonydynasty." + office.aptitude.key());
+            page.lines.add(title);
+            page.lines.add(Component.translatable("office.colonydynasty." + office.key() + ".tip"));
+            if (holder != null) {
+                page.tag.put("look", Looks.of(data, player.serverLevel(), holder));
+                page.line("office_holder", holder.name, aptitude, holder.genome.effective(office.aptitude), Texts.percent(Office.skill(holder, office)));
+                if (king) {
+                    page.act(Act.of("unseat", null));
+                }
+            }
+            if (king) {
+                colony.getCitizenManager().getCitizens().stream().filter(c -> !c.isChild()).map(c -> Citizens.person(data, c)).filter(p -> p != holder)
+                        .sorted(Comparator.comparingInt((Person p) -> -p.genome.effective(office.aptitude))).limit(CANDIDATES)
+                        .forEach(p -> page.act(Act.of("seat/" + p.id, null, p.name, p.genome.effective(office.aptitude), aptitude)));
+            }
+        }
+    }
+
+    private static Result courtAct(ServerPlayer player, IColony colony, String id, String act) {
+        DynastyData data = DynastyData.get(player.server);
+        House throne = data.state.houseOf(Citizens.key(colony));
+        if (act.equals("feast")) {
+            CourtService.pay(player, FEAST);
+            Person king = SocialService.personOf(data, player);
+            colony.getCitizenManager().getCitizens().stream().filter(c -> !c.isChild()).forEach(c -> SocialService.bond(data, king, Citizens.person(data, c)).change(5));
+            data.setDirty();
+            return Result.ok("feast");
+        }
+        Office office = Office.valueOf(id.toUpperCase(Locale.ROOT));
+        if (act.equals("unseat")) {
+            Person holder = Offices.holder(data, colony, office);
+            SocialService.bond(data, SocialService.personOf(data, player), holder).change(-15);
+            throne.offices.remove(office);
+            data.setDirty();
+            return Result.ok("unseated", holder.name);
+        }
+        Person person = data.state.person(UUID.fromString(act.substring(act.indexOf('/') + 1)));
+        Offices.seat(data, throne, office, person);
+        SocialService.bond(data, SocialService.personOf(data, player), person).change(8);
+        return Result.ok("seated", person.name, Component.translatable("office.colonydynasty." + office.key()));
+    }
+
+    // ---- 세계 ----
+
+    private static int color(Relation relation) {
+        return relation.war != null ? RED : relation.allied ? GOLD : relation.opinion >= Relation.TRADE ? GREEN : relation.hostile() ? RED : GRAY;
+    }
+
+    /** 플레이어의 답이나 손길을 기다리는 곳인지. */
+    private static boolean alert(ServerPlayer player, Land land) {
+        Relation relation = land.relation(player.getUUID());
+        return relation.war != null && relation.war.fallen || player.getUUID().equals(land.owner) && Diplomacy.due(land, Stories.day(player.server)) >= 10;
+    }
+
+    private static void world(ServerPlayer player, Page page) {
+        WorldData data = WorldData.get(player.server);
+        List<Land> lands = data.lands.values().stream().filter(land -> land.known)
+                .sorted(Comparator.comparing((Land land) -> !alert(player, land)).thenComparing(land -> land.relation(player.getUUID()).war == null)
+                        .thenComparingDouble(land -> Lands.distance(player, land))).limit(ROWS).toList();
+        page.header.add(text("world", lands.size()));
+        page.header.add(text(lands.isEmpty() ? "world_empty" : "world_power", Math.round(Wars.strength(player))));
+        for (Land land : lands) {
+            Relation relation = land.relation(player.getUUID());
+            Component scale = Component.translatable("scale.colonydynasty." + land.scale.key());
+            Component sub = land.ruined ? text("ruined") : player.getUUID().equals(land.owner) ? text(land.tributary ? "tributary" : "yours", scale)
+                    : relation.war != null ? text("at_war", String.format("%+d", relation.war.score)) : text("land_sub", scale, String.format("%+d", relation.opinion));
+            if (page.row(land.id.toString(), land.name, sub, player.getUUID().equals(land.owner) ? GOLD : color(relation), alert(player, land))) {
+                describe(player, page, land);
+            }
+        }
+    }
+
+    /** 이웃의 모습과 할 수 있는 일. */
+    private static void describe(ServerPlayer player, Page page, Land land) {
+        WorldData data = WorldData.get(player.server);
+        long today = Stories.day(player.server);
+        UUID id = player.getUUID();
+        Relation relation = land.relation(id);
+        Component scale = Component.translatable("scale.colonydynasty." + land.scale.key());
+        page.lines.add(text("land_title", land.name, scale));
+        page.lines.add(where(player, land));
+        if (land.ruined) {
+            page.line("ruined_long");
+            return;
+        }
+        // 자리가 모자라면 아래쪽 글이 잘리므로 오늘의 일을 먼저 보여 준다
+        Residence home = Residents.home(player);
+        if (home != null && home.land.equals(land.id)) {
+            page.lines.addAll(Residents.lines(player, land, home));
+        }
+        Person ruler = DynastyData.get(player.server).state.person(land.slot(0));
+        String name = Villages.nameOf(player.server, land, 0);
+        page.tag.put("look", Villages.look(player.serverLevel(), ruler == null ? land.slot(0) : ruler.id, ruler == null ? land.female(0) : ruler.female, Folk.RULER));
+        page.line("land_ruler", name, Math.round(land.people), Math.round(land.army));
+        page.line("land_goods", ModItems.good(land.good).getDescription(), ModItems.good(land.lack).getDescription());
+        if (id.equals(land.owner)) {
+            page.lines.add(text(land.tributary ? "land_tribute" : "land_yours", String.format("%.1f", land.tax())).copy().withStyle(ChatFormatting.DARK_GREEN));
+        } else if (land.owner != null) {
+            page.line("land_owned", Realm.nameOfPlayer(player.server, land.owner));
+        } else {
+            page.line("land_opinion", String.format("%+d", relation.opinion), text(relation.allied ? "rel_ally" : relation.kin ? "rel_kin" : relation.hostile() ? "rel_hostile" : relation.opinion >= Relation.TRADE ? "rel_friend" : "rel_plain"));
+        }
+        if (land.liege != null && data.lands.containsKey(land.liege)) {
+            page.line("land_liege", data.lands.get(land.liege).name);
+        }
+        if (relation.war != null) {
+            War war = relation.war;
+            page.lines.add(text(war.fallen ? "war_fallen" : "war", String.format("%+d", war.score), Math.round(Wars.strength(player)), Math.round(Wars.strength(data, land))).copy().withStyle(ChatFormatting.DARK_RED));
+        }
+        if (!relation.memories.isEmpty()) {
+            page.lines.add(text("remembers", Component.translatable("memory.colonydynasty." + relation.memories.get(relation.memories.size() - 1).key())));
+        }
+        for (Tale tale : land.tales(today - 200, today, 2)) {
+            page.line("tale", today - tale.day(), Component.translatable("tale.colonydynasty." + tale.kind().key(), land.name));
+        }
+        Residents.homeActs(player, land).forEach(page::act);
+        Diplomacy.acts(player, land).forEach(page::act);
+    }
+
+    /** 어느 쪽으로 얼마나 먼지. */
+    private static Component where(ServerPlayer player, Land land) {
+        if (!player.level().dimension().location().toString().equals(land.dimension)) {
+            return text("other_world");
+        }
+        double dx = land.x - player.getX();
+        double dz = land.z - player.getZ();
+        double distance = Math.sqrt(dx * dx + dz * dz);
+        if (distance < Lands.RADIUS) {
+            return text("here");
+        }
+        int way = Math.floorMod((int) Math.round(Math.atan2(dx, -dz) / (Math.PI / 4)), 8);
+        return text("where", Component.translatable("way.colonydynasty." + way), Math.round(distance / 50) * 50);
+    }
+
+    // ---- 국가 ----
+
+    private static void nation(ServerPlayer player, Page page) {
+        WorldData data = WorldData.get(player.server);
+        UUID me = player.getUUID();
+        Nation own = data.nations.get(me);
+        int holdings = Nations.holdings(player.server, me);
+        page.header.add(own == null ? text("no_nation") : Nations.name(player.server, own));
+        page.header.add(text("holdings", holdings));
+        if (page.row("nation", own == null ? text("no_nation").getString() : own.name, text("holdings", holdings), own == null ? GRAY : GOLD, own == null && holdings >= ModConfig.nationHoldings())) {
+            page.tag.putString("input", own == null ? "" : own.name);
+            if (own == null) {
+                page.line("nation_how", ModConfig.nationHoldings(), holdings);
+                page.act(Act.of("found_nation", Act.need(holdings >= ModConfig.nationHoldings(), "nation_small", ModConfig.nationHoldings())));
+            } else {
+                Nation.Title title = Nation.Title.of(holdings);
+                page.lines.add(Nations.name(player.server, own));
+                page.line("nation_since", Stories.day(player.server) - own.founded);
+                page.line("nation_learning", Texts.percent(title.learning));
+                if (title.next() != null) {
+                    page.line("nation_next", title.next().holdings, Component.translatable("nation.colonydynasty." + title.next().key(), own.name));
+                }
+                page.act(Act.of("rename_nation", null));
+            }
+        }
+        for (IColony colony : Nations.colonies(player.server, me)) {
+            if (page.row(Citizens.key(colony), colony.getName(), text("holding_colony"), GREEN, false)) {
+                page.lines.add(Component.literal(colony.getName()));
+                page.line("holding_colony_long", colony.getCitizenManager().getCurrentCitizenCount());
+            }
+        }
+        for (Land land : data.lands.values()) {
+            if (me.equals(land.owner) && !land.ruined
+                    && page.row(land.id.toString(), land.name, text(land.tributary ? "tributary" : "yours", Component.translatable("scale.colonydynasty." + land.scale.key())), GOLD, alert(player, land))) {
+                describe(player, page, land);
+            }
+        }
+        if (own != null) {
+            for (String key : own.vassals) {
+                IColony colony = Citizens.byKey(key);
+                if (colony != null && page.row(key, colony.getName(), text("vassal"), GREEN, false)) {
+                    page.lines.add(Component.literal(colony.getName()));
+                    page.line("vassal_long", Realm.nameOfPlayer(player.server, Realm.king(colony)));
+                    page.act(Act.grave("release_vassal", null));
+                }
+            }
+        }
+        for (Nation other : data.nations.values()) {
+            if (!other.owner.equals(me) && page.row("nation:" + other.owner, other.name, Component.literal(Realm.nameOfPlayer(player.server, other.owner)), GRAY, false)) {
+                boolean inside = Nations.colonies(player.server, me).stream().anyMatch(c -> other.vassals.contains(Citizens.key(c)));
+                page.lines.add(Nations.name(player.server, other));
+                page.line("nation_other", Realm.nameOfPlayer(player.server, other.owner), Nations.holdings(player.server, other.owner));
+                if (inside) {
+                    page.act(Act.grave("leave_nation", null));
+                } else if (own == null && !Nations.colonies(player.server, me).isEmpty()) {
+                    page.act(Act.grave("swear", null, other.name));
+                }
+            }
+        }
+    }
+
+    private static Result nationAct(ServerPlayer player, String id, String act, String text) {
+        WorldData data = WorldData.get(player.server);
+        return switch (act) {
+            case "found_nation", "rename_nation" -> Nations.found(player, text);
+            case "release_vassal" -> Nations.release(player.server, data.nations.get(player.getUUID()), id);
+            case "swear" -> Nations.swear(player, UUID.fromString(id.substring(7)));
+            case "leave_nation" -> {
+                Nation nation = data.nations.get(UUID.fromString(id.substring(7)));
+                Nations.colonies(player.server, player.getUUID()).forEach(c -> Nations.release(player.server, nation, Citizens.key(c)));
+                yield Result.ok("done");
+            }
+            default -> {
+                // 다스리는 이웃의 줄에서는 외교에서 하는 일을 그대로 할 수 있다
+                Land land = data.lands.values().stream().filter(l -> l.id.toString().equals(id)).findFirst().orElse(null);
+                yield land == null ? Result.fail("not_now") : Diplomacy.act(player, land, act);
+            }
+        };
+    }
+
+    // ---- 원정과 교역로 ----
+
+    private static void voyage(ServerPlayer player, Page page) {
+        WorldData data = WorldData.get(player.server);
+        DynastyData dynasty = DynastyData.get(player.server);
+        List<IColony> own = Nations.colonies(player.server, player.getUUID());
+        if (own.isEmpty()) {
+            page.header.add(text("voyage_king"));
+            return;
+        }
+        IColony colony = own.get(0);
+        long now = player.server.overworld().getGameTime();
+        long today = Stories.day(player.server);
+        page.header.add(text("voyage", colony.getName()));
+        page.header.add(text("voyage_out", data.voyages.stream().filter(v -> v.player().equals(player.getUUID())).count(), ModConfig.voyages(), player.getAbilities().instabuild ? "∞" : CourtService.gold(player)));
+        for (Voyage voyage : data.voyages) {
+            Person person = voyage.people().isEmpty() ? null : dynasty.state.person(voyage.people().get(0));
+            if (person != null && voyage.player().equals(player.getUUID())) {
+                String left = String.format("%.1f", Math.max(0, voyage.end() - now) / (double) Life.DAY);
+                if (page.row("v" + voyage.id(), person.name, text("away", left), GOLD, false)) {
+                    page.lines.add(Component.literal(person.name));
+                    page.lines.add(text("away_" + voyage.kind().key(), left));
+                    page.tag.put("look", Looks.of(dynasty, player.serverLevel(), person));
+                }
+            }
+        }
+        for (Route route : data.routes) {
+            if (!route.player.equals(player.getUUID())) {
+                continue;
+            }
+            List<String> stops = route.stops.stream().map(data.lands::get).filter(l -> l != null).map(l -> l.name).toList();
+            if (page.row(route.id.toString(), text(route.famous() ? "silk_road" : "route").getString(), Component.literal(String.join(" - ", stops)), GREEN, false)) {
+                page.lines.add(text(route.famous() ? "silk_road" : "route"));
+                page.lines.add(Component.literal(colony.getName() + " - " + String.join(" - ", stops)));
+                page.line("route_due", Math.max(0, route.due - today), Trade.profit(player.server, route), route.trips);
+                page.line("route_tip", Route.FAMOUS);
+                page.act(Act.grave("route_drop", null));
+            }
+        }
+        List<ICitizenData> citizens = colony.getCitizenManager().getCitizens().stream()
+                .filter(c -> !colony.getTravellingManager().isTravelling(c.getId())).sorted(Comparator.comparing(ICitizenData::isChild)
+                        .thenComparingInt(c -> -fitness(Citizens.person(dynasty, c)))).limit(ROWS).toList();
+        for (ICitizenData citizen : citizens) {
+            Person person = Citizens.person(dynasty, citizen);
+            if (page.row(person.id.toString(), person.name, citizen.isChild() ? text("child") : text("fitness", fitness(person)), GRAY, false)) {
+                page.tag.put("look", Looks.of(dynasty, player.serverLevel(), citizen));
+                page.tag.putBoolean("child", citizen.isChild());
+                page.lines.addAll(Texts.profile(dynasty.state, person));
+                Trade.acts(player, colony, citizen).forEach(page::act);
+            }
+        }
+    }
+
+    /** 멀리 나가기에 얼마나 알맞은지. */
+    private static int fitness(Person person) {
+        return (2 * person.genome.effective(Aptitude.WIT) + person.genome.effective(Aptitude.MIGHT)
+                + person.genome.effective(Aptitude.FINESSE)) / 4;
+    }
+
+    // ---- 나의 삶 ----
+
+    private static void life(ServerPlayer player, Page page) {
+        DynastyData data = DynastyData.get(player.server);
+        Person me = SocialService.personOf(data, player);
+        Residence home = Residents.home(player);
+        Land land = home == null ? null : WorldData.get(player.server).lands.get(home.land);
+        page.header.add(Component.literal(PlayerService.nameOf(player)));
+        page.header.add(land == null ? text("life") : text("home", land.name, Component.translatable("place.colonydynasty." + home.place().key())));
+        if (page.row("me", PlayerService.nameOf(player), text("me"), GREEN, false)) {
+            page.tag.put("look", Looks.of(data, player.serverLevel(), me));
+            page.lines.addAll(Texts.profile(data.state, me));
+            if (land == null) {
+                page.line("life_how");
+            }
+        }
+        if (land != null && page.row("home", land.name, Component.translatable("place.colonydynasty." + home.place().key()), GOLD, home.worked < Stories.day(player.server))) {
+            page.tag.put("look", Villages.look(player.serverLevel(), land.slot(0), land.female(0), Folk.RULER));
+            page.lines.add(text("land_title", land.name, Component.translatable("scale.colonydynasty." + land.scale.key())));
+            page.lines.add(where(player, land));
+            page.lines.addAll(Residents.lines(player, land, home));
+            Residents.homeActs(player, land).forEach(page::act);
+        }
+    }
+
+    // ---- 연대기 ----
+
+    private static void story(ServerPlayer player, Page page) {
+        List<Story> stories = WorldData.get(player.server).stories;
+        page.header.add(text("story"));
+        page.header.add(text(stories.isEmpty() ? "story_empty" : "story_count", stories.size()));
+        page.tag.putBoolean("feed", true);
+        for (int i = stories.size() - 1; i >= Math.max(0, stories.size() - 200); i--) {
+            page.lines.add(text("story_line", stories.get(i).day(), Stories.text(stories.get(i))));
+        }
+    }
+}

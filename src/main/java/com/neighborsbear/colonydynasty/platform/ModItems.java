@@ -1,21 +1,42 @@
 package com.neighborsbear.colonydynasty.platform;
 
 import com.neighborsbear.colonydynasty.ColonyDynasty;
+import com.neighborsbear.colonydynasty.core.Good;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Rarity;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.registries.DeferredRegister;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.RegistryObject;
 
-/** 아이템 등록. */
+import java.util.EnumMap;
+import java.util.Map;
+
+/** 아이템과 블록 등록. */
 public final class ModItems {
     private static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, ColonyDynasty.MOD_ID);
+    private static final DeferredRegister<Block> BLOCKS = DeferredRegister.create(ForgeRegistries.BLOCKS, ColonyDynasty.MOD_ID);
 
     public static final RegistryObject<Item> CHARTER = item("dynasty_charter", DynastyItem.Kind.CHARTER, 16);
     public static final RegistryObject<Item> CONTRACT = item("marriage_contract", DynastyItem.Kind.CONTRACT, 1);
     public static final RegistryObject<Item> CHRONICLE = item("dynasty_chronicle", DynastyItem.Kind.CHRONICLE, 1);
+    public static final RegistryObject<Item> ELIXIR = ITEMS.register("elixir_herb", () -> new DynastyItem(DynastyItem.Kind.ELIXIR, new Item.Properties().stacksTo(16).rarity(Rarity.EPIC)));
+    public static final RegistryObject<Item> CROWN = ITEMS.register("crown", () -> new CrownItem(new Item.Properties().stacksTo(1).rarity(Rarity.RARE)));
+    public static final RegistryObject<Block> THRONE = BLOCKS.register("throne", () -> new ThroneBlock(BlockBehaviour.Properties.copy(Blocks.DARK_OAK_PLANKS).noOcclusion()));
+    public static final RegistryObject<Item> THRONE_ITEM = ITEMS.register("throne", () -> new BlockItem(THRONE.get(), new Item.Properties()));
+    private static final Map<Good, RegistryObject<Item>> GOODS = new EnumMap<>(Good.class);
+
+    static {
+        for (Good good : Good.values()) {
+            GOODS.put(good, ITEMS.register(good.key(), () -> new Item(new Item.Properties())));
+        }
+    }
 
     private ModItems() {
     }
@@ -24,7 +45,16 @@ public final class ModItems {
         return ITEMS.register(name, () -> new DynastyItem(kind, new Item.Properties().stacksTo(stack)));
     }
 
+    public static Item good(Good good) {
+        return GOODS.get(good).get();
+    }
+
+    public static Item elixir() {
+        return ELIXIR.get();
+    }
+
     public static void register(IEventBus modBus) {
+        BLOCKS.register(modBus);
         ITEMS.register(modBus);
         modBus.addListener((BuildCreativeModeTabContentsEvent event) -> {
             if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {

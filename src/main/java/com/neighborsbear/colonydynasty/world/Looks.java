@@ -79,6 +79,11 @@ public final class Looks {
         return dressed;
     }
 
+    /** 외형이 없으면 만들고, 그 옷으로 갈아입힌다. 이미 그 옷이면 look을 그대로 돌려준다. */
+    static CompoundTag dress(ServerLevel level, CompoundTag look, boolean female, String outfit) {
+        return McaBridge.dress(look == null ? McaBridge.newLook(level, female, null, null) : look, female, outfit);
+    }
+
     private static String outfit(ICitizenData citizen) {
         if (citizen.isChild()) {
             return "mca:child";

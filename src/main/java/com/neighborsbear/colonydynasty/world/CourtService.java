@@ -10,8 +10,12 @@ import com.neighborsbear.colonydynasty.core.Court;
 import com.neighborsbear.colonydynasty.core.CourtEvent;
 import com.neighborsbear.colonydynasty.core.CourtEvent.Choice;
 import com.neighborsbear.colonydynasty.core.CourtEvent.Effect;
+import com.neighborsbear.colonydynasty.core.Faction;
+import com.neighborsbear.colonydynasty.core.Heredity;
 import com.neighborsbear.colonydynasty.core.House;
 import com.neighborsbear.colonydynasty.core.Life;
+import com.neighborsbear.colonydynasty.core.Names;
+import com.neighborsbear.colonydynasty.core.Office;
 import com.neighborsbear.colonydynasty.core.Person;
 import com.neighborsbear.colonydynasty.platform.ModConfig;
 import com.neighborsbear.colonydynasty.world.DynastyService.Result;
@@ -25,6 +29,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Random;
@@ -50,7 +56,7 @@ public final class CourtService {
         }
         data.setDirty();
         if (house.court != null && !stands(data, colony, house)) {
-            close(house);
+            close(data, house);
             return;
         }
         if (house.court == null && house.courtTicks <= 0) {
@@ -77,7 +83,10 @@ public final class CourtService {
         return Math.max(1, (long) (Math.max(1, ModConfig.courtDays()) * Life.DAY * (0.6 + 0.8 * RANDOM.nextDouble())));
     }
 
-    private static void close(House house) {
+    private static void close(DynastyData data, House house) {
+        if (house.court != null && house.court.event().guest) {
+            house.court.people().stream().map(data.state::person).filter(p -> p != null && p.colony == null).forEach(data.state::forget);
+        }
         house.court = null;
         house.courtTicks = pause();
     }
@@ -88,7 +97,7 @@ public final class CourtService {
     public static boolean open(DynastyData data, IColony colony, House house, CourtEvent event) {
         List<Court> possible = new ArrayList<>();
         for (CourtEvent kind : event == null ? CourtEvent.values() : new CourtEvent[]{event}) {
-            List<List<UUID>> casts = casts(data, colony, house, kind, colony.getCitizenManager().getCitizens());
+            List<List<UUID>> casts = kind.guest ? guests(data, colony, house, kind) : casts(data, colony, house, kind, colony.getCitizenManager().getCitizens());
             if (!casts.isEmpty()) {
                 possible.add(new Court(UUID.randomUUID(), kind, casts.get(RANDOM.nextInt(casts.size()))));
             }
@@ -100,6 +109,9 @@ public final class CourtService {
             return false;
         }
         house.court = possible.get(RANDOM.nextInt(possible.size()));
+        if (house.court.event().guest) {
+            house.court = new Court(house.court.id(), house.court.event(), List.of(arrive(data, house, house.court.event()).id));
+        }
         house.lastCourt = house.court.event();
         house.courtTicks = Math.max(1, ModConfig.courtAnswerDays()) * Life.DAY;
         data.setDirty();
@@ -107,10 +119,43 @@ public final class CourtService {
         return true;
     }
 
+    /** 밖에서 온 사람의 사건이 일어날 수 있는지. 누구일지는 고른 뒤에 정한다. */
+    private static List<List<UUID>> guests(DynastyData data, IColony colony, House house, CourtEvent event) {
+        boolean room = colony.getCitizenManager().getCurrentCitizenCount() < colony.getCitizenManager().getMaxCitizens();
+        return room && (event != CourtEvent.CLAIMANT || !forgotten(data, house).isEmpty()) ? List.of(List.of()) : List.of();
+    }
+
+    /** 세상을 떠난 가문 사람 가운데 자손이 알려지지 않은 사람들. */
+    private static List<Person> forgotten(DynastyData data, House house) {
+        return data.state.members(house).stream().filter(p -> !p.alive && p.adult && data.state.childrenOf(p.id).isEmpty()).toList();
+    }
+
+    /** 밖에서 온 사람을 만든다. 시민으로 받아들이지 않으면 사건이 끝날 때 지운다. */
+    private static Person arrive(DynastyData data, House house, CourtEvent event) {
+        if (event == CourtEvent.REFUGEE) {
+            // 나라를 잃은 사람 중에는 뛰어난 혈통이 섞여 있다
+            return Trade.stranger(data, RANDOM, ModConfig.commonerMean() + RANDOM.nextInt(16));
+        }
+        List<Person> lost = forgotten(data, house);
+        Person parent = lost.get(RANDOM.nextInt(lost.size()));
+        boolean female = RANDOM.nextBoolean();
+        Person person = data.state.addChild(UUID.randomUUID(), Names.person(RANDOM.nextLong(), female, house.name), female,
+                Heredity.child(parent.genome, Heredity.wild(RANDOM, ModConfig.commonerMean()), new double[Aptitude.COUNT], new double[Aptitude.COUNT], 0, ModConfig.rules(), RANDOM), parent, null);
+        data.setDirty();
+        return person;
+    }
+
     /** citizens 가운데 이 사건의 주인공이 될 수 있는 사람들. */
     private static List<List<UUID>> casts(DynastyData data, IColony colony, House house, CourtEvent event, List<ICitizenData> citizens) {
         List<List<UUID>> casts = new ArrayList<>();
         Person heir = data.state.heir(house);
+        if (event == CourtEvent.FACTION) {
+            Faction faction = Offices.faction(data, colony);
+            if (faction != null && faction.share() >= Faction.DEMAND && (citizens.size() > 1 || citizens.stream().anyMatch(c -> Citizens.person(data, c) == faction.leader()))) {
+                casts.add(List.of(faction.leader().id));
+            }
+            return casts;
+        }
         for (ICitizenData citizen : citizens) {
             Person person = Citizens.person(data, citizen);
             switch (event) {
@@ -147,6 +192,8 @@ public final class CourtService {
                         }
                     }
                 }
+                default -> {
+                }
             }
         }
         return casts;
@@ -155,6 +202,9 @@ public final class CourtService {
     /** 그사이 죽거나 떠나거나 사정이 바뀌면 사건은 없던 일이 된다. */
     private static boolean stands(DynastyData data, IColony colony, House house) {
         List<UUID> people = house.court.people();
+        if (house.court.event().guest) {
+            return people.stream().allMatch(id -> data.state.person(id) != null);
+        }
         List<ICitizenData> citizens = people.stream().map(id -> Citizens.find(colony, id)).filter(Objects::nonNull).toList();
         return citizens.size() == people.size() && casts(data, colony, house, house.court.event(), citizens).contains(people);
     }
@@ -162,7 +212,7 @@ public final class CourtService {
     // ---- 답 ----
 
     /** 플레이어의 답. */
-    static void choose(ServerPlayer player, UUID id, int index) {
+    public static void choose(ServerPlayer player, UUID id, int index) {
         DynastyData data = DynastyData.get(player.server);
         for (IColony colony : List.copyOf(IColonyManager.getInstance().getAllColonies())) {
             House house = DynastyService.level(colony) == null ? null : data.state.houseOf(Citizens.key(colony));
@@ -188,7 +238,7 @@ public final class CourtService {
             return Result.fail("court_over");
         }
         if (!stands(data, colony, house)) {
-            close(house);
+            close(data, house);
             data.setDirty();
             return Result.fail("court_over");
         }
@@ -211,7 +261,6 @@ public final class CourtService {
         Court court = house.court;
         Effect effect = choice.effect(good);
         List<Person> people = people(data, court);
-        close(house);
         data.setDirty();
         DynastyService.announce(colony, outcome(court, choice, good, people, house).withStyle(ChatFormatting.GOLD));
 
@@ -219,9 +268,13 @@ public final class CourtService {
             SocialService.bond(data, SocialService.personOf(data, player), people.get(i)).change(effect.opinion(i));
         }
         Person first = people.get(0);
+        if (choice.act() == CourtEvent.Act.RECRUIT) {
+            Residents.settle(DynastyService.level(colony).getServer(), colony, first);
+        }
+        close(data, house);
         ICitizenData citizen = Citizens.find(colony, first.id);
         if (effect.levels() != 0) {
-            Aptitude aptitude = effect.levels() < 0 ? Aptitude.MIGHT : best(first);
+            Aptitude aptitude = effect.levels() < 0 ? Aptitude.MIGHT : Trade.best(first);
             for (Skill skill : Skill.values()) {
                 if (Aptitude.ofSkill(skill.name()) == aptitude) {
                     citizen.getCitizenSkillHandler().incrementLevel(skill, effect.levels());
@@ -229,9 +282,22 @@ public final class CourtService {
             }
             citizen.markDirty(0);
         }
+        Person king = player == null ? data.played(Realm.king(colony)) : SocialService.personOf(data, player);
         first.age += effect.days() * Life.DAY;
         switch (choice.act()) {
             case NONE -> {
+            }
+            case RECRUIT -> Stories.tell(DynastyService.level(colony).getServer(), "recruit_" + court.event().key(), colony.getName(), first.name, house.name);
+            case CALM -> everyone(data, colony, king, 10);
+            case SEAT -> {
+                Office best = Arrays.stream(Office.values()).max(Comparator.comparingInt(o -> (house.offices.get(o) == null ? 1000 : 0) + first.genome.effective(o.aptitude))).orElseThrow();
+                Offices.seat(data, house, best, first);
+                everyone(data, colony, king, 4);
+            }
+            case OUST -> {
+                house.offices.values().removeIf(first.id::equals);
+                everyone(data, colony, king, good ? 6 : -8);
+                Stories.tell(DynastyService.level(colony).getServer(), "faction_crushed", colony.getName(), first.name);
             }
             case NAME_HEIR -> house.chosenHeir = first.id;
             case REMARRY -> {
@@ -249,14 +315,11 @@ public final class CourtService {
         }
     }
 
-    private static Aptitude best(Person person) {
-        Aptitude best = Aptitude.MIGHT;
-        for (Aptitude aptitude : Aptitude.values()) {
-            if (person.genome.effective(aptitude) > person.genome.effective(best)) {
-                best = aptitude;
-            }
+    /** 모든 어른이 왕에게 품은 마음이 달라진다. */
+    private static void everyone(DynastyData data, IColony colony, Person king, int change) {
+        if (king != null) {
+            colony.getCitizenManager().getCitizens().stream().filter(c -> !c.isChild()).forEach(c -> SocialService.bond(data, king, Citizens.person(data, c)).change(change));
         }
-        return best;
     }
 
     /** 지닌 금괴. 크리에이티브면 얼마든지 낼 수 있다. */

@@ -50,7 +50,7 @@ import com.neighborsbear.colonydynasty.world.DynastyData;
 import com.neighborsbear.colonydynasty.world.DynastyService;
 import com.neighborsbear.colonydynasty.world.PersonHolder;
 import com.mojang.blaze3d.platform.InputConstants;
-import com.neighborsbear.colonydynasty.client.RealmScreen;
+import com.neighborsbear.colonydynasty.client.BoardScreen;
 import com.neighborsbear.colonydynasty.core.Heredity;
 import com.neighborsbear.colonydynasty.core.Petition;
 import net.minecraft.client.KeyMapping;
@@ -67,6 +67,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameRules;
@@ -101,7 +102,9 @@ import java.util.function.Supplier;
  * 우클릭은 실제 키 입력으로, 화면의 버튼은 실제 클릭과 같은 경로로 한다. 배포 jar에는 들어가지 않는다. */
 @Mod.EventBusSubscriber(modid = ColonyDynasty.MOD_ID, value = Dist.CLIENT)
 public final class ClientTour {
-    private static final boolean ON = Boolean.getBoolean("colonydynasty.tour");
+    private static final boolean ON = System.getProperty("colonydynasty.tour") != null;
+    /** 이웃 나라를 보는 투어. 진짜 지형과 마을이 있는 월드에서 돈다. */
+    private static final boolean WORLD = "world".equals(System.getProperty("colonydynasty.tour"));
     private static final BlockPos CENTER = new BlockPos(0, -60, 0);
 
     private record Step(int delay, boolean server, Runnable action) {
@@ -154,7 +157,11 @@ public final class ClientTour {
             if (mc.screen instanceof TitleScreen && ++ticks > 40) {
                 started = true;
                 ticks = 0;
-                script();
+                if (WORLD) {
+                    WorldTour.script();
+                } else {
+                    script();
+                }
                 createWorld(mc);
             }
             return;
@@ -215,15 +222,15 @@ public final class ClientTour {
 
     // ---- 도구 ----
 
-    private static void client(int wait, Runnable action) {
+    static void client(int wait, Runnable action) {
         STEPS.add(new Step(wait, false, action));
     }
 
-    private static void server(int wait, Runnable action) {
+    static void server(int wait, Runnable action) {
         STEPS.add(new Step(wait, true, action));
     }
 
-    private static void check(String what, BooleanSupplier condition) {
+    static void check(String what, BooleanSupplier condition) {
         server(5, () -> {
             boolean ok = condition.getAsBoolean();
             ColonyDynasty.LOGGER.info("TOUR {} {}", ok ? "PASS" : "FAIL", what);
@@ -233,34 +240,40 @@ public final class ClientTour {
         });
     }
 
-    private static void shot(int wait, String name) {
+    static void shot(int wait, String name) {
         client(wait, () -> {
             Minecraft mc = Minecraft.getInstance();
             Screenshot.grab(mc.gameDirectory, name + ".png", mc.getMainRenderTarget(), message -> ColonyDynasty.LOGGER.info("TOUR shot {}", name));
         });
     }
 
-    private static void clearChat() {
+    static void clearChat() {
         client(2, () -> Minecraft.getInstance().gui.getChat().clearMessages(false));
     }
 
-    private static void hold(Supplier<ItemStack> stack) {
+    static void hold(Supplier<ItemStack> stack) {
         server(2, () -> player().setItemInHand(InteractionHand.MAIN_HAND, stack.get()));
     }
 
-    private static void aim(Supplier<Entity> entity) {
+    static void aim(Supplier<Entity> entity) {
         server(2, () -> target = entity.get());
     }
 
-    private static void aimAt(Vec3 pos) {
+    static void aimAt(Vec3 pos) {
         client(2, () -> {
             target = null;
             look = pos;
         });
     }
 
+    /** 이곳을 바라본다. */
+    static void face(Vec3 pos) {
+        target = null;
+        look = pos;
+    }
+
     /** 사용 키를 실제로 누른 것과 같은 경로로 처리된다. */
-    private static void rightClick() {
+    static void rightClick() {
         client(12, () -> KeyMapping.click(Minecraft.getInstance().options.keyUse.getKey()));
     }
 
@@ -292,12 +305,12 @@ public final class ClientTour {
         house().petitions.add(new Petition(id, asks, null));
     }
 
-    private static void closeScreen() {
+    static void closeScreen() {
         client(5, () -> Minecraft.getInstance().setScreen(null));
     }
 
     /** 화면에서 이 글이 적힌 버튼을 찾아 실제 클릭과 같은 경로로 누른다. */
-    private static void press(int wait, String key) {
+    static void press(int wait, String key) {
         client(wait, () -> {
             Minecraft mc = Minecraft.getInstance();
             String label = Component.translatable(key).getString();
@@ -315,7 +328,7 @@ public final class ClientTour {
         });
     }
 
-    private static void type(String text) {
+    static void type(String text) {
         client(3, () -> {
             for (char c : text.toCharArray()) {
                 Minecraft.getInstance().screen.charTyped(c, 0);
@@ -323,7 +336,7 @@ public final class ClientTour {
         });
     }
 
-    private static void expectScreen(String what, Class<?> type) {
+    static void expectScreen(String what, Class<?> type) {
         client(5, () -> {
             Object screen = Minecraft.getInstance().screen;
             boolean ok = type.isInstance(screen);
@@ -335,22 +348,22 @@ public final class ClientTour {
     }
 
     /** 화면 안의 마우스 위치만 바꾼다. 실제 마우스는 움직이지 않는다. */
-    private static void hover(double guiX, double guiY) {
+    static void hover(double guiX, double guiY) {
         Minecraft mc = Minecraft.getInstance();
         double scale = mc.getWindow().getGuiScale();
         ObfuscationReflectionHelper.setPrivateValue(MouseHandler.class, mc.mouseHandler, guiX * scale, "f_91507_");
         ObfuscationReflectionHelper.setPrivateValue(MouseHandler.class, mc.mouseHandler, guiY * scale, "f_91508_");
     }
 
-    private static ServerPlayer player() {
+    static ServerPlayer player() {
         return Minecraft.getInstance().getSingleplayerServer().getPlayerList().getPlayers().get(0);
     }
 
-    private static ServerLevel level() {
+    static ServerLevel level() {
         return player().serverLevel();
     }
 
-    private static DynastyData data() {
+    static DynastyData data() {
         return DynastyData.get(level().getServer());
     }
 
@@ -444,8 +457,8 @@ public final class ClientTour {
         rules.getRule(GameRules.RULE_DOMOBSPAWNING).set(false, null);
         rules.getRule(GameRules.RULE_SENDCOMMANDFEEDBACK).set(false, null);
         LevelSettings settings = new LevelSettings("tour", GameType.CREATIVE, false, Difficulty.PEACEFUL, true, rules, WorldDataConfiguration.DEFAULT);
-        mc.createWorldOpenFlows().createFreshLevel("tour", settings, new WorldOptions(7, false, false),
-                access -> access.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(WorldPresets.FLAT).value().createWorldDimensions());
+        mc.createWorldOpenFlows().createFreshLevel("tour", settings, new WorldOptions(WORLD ? WorldTour.SEED : 7, WORLD, false),
+                access -> access.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(WORLD ? WorldPresets.NORMAL : WorldPresets.FLAT).value().createWorldDimensions());
     }
 
     // ---- 장면 ----
@@ -627,7 +640,7 @@ public final class ClientTour {
             guest("이슬", true, null, Petition.Kind.SETTLE);
         });
         client(5, () -> Minecraft.getInstance().player.connection.sendCommand("dynasty realm"));
-        expectScreen("the realm opens", RealmScreen.class);
+        expectScreen("the realm opens", BoardScreen.class);
         shot(12, "27_realm_petition");
         press(3, "realm.colonydynasty.accept");
         shot(12, "28_realm_answer");
@@ -682,7 +695,9 @@ public final class ClientTour {
         });
         client(5, () -> Minecraft.getInstance().options.setCameraType(CameraType.THIRD_PERSON_FRONT));
         aimAt(new Vec3(0.5, -58, -20));
+        server(1, () -> player().setItemSlot(EquipmentSlot.HEAD, new ItemStack(ModItems.CROWN.get())));
         shot(25, "13_new_life");
+        client(1, () -> ColonyDynasty.LOGGER.info("TOUR head {}", Minecraft.getInstance().player.getItemBySlot(EquipmentSlot.HEAD)));
         check("the player lives on as the heir", () -> data().played(player().getUUID()).name.equals("아델 에버하트") && Citizens.find(colony, data().played(player().getUUID()).id) == null);
         client(5, () -> Minecraft.getInstance().options.setCameraType(CameraType.FIRST_PERSON));
         clearChat();
@@ -726,6 +741,10 @@ public final class ClientTour {
         shot(10, "20_tree_founder");
         closeScreen();
 
+        finish();
+    }
+
+    static void finish() {
         client(20, () -> {
             ColonyDynasty.LOGGER.info("TOUR DONE failures={}", FAILURES);
             Minecraft.getInstance().stop();

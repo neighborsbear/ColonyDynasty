@@ -19,6 +19,7 @@ import net.minecraft.world.entity.Mob;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /** 궁정 사건의 이야기를 읽고 답을 고르는 화면. 답하면 같은 화면에 결과가 나온다. */
 public final class CourtScreen extends BaseScreen {
@@ -168,6 +169,8 @@ public final class CourtScreen extends BaseScreen {
             parts.add(effect("heir", guests.get(0).name));
         } else if (choice.act() == CourtEvent.Act.REMARRY) {
             parts.add(effect("remarry", guests.get(0).name, guests.get(2).name));
+        } else if (choice.act() != CourtEvent.Act.NONE) {
+            parts.add(effect(choice.act().name().toLowerCase(Locale.ROOT), guests.get(0).name));
         }
         if (parts.isEmpty()) {
             return effect("none");

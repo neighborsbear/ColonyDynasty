@@ -18,7 +18,7 @@ import net.minecraft.world.item.ItemStack;
 import java.util.Map;
 import java.util.WeakHashMap;
 
-/** 시민마다 MCA 주민 대역을 하나씩 두고, 시민 대신 그린다. 대역은 월드에 없고 그림에만 쓴다. */
+/** 시민과 이웃 사람마다 MCA 주민 대역을 하나씩 두고, 대신 그린다. 대역은 월드에 없고 그림에만 쓴다. */
 public final class Puppets {
     /** 외형이 바뀌었는지 서버에 다시 묻는 간격(틱). */
     private static final int REFRESH = 100;
@@ -55,7 +55,7 @@ public final class Puppets {
     }
 
     /** 대역을 그린다. 아직 외형을 모르면 false를 돌려주고 서버에 묻는다. */
-    public static boolean render(AbstractEntityCitizen citizen, float yaw, float partialTicks, PoseStack matrices, MultiBufferSource buffers, int light) {
+    public static boolean render(Mob citizen, float yaw, float partialTicks, PoseStack matrices, MultiBufferSource buffers, int light) {
         Minecraft mc = Minecraft.getInstance();
         if (broken || mc.level == null || citizen.level() != mc.level) {
             return false;
@@ -92,7 +92,7 @@ public final class Puppets {
     }
 
     /** 자세와 움직임, 손에 든 것을 시민과 똑같이 맞춘다. */
-    private static void copy(AbstractEntityCitizen from, Mob to) {
+    private static void copy(Mob from, Mob to) {
         to.setPosRaw(from.getX(), from.getY(), from.getZ());
         to.xo = from.xo;
         to.yo = from.yo;
@@ -129,8 +129,8 @@ public final class Puppets {
         }
         for (EquipmentSlot slot : EquipmentSlot.values()) {
             ItemStack stack = from.getItemBySlot(slot);
-            if (slot.isArmor() && from.getCitizenDataView() != null) {
-                ItemStack shown = from.getCitizenDataView().getDisplayArmor(slot);
+            if (slot.isArmor() && from instanceof AbstractEntityCitizen citizen && citizen.getCitizenDataView() != null) {
+                ItemStack shown = citizen.getCitizenDataView().getDisplayArmor(slot);
                 stack = shown.isEmpty() ? stack : shown;
             }
             if (to.getItemBySlot(slot) != stack) {

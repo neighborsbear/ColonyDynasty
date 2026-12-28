@@ -1,7 +1,9 @@
 package com.neighborsbear.colonydynasty.platform;
 
 import com.neighborsbear.colonydynasty.compat.Citizens;
+import com.neighborsbear.colonydynasty.world.Board;
 import com.neighborsbear.colonydynasty.world.DynastyData;
+import com.neighborsbear.colonydynasty.world.PlayerService;
 import com.neighborsbear.colonydynasty.world.DynastyService;
 import com.neighborsbear.colonydynasty.world.DynastyService.Result;
 import com.neighborsbear.colonydynasty.world.PersonHolder;
@@ -26,7 +28,7 @@ public final class ItemActions {
 
     /** 이 아이템이 이 엔티티에게 반응하는지. 클라이언트와 서버가 같은 답을 내야 한다. */
     public static boolean accepts(ItemStack stack, Entity target) {
-        if (!(stack.getItem() instanceof DynastyItem)) {
+        if (!(stack.getItem() instanceof DynastyItem item) || item.kind == DynastyItem.Kind.ELIXIR && !(target instanceof AbstractEntityCitizen)) {
             return false;
         }
         return target instanceof AbstractEntityCitizen;
@@ -36,6 +38,11 @@ public final class ItemActions {
     public static void useInAir(ServerPlayer player, DynastyItem.Kind kind) {
         if (kind == DynastyItem.Kind.CHARTER) {
             Views.openFounding(player);
+        } else if (kind == DynastyItem.Kind.ELIXIR) {
+            ItemStack held = player.getMainHandItem().is(ModItems.ELIXIR.get()) ? player.getMainHandItem() : player.getOffhandItem();
+            finish(player, held, PlayerService.rejuvenate(player));
+        } else if (player.isShiftKeyDown()) {
+            Board.open(player, Board.Tab.REALM);
         } else {
             Views.openOwnTree(player);
         }
@@ -51,6 +58,10 @@ public final class ItemActions {
         }
         if (kind == DynastyItem.Kind.CHRONICLE) {
             Views.openTree(player, Citizens.person(data, citizen));
+            return;
+        }
+        if (kind == DynastyItem.Kind.ELIXIR) {
+            finish(player, stack, PlayerService.rejuvenate(Citizens.person(data, citizen), data));
             return;
         }
         if (!Citizens.canManage(player, citizen.getColony())) {

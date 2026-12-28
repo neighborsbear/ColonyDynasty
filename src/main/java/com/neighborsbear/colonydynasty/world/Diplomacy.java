@@ -1,0 +1,218 @@
+package com.neighborsbear.colonydynasty.world;
+
+import com.minecolonies.api.colony.ICitizenData;
+import com.minecolonies.api.colony.IColony;
+import com.neighborsbear.colonydynasty.compat.Citizens;
+import com.neighborsbear.colonydynasty.core.Heredity;
+import com.neighborsbear.colonydynasty.core.House;
+import com.neighborsbear.colonydynasty.core.Land;
+import com.neighborsbear.colonydynasty.core.Names;
+import com.neighborsbear.colonydynasty.core.Person;
+import com.neighborsbear.colonydynasty.core.Relation;
+import com.neighborsbear.colonydynasty.core.Route;
+import com.neighborsbear.colonydynasty.core.War;
+import com.neighborsbear.colonydynasty.platform.ModConfig;
+import com.neighborsbear.colonydynasty.world.DynastyService.Result;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Random;
+import java.util.UUID;
+
+/** 이웃 나라에 할 수 있는 일: 사절, 교역로, 혼인, 동맹, 전쟁, 다스림. */
+public final class Diplomacy {
+    private static final int GIFT = 5;
+    private static final int ENVOY_DAYS = 3;
+    private static final int MARRY = 30;
+    /** 세금이 쌓이는 최대 날수. */
+    private static final int TAX_DAYS = 20;
+    private static final Random RANDOM = new Random();
+
+    private Diplomacy() {
+    }
+
+    static List<Act> acts(ServerPlayer player, Land land) {
+        List<Act> acts = new ArrayList<>();
+        if (land.ruined) {
+            return acts;
+        }
+        WorldData data = WorldData.get(player.server);
+        UUID id = player.getUUID();
+        Relation relation = land.relation(id);
+        long today = Stories.day(player.server);
+        War war = relation.war;
+        if (war != null && war.fallen) {
+            acts.add(Act.grave("annex", null));
+            acts.add(Act.of("tribute", null));
+            acts.add(Act.of("spare", null));
+            acts.add(Act.grave("raze", null));
+            return acts;
+        }
+        if (id.equals(land.owner)) {
+            int due = due(land, today);
+            acts.add(Act.of("tax", Act.need(due > 0, "no_tax"), due));
+            acts.add(Act.grave("free", null));
+            if (!land.tributary) {
+                route(player, data, land, acts);
+            }
+            return acts;
+        }
+        if (war != null) {
+            acts.add(Act.of("peace", war.score <= -70 ? Act.why("no_peace") : CourtService.gold(player) < Wars.ransom(war) ? Act.why("gold", Wars.ransom(war)) : null, Wars.ransom(war)));
+            return acts;
+        }
+        if (land.owner != null) {
+            return acts; // 다른 플레이어의 땅에는 그 플레이어의 허락 없이 아무것도 하지 못한다
+        }
+        IColony colony = Residents.colony(player);
+        boolean king = colony != null && Realm.isKing(player, colony);
+        acts.add(Act.of("envoy", relation.envoy >= 0 && today - relation.envoy < ENVOY_DAYS ? Act.why("envoy_wait", ENVOY_DAYS - (today - relation.envoy))
+                : CourtService.gold(player) < GIFT ? Act.why("gold", GIFT) : null, GIFT));
+        if (king) {
+            route(player, data, land, acts);
+            acts.add(Act.of("royal_marriage", relation.kin ? Act.why("already_kin") : relation.opinion < MARRY ? Act.why("opinion", MARRY)
+                    : single(player, colony) == null ? Act.why("no_match") : Act.need(colony.getCitizenManager().getCurrentCitizenCount() < colony.getCitizenManager().getMaxCitizens(), "full")));
+        }
+        if (relation.allied) {
+            acts.add(Act.grave("break_ally", null));
+        } else {
+            acts.add(Act.of("ally", relation.opinion < Relation.ALLY && !(relation.kin && relation.opinion >= Relation.TRADE) ? Act.why("opinion", Relation.ALLY) : null));
+        }
+        War.Cause cause = Wars.cause(player, land);
+        acts.add(Act.grave("war", relation.allied ? Act.why("allied") : relation.truce > today ? Act.why("truce", String.valueOf(relation.truce - today))
+                : Residents.home(player) != null ? Act.why("other_home") : null, Component.translatable("cause.colonydynasty." + cause.key())));
+        return acts;
+    }
+
+    private static void route(ServerPlayer player, WorldData data, Land land, List<Act> acts) {
+        Route mine = Trade.through(data, player.getUUID(), land);
+        if (mine != null) {
+            acts.add(Act.of("route_close", null));
+            return;
+        }
+        if (Residents.colony(player) == null) {
+            return;
+        }
+        Component why = land.relation(player.getUUID()).opinion < Relation.TRADE && !player.getUUID().equals(land.owner) ? Act.why("opinion", Relation.TRADE) : null;
+        acts.add(Act.of("route_new", why));
+        Route last = Trade.last(data, player.getUUID());
+        if (last != null) {
+            acts.add(Act.of("route_add", why, last.stops.size() + 1));
+        }
+    }
+
+    static Result act(ServerPlayer player, Land land, String act) {
+        WorldData data = WorldData.get(player.server);
+        UUID id = player.getUUID();
+        Relation relation = land.relation(id);
+        long today = Stories.day(player.server);
+        String name = PlayerService.nameOf(player);
+        data.setDirty();
+        switch (act) {
+            case "annex", "tribute", "raze", "spare" -> {
+                return Wars.decide(player, land, act);
+            }
+            case "tax" -> {
+                int gold = due(land, today);
+                land.taxed = today;
+                Wars.gold(player, gold);
+                return Result.ok("taxed", gold);
+            }
+            case "free" -> {
+                land.owner = null;
+                land.tributary = false;
+                relation.change(60);
+                relation.remember(Relation.Memory.SPARED);
+                Stories.tell(player.server, "land_freed", land.name, name);
+                return Result.ok("done");
+            }
+            case "peace" -> {
+                return Wars.peace(player, land);
+            }
+            case "war" -> {
+                return Wars.declare(player, land, false);
+            }
+            case "envoy" -> {
+                CourtService.pay(player, GIFT);
+                relation.envoy = today;
+                int change = 7 + RANDOM.nextInt(6);
+                relation.change(change);
+                relation.remember(Relation.Memory.GIFTS);
+                return Result.ok("envoy", land.name, "+" + change);
+            }
+            case "ally" -> {
+                relation.allied = true;
+                relation.change(10);
+                Stories.tell(player.server, "alliance", land.name, name);
+                return Result.ok("allied", land.name);
+            }
+            case "break_ally" -> {
+                relation.allied = false;
+                relation.change(-50);
+                relation.remember(Relation.Memory.BETRAYED);
+                Lands.gossip(data, id, land, -8, null);
+                Stories.tell(player.server, "alliance_broken", land.name, name);
+                return Result.ok("done");
+            }
+            case "royal_marriage" -> {
+                return marry(player, land, relation);
+            }
+            case "route_new", "route_add" -> {
+                return Trade.open(player, land, act.equals("route_add"));
+            }
+            case "route_close" -> {
+                Route route = Trade.through(data, id, land);
+                route.stops.remove(land.id);
+                if (route.stops.isEmpty()) {
+                    data.routes.remove(route);
+                }
+                return Result.ok("done");
+            }
+            default -> {
+                return Result.fail("not_now");
+            }
+        }
+    }
+
+    static int due(Land land, long today) {
+        return (int) (land.tax() * Math.min(TAX_DAYS, today - land.taxed));
+    }
+
+    // ---- 혼인 동맹 ----
+
+    /** 이웃과 혼인할 우리 집안의 어른. 왕가 사람이 먼저다. 없으면 null. */
+    private static ICitizenData single(ServerPlayer player, IColony colony) {
+        DynastyData data = DynastyData.get(player.server);
+        House throne = data.state.houseOf(Citizens.key(colony));
+        if (throne == null) {
+            return null;
+        }
+        return colony.getCitizenManager().getCitizens().stream()
+                .filter(c -> !c.isChild() && throne.id.equals(Citizens.person(data, c).house) && !DynastyService.taken(c, Citizens.person(data, c)))
+                .min(Comparator.comparingLong(c -> Citizens.person(data, c).order)).orElse(null);
+    }
+
+    /** 통치자의 자녀가 며느리나 사위로 온다. 큰 나라의 핏줄일수록 뛰어나다. */
+    private static Result marry(ServerPlayer player, Land land, Relation relation) {
+        DynastyData data = DynastyData.get(player.server);
+        IColony colony = Residents.colony(player);
+        ICitizenData ours = single(player, colony);
+        Person mine = Citizens.person(data, ours);
+        Person ruler = Lands.ruler(player.server, land);
+        boolean female = !mine.female;
+        Person theirs = data.state.addChild(UUID.randomUUID(), Names.person(RANDOM.nextLong(), female, land.family()), female,
+                Heredity.child(ruler.genome, Heredity.wild(RANDOM, ModConfig.commonerMean() + 4 * land.scale.ordinal()), new double[4], new double[4], 0, ModConfig.rules(), RANDOM), ruler, null);
+        Residents.settle(player.server, colony, theirs);
+        Result result = DynastyService.marry(ours, Citizens.find(colony, theirs.id));
+        relation.kin = true;
+        relation.remember(Relation.Memory.KIN);
+        relation.change(25);
+        Stories.tell(player.server, "royal_marriage", land.name, mine.name, theirs.name);
+        DynastyService.announce(colony, Component.translatable("story.colonydynasty.royal_marriage", land.name, mine.name, theirs.name).withStyle(ChatFormatting.LIGHT_PURPLE));
+        return result;
+    }
+}

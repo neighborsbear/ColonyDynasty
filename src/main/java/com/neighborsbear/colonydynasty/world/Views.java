@@ -15,8 +15,6 @@ import com.neighborsbear.colonydynasty.core.House;
 import com.neighborsbear.colonydynasty.core.Life;
 import com.neighborsbear.colonydynasty.core.Person;
 import com.neighborsbear.colonydynasty.core.Personality;
-import com.neighborsbear.colonydynasty.core.Petition;
-import com.neighborsbear.colonydynasty.core.RealmDeed;
 import com.neighborsbear.colonydynasty.platform.ModConfig;
 import com.neighborsbear.colonydynasty.platform.ModItems;
 import com.neighborsbear.colonydynasty.platform.Net;
@@ -34,7 +32,6 @@ import net.minecraft.world.item.ItemStack;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -102,18 +99,7 @@ public final class Views {
                     CourtService.choose(player, tag.getUUID("id"), tag.getInt("choice"));
                 }
             }
-            case "realm" -> openRealm(player);
-            case "realm_deed" -> {
-                IColony colony = Citizens.byKey(tag.getString("colony"));
-                RealmDeed deed = RealmDeed.byKey(tag.getString("deed"));
-                if (colony != null && deed != null && tag.hasUUID("target")) {
-                    Result result = Realm.act(player, colony, tag.getUUID("target"), deed);
-                    if (deed != RealmDeed.FOUND || !result.success()) {
-                        // 양피지 위에서 읽히는 색으로 바꾼다
-                        sendRealm(player, colony, result.message().copy().withStyle(result.success() ? ChatFormatting.DARK_GREEN : ChatFormatting.DARK_RED));
-                    }
-                }
-            }
+            case "board" -> Board.receive(player, tag);
             case "mortal" -> player.sendSystemMessage(PlayerService.setMortal(player, tag.getBoolean("mortal")).message());
             default -> {
             }
@@ -136,10 +122,14 @@ public final class Views {
     /** 클라이언트가 가진 외형(revision)과 다르면 새 외형을 보낸다. */
     private static void sendLook(ServerPlayer player, int id, int revision) {
         Entity entity = player.level().getEntity(id);
-        if (!(entity instanceof AbstractEntityCitizen citizen) || citizen.getCitizenData() == null || entity.distanceToSqr(player) > LOOK_RANGE * LOOK_RANGE) {
+        if (entity == null || entity.distanceToSqr(player) > LOOK_RANGE * LOOK_RANGE) {
             return;
         }
-        CompoundTag look = Looks.of(DynastyData.get(player.server), player.serverLevel(), citizen.getCitizenData());
+        CompoundTag look = entity instanceof Townsman townsman && townsman.land != null ? Villages.look(player.serverLevel(), townsman)
+                : entity instanceof AbstractEntityCitizen citizen && citizen.getCitizenData() != null ? Looks.of(DynastyData.get(player.server), player.serverLevel(), citizen.getCitizenData()) : null;
+        if (look == null) {
+            return;
+        }
         if (look.hashCode() != revision) {
             CompoundTag tag = message("look");
             tag.putInt("entity", id);
@@ -200,7 +190,7 @@ public final class Views {
         Net.toPlayer(player, tag);
     }
 
-    private static ListTag write(List<Component> lines) {
+    static ListTag write(List<Component> lines) {
         ListTag list = new ListTag();
         lines.forEach(line -> list.add(StringTag.valueOf(Net.write(line))));
         return list;
@@ -228,9 +218,9 @@ public final class Views {
             ICitizenData citizen = Citizens.find(colony, person.id);
             CompoundTag entry = new CompoundTag();
             entry.putString("name", person.name);
-            entry.putBoolean("child", citizen.isChild());
+            entry.putBoolean("child", citizen == null ? !person.adult : citizen.isChild());
             entry.putInt("opinion", SocialService.bond(data, SocialService.personOf(data, player), person).opinion);
-            entry.put("look", Looks.of(data, player.serverLevel(), citizen));
+            entry.put("look", citizen == null ? Looks.of(data, player.serverLevel(), person) : Looks.of(data, player.serverLevel(), citizen));
             people.add(entry);
         }
         tag.put("people", people);
@@ -326,98 +316,6 @@ public final class Views {
         tag.putInt(name + "More", people.size() - list.size());
     }
 
-    // ---- 왕국 화면 ----
-
-    /** 지금 있는 정착지나 자기 정착지의 왕국 화면을 연다. */
-    public static Result openRealm(ServerPlayer player) {
-        IColony colony = Citizens.colonyFor(player);
-        if (colony == null) {
-            Result result = Result.fail("no_colony");
-            player.sendSystemMessage(result.message());
-            return result;
-        }
-        sendRealm(player, colony, null);
-        return Result.ok("done");
-    }
-
-    private static void sendRealm(ServerPlayer player, IColony colony, Component said) {
-        DynastyData data = DynastyData.get(player.server);
-        House throne = data.state.houseOf(Citizens.key(colony));
-        CompoundTag tag = message("realm");
-        tag.putString("colony", Citizens.key(colony));
-        List<Component> header = new ArrayList<>();
-        header.add(throne == null ? Component.literal(colony.getName()) : Component.translatable("text.colonydynasty.overview", throne.name, Texts.rank(throne.rank()), colony.getName()));
-        header.add(throne == null ? Component.translatable("why.colonydynasty.no_throne") : throne.rebellion != null ? Realm.news(data, colony, throne)
-                : Component.translatable("text.colonydynasty.king", Realm.nameOf(data, player.server, colony, Realm.king(colony))));
-        tag.put("header", write(header));
-        if (said != null) {
-            tag.putString("said", Net.write(said));
-        }
-        Set<UUID> subjects = Realm.subjects(data, colony);
-        subjects.add(player.getUUID());
-        // 왕은 먼저 청원한 사람을, 다른 사람은 자기 자신을 본다
-        tag.putUUID("selected", throne != null && Realm.isKing(player, colony) && !throne.petitions.isEmpty() ? throne.petitions.get(0).player() : player.getUUID());
-        ListTag players = new ListTag();
-        for (UUID id : subjects) {
-            players.add(subject(player, data, colony, throne, id));
-        }
-        tag.put("players", players);
-        Net.toPlayer(player, tag);
-    }
-
-    private static CompoundTag subject(ServerPlayer viewer, DynastyData data, IColony colony, House throne, UUID id) {
-        Person person = data.played(id);
-        House house = person == null ? null : data.state.house(person.house);
-        Petition petition = throne == null ? null : throne.petition(id);
-        Component station = Component.translatable("station.colonydynasty." + Realm.station(data, colony, id));
-        CompoundTag tag = new CompoundTag();
-        tag.putUUID("id", id);
-        String name = Realm.nameOf(data, viewer.server, colony, id);
-        tag.putString("name", name);
-        tag.putString("station", Net.write(house == null ? station : Component.translatable("station.colonydynasty.house", station, house.name)));
-        tag.putBoolean("online", Realm.online(viewer.server, id) != null);
-        tag.putBoolean("petition", petition != null);
-        List<Component> lines = new ArrayList<>();
-        lines.add(Component.literal(name));
-        lines.add(station);
-        if (house != null) {
-            lines.add(Component.translatable("text.colonydynasty.profile_house", house.name, person.houseGeneration));
-            lines.add(Component.translatable("text.colonydynasty.prestige_max", house.prestige));
-        }
-        Person partner = person == null ? null : data.state.person(person.partner);
-        if (partner != null) {
-            lines.add(Component.translatable("text.colonydynasty.profile_partner", partner.name));
-        }
-        if (throne != null && id.equals(throne.successor)) {
-            lines.add(Component.translatable("text.colonydynasty.successor").withStyle(ChatFormatting.DARK_GREEN));
-        }
-        if (throne != null && throne.rebellion != null && id.equals(throne.rebellion.player)) {
-            lines.add(Component.translatable("text.colonydynasty.rebel").withStyle(ChatFormatting.DARK_RED));
-        }
-        if (petition != null) {
-            lines.add(Component.translatable("text.colonydynasty.petition", Component.translatable("petition.colonydynasty." + petition.kind().key(), Realm.subject(data, petition))).withStyle(ChatFormatting.DARK_PURPLE));
-        }
-        tag.put("lines", write(lines));
-        if (person != null) {
-            tag.put("look", Looks.of(data, viewer.serverLevel(), person));
-        }
-        ListTag deeds = new ListTag();
-        for (RealmDeed deed : RealmDeed.values()) {
-            Component obstacle = Realm.obstacle(data, colony, viewer, id, deed);
-            if (obstacle != null && obstacle.getString().isEmpty()) {
-                continue;
-            }
-            CompoundTag entry = new CompoundTag();
-            entry.putString("deed", deed.key());
-            if (obstacle != null) {
-                entry.putString("why", Net.write(obstacle));
-            }
-            deeds.add(entry);
-        }
-        tag.put("deeds", deeds);
-        return tag;
-    }
-
     // ---- 왕조 창건 화면 ----
 
     /** 새 정착지의 주인에게 왕조를 열지 묻는다. */
@@ -442,7 +340,7 @@ public final class Views {
         boolean noble = colony != null && !Realm.isKing(player, colony);
         if (noble && (person == null || person.colony == null)) {
             // 아직 이 정착지의 사람이 아니면 먼저 시민이 되어야 한다
-            sendRealm(player, colony, Component.translatable("message.colonydynasty.join_first"));
+            Board.send(player, Board.Tab.REALM, "", Component.translatable("message.colonydynasty.join_first"), null);
             return;
         }
         CompoundTag tag = message("founding");

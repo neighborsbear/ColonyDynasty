@@ -7,6 +7,7 @@ import com.neighborsbear.colonydynasty.core.DynastyState;
 import com.neighborsbear.colonydynasty.core.Genome;
 import com.neighborsbear.colonydynasty.core.House;
 import com.neighborsbear.colonydynasty.core.Law;
+import com.neighborsbear.colonydynasty.core.Office;
 import com.neighborsbear.colonydynasty.core.Person;
 import com.neighborsbear.colonydynasty.core.Petition;
 import com.neighborsbear.colonydynasty.core.Rebellion;
@@ -282,6 +283,8 @@ public class DynastyData extends SavedData {
             petitions.add(saved);
         }
         tag.put("petitions", petitions);
+        h.offices.forEach((office, person) -> tag.putUUID("office_" + office.key(), person));
+        putId(tag, "anointed", h.anointed);
         if (h.rebellion != null) {
             tag.putUUID("rebel", h.rebellion.player);
             tag.putLong("rebelTicks", h.rebellion.ticks);
@@ -313,6 +316,13 @@ public class DynastyData extends SavedData {
                 h.petitions.add(new Petition(saved.getUUID("player"), kind, getId(saved, "subject")));
             }
         }
+        for (Office office : Office.values()) {
+            UUID person = getId(tag, "office_" + office.key());
+            if (person != null) {
+                h.offices.put(office, person);
+            }
+        }
+        h.anointed = getId(tag, "anointed");
         if (tag.hasUUID("rebel")) {
             h.rebellion = new Rebellion(tag.getUUID("rebel"), tag.getLong("rebelTicks"));
         }

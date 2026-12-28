@@ -112,6 +112,14 @@ public final class DynastyState {
         return person;
     }
 
+    /** 아무와도 얽히지 않은 사람의 기록을 지운다. 자녀나 배우자가 있으면 그대로 둔다. */
+    public void forget(Person person) {
+        if (person.partner == null && !children.containsKey(person.id)) {
+            people.remove(person.id);
+            person.parents().map(children::get).filter(Objects::nonNull).forEach(list -> list.remove(person.id));
+        }
+    }
+
     /** 부모를 아는 사람을 넣는다. 부모 중 하나는 null이어도 된다. */
     public Person addChild(UUID id, String name, boolean female, Genome genome, Person a, Person b) {
         int depth = Math.max(a == null ? 0 : a.depth, b == null ? 0 : b.depth) + 1;
@@ -514,8 +522,8 @@ public final class DynastyState {
         return (int) Math.round(levels) + (ruling == null ? 0 : ruling.rank().birthLevels);
     }
 
-    /** 경험치 배율. */
-    public double learning(Person person, Aptitude aptitude, House ruling, Rules rules) {
+    /** 경험치 배율. nation은 국가가 주는 보너스다. */
+    public double learning(Person person, Aptitude aptitude, House ruling, double nation, Rules rules) {
         double bonus = Math.max(-0.5, Math.min(0.7, (person.genome.effective(aptitude) - 50) / 100.0));
         if (ruling != null) {
             bonus += ruling.rank().learning;
@@ -524,6 +532,6 @@ public final class DynastyState {
                 bonus += Math.max(0, Math.min(0.17, (ruler.genome.effective(aptitude) - 50) / 400.0));
             }
         }
-        return Math.max(0.1, 1 + bonus * rules.learningMultiplier());
+        return Math.max(0.1, 1 + (bonus + nation) * rules.learningMultiplier());
     }
 }

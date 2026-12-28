@@ -165,7 +165,7 @@ public final class SocialService {
         return colony.getCitizenManager().getCurrentCitizenCount() >= colony.getCitizenManager().getMaxCitizens();
     }
 
-    private static ItemStack contract(ServerPlayer player) {
+    static ItemStack contract(ServerPlayer player) {
         for (ItemStack stack : player.getInventory().items) {
             if (stack.is(ModItems.CONTRACT.get())) {
                 return stack;
@@ -271,8 +271,12 @@ public final class SocialService {
 
     /** 시민의 말. 같은 상황에도 여러 대답이 있다. */
     private static Component say(String key, ICitizenData citizen, int change) {
+        return say(key, citizen.getRandom(), change);
+    }
+
+    static Component say(String key, Random random, int change) {
         boolean single = !key.contains(".");
-        MutableComponent line = Component.translatable("say.colonydynasty." + key + (single ? "" : "." + (1 + citizen.getRandom().nextInt(LINES))));
+        MutableComponent line = Component.translatable("say.colonydynasty." + key + (single ? "" : "." + (1 + random.nextInt(LINES))));
         return change == 0 ? line : line.append(Component.literal(String.format(" (%+d)", change)).withStyle(change > 0 ? ChatFormatting.DARK_GREEN : ChatFormatting.DARK_RED));
     }
 

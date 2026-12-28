@@ -1,16 +1,41 @@
 package com.neighborsbear.colonydynasty.platform;
 
+import com.mojang.blaze3d.platform.InputConstants;
+import com.neighborsbear.colonydynasty.client.ClientViews;
+import com.neighborsbear.colonydynasty.client.FolkRenderer;
 import com.neighborsbear.colonydynasty.client.SettingsScreen;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
 import net.minecraftforge.client.ConfigScreenHandler;
+import net.minecraftforge.client.event.EntityRenderersEvent;
+import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.ModLoadingContext;
+import org.lwjgl.glfw.GLFW;
 
 /** 클라이언트에만 있는 등록. */
 final class ClientEvents {
+    private static final KeyMapping BOARD = new KeyMapping("key.colonydynasty.board", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_K, "key.categories.colonydynasty");
+
     private ClientEvents() {
     }
 
-    static void register() {
+    static void register(IEventBus modBus) {
         ModLoadingContext.get().registerExtensionPoint(ConfigScreenHandler.ConfigScreenFactory.class,
                 () -> new ConfigScreenHandler.ConfigScreenFactory((mc, parent) -> new SettingsScreen(parent)));
+        modBus.addListener((RegisterKeyMappingsEvent event) -> event.register(BOARD));
+        modBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> {
+            event.registerEntityRenderer(ModEntities.TOWNSMAN.get(), FolkRenderer::new);
+            event.registerEntityRenderer(ModEntities.SOLDIER.get(), FolkRenderer::new);
+        });
+        MinecraftForge.EVENT_BUS.addListener((TickEvent.ClientTickEvent event) -> {
+            while (event.phase == TickEvent.Phase.END && BOARD.consumeClick()) {
+                if (Minecraft.getInstance().player != null) {
+                    ClientViews.askBoard("realm");
+                }
+            }
+        });
     }
 }

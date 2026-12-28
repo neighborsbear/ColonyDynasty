@@ -6,12 +6,12 @@ import com.neighborsbear.colonydynasty.core.House;
 import com.neighborsbear.colonydynasty.core.Law;
 import com.neighborsbear.colonydynasty.core.Person;
 import com.neighborsbear.colonydynasty.core.RealmDeed;
+import com.neighborsbear.colonydynasty.world.Board;
 import com.neighborsbear.colonydynasty.world.CourtService;
 import com.neighborsbear.colonydynasty.world.DynastyData;
 import com.neighborsbear.colonydynasty.world.DynastyService;
 import com.neighborsbear.colonydynasty.world.Realm;
 import com.neighborsbear.colonydynasty.world.Texts;
-import com.neighborsbear.colonydynasty.world.Views;
 import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.colony.IColony;
 import com.mojang.brigadier.CommandDispatcher;
@@ -85,6 +85,8 @@ public final class DynastyCommand {
                 .then(law)
                 .then(court)
                 .then(realm())
+                .then(tab(Board.Tab.COURT, "offices")).then(tab(Board.Tab.WORLD, "world")).then(tab(Board.Tab.NATION, "nation"))
+                .then(tab(Board.Tab.VOYAGE, "voyage")).then(tab(Board.Tab.LIFE, "life")).then(tab(Board.Tab.STORY, "story"))
                 .then(Commands.literal("name").then(Commands.argument("name", StringArgumentType.greedyString())
                         .executes(c -> run(c.getSource(), true, (player, colony, data, house) -> {
                             String name = StringArgumentType.getString(c, "name").trim();
@@ -103,9 +105,18 @@ public final class DynastyCommand {
                                 })))));
     }
 
+    private static LiteralArgumentBuilder<CommandSourceStack> tab(Board.Tab tab, String name) {
+        return Commands.literal(name).executes(c -> board(c.getSource().getPlayerOrException(), tab));
+    }
+
+    private static int board(ServerPlayer player, Board.Tab tab) {
+        Board.open(player, tab);
+        return 1;
+    }
+
     /** /dynasty realm은 화면을 열고, 뒤에 할 일을 붙이면 화면 없이 바로 한다. */
     private static LiteralArgumentBuilder<CommandSourceStack> realm() {
-        var realm = Commands.literal("realm").executes(c -> Views.openRealm(c.getSource().getPlayerOrException()).success() ? 1 : 0);
+        var realm = Commands.literal("realm").executes(c -> board(c.getSource().getPlayerOrException(), Board.Tab.REALM));
         for (RealmDeed deed : RealmDeed.values()) {
             var node = Commands.literal(deed.key());
             realm.then(deed.personal() ? node.executes(c -> realm(c.getSource().getPlayerOrException(), deed, null))
