@@ -25,8 +25,8 @@ import java.util.Map;
 /** 옥좌. 우클릭하면 앉는다. */
 public class ThroneBlock extends HorizontalDirectionalBlock {
     private static final Map<Direction, VoxelShape> SHAPES = new EnumMap<>(Map.of(
-            Direction.NORTH, shape(1, 13, 15, 15), Direction.SOUTH, shape(1, 1, 15, 3),
-            Direction.WEST, shape(13, 1, 15, 15), Direction.EAST, shape(1, 1, 3, 15)));
+            Direction.NORTH, shape(1, 12, 15, 16), Direction.SOUTH, shape(1, 0, 15, 4),
+            Direction.WEST, shape(12, 1, 16, 15), Direction.EAST, shape(0, 1, 4, 15)));
 
     public ThroneBlock(Properties properties) {
         super(properties);
@@ -40,7 +40,7 @@ public class ThroneBlock extends HorizontalDirectionalBlock {
 
     /** 앉는 자리와 등받이. */
     private static VoxelShape shape(double x1, double z1, double x2, double z2) {
-        return Shapes.or(Block.box(1, 0, 1, 15, 8, 15), Block.box(x1, 8, z1, x2, 16, z2));
+        return Shapes.or(Block.box(0, 0, 0, 16, 6, 16), Block.box(x1, 6, z1, x2, 16, z2));
     }
 
     @Override

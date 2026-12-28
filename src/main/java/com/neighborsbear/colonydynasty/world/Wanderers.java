@@ -142,7 +142,10 @@ public final class Wanderers {
     /** 이 사람이 떠도는 일을 그만두었다. 그 자리에는 새 사람이 나선다. */
     static void settle(MinecraftServer server, UUID id) {
         WorldData data = WorldData.get(server);
-        data.wanderers.stream().filter(w -> id(server, w).equals(id)).forEach(w -> w.turn++);
+        data.wanderers.stream().filter(w -> id(server, w).equals(id)).forEach(w -> {
+            w.turn++;
+            w.person = null;
+        });
         data.setDirty();
     }
 

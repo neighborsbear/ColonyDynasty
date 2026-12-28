@@ -5,6 +5,10 @@ import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.colony.IColony;
 import com.minecolonies.api.colony.IColonyManager;
 import com.mojang.authlib.GameProfile;
+import com.neighborsbear.colonydynasty.world.Diplomacy;
+import com.neighborsbear.colonydynasty.world.Act;
+import com.neighborsbear.colonydynasty.core.Route;
+import com.neighborsbear.colonydynasty.core.Nation;
 import com.neighborsbear.colonydynasty.ColonyDynasty;
 import com.neighborsbear.colonydynasty.compat.Citizens;
 import com.neighborsbear.colonydynasty.compat.FieldGuide;
@@ -24,6 +28,7 @@ import com.neighborsbear.colonydynasty.core.Relation;
 import com.neighborsbear.colonydynasty.core.Residence;
 import com.neighborsbear.colonydynasty.core.Rivalry;
 import com.neighborsbear.colonydynasty.core.Scale;
+import com.neighborsbear.colonydynasty.core.Secret;
 import com.neighborsbear.colonydynasty.core.Voyage;
 import com.neighborsbear.colonydynasty.core.Want;
 import com.neighborsbear.colonydynasty.core.Wanderer;
@@ -32,8 +37,10 @@ import com.neighborsbear.colonydynasty.gametest.DynastyGameTests.Scene;
 import com.neighborsbear.colonydynasty.platform.Ids;
 import com.neighborsbear.colonydynasty.platform.ModConfig;
 import com.neighborsbear.colonydynasty.platform.ModItems;
+import com.neighborsbear.colonydynasty.platform.StackData;
 import com.neighborsbear.colonydynasty.world.Ceremonies;
 import com.neighborsbear.colonydynasty.world.CourtService;
+import com.neighborsbear.colonydynasty.world.Goods;
 import com.neighborsbear.colonydynasty.world.Guilds;
 import com.neighborsbear.colonydynasty.world.Lands;
 import com.neighborsbear.colonydynasty.world.Nations;
@@ -44,6 +51,7 @@ import com.neighborsbear.colonydynasty.world.Realm;
 import com.neighborsbear.colonydynasty.world.Rivals;
 import com.neighborsbear.colonydynasty.world.Rumors;
 import com.neighborsbear.colonydynasty.world.Settlements;
+import com.neighborsbear.colonydynasty.world.Secrets;
 import com.neighborsbear.colonydynasty.world.SocialService;
 import com.neighborsbear.colonydynasty.world.Trade;
 import com.neighborsbear.colonydynasty.world.Views;
@@ -62,6 +70,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -91,6 +100,7 @@ import java.util.List;
 import java.util.Random;
 import java.util.UUID;
 import java.util.function.Predicate;
+import java.util.random.RandomGenerator;
 import java.util.stream.LongStream;
 
 /** 이웃 나라, 전쟁, 국가, 주민 생활, 조정, 원정의 자동 테스트. 버튼을 누르는 것과 같은 요청을 보낸다. */
@@ -136,6 +146,10 @@ public class WorldGameTests {
         data.rivalries.clear();
         data.adventurers.clear();
         data.wanderers.clear();
+        data.secrets.clear();
+        data.goods.clear();
+        data.goodsOff.clear();
+        data.hiding.clear();
         Nations.clear();
         s.done();
     }
@@ -550,6 +564,130 @@ public class WorldGameTests {
         done(s);
     }
 
+    /** 정착지가 없어도 이웃을 다스리면 상단을 보내고, 왕관을 쓰고, 다른 왕과 겨룬다. */
+    @GameTest(template = EMPTY, batch = "worldLandedKings")
+    public static void kingsNeedNoColony(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        MinecraftServer server = s.level().getServer();
+        WorldData data = world(s);
+        ServerPlayer king = FakePlayerFactory.get(s.level(), new GameProfile(UUID.randomUUID(), "Landed"));
+        UUID me = king.getUUID();
+        Land seat = land(s, 900, Scale.CITY);
+        Land small = land(s, 1500, Scale.HAMLET);
+        Land friend = land(s, 2100, Scale.TOWN);
+        friend.relation(me).opinion = 50;
+        s.check(!offered(Diplomacy.acts(king, friend), "route_new"), "Anyone can open a route");
+        seat.owner = small.owner = me;
+        s.check(offered(Diplomacy.acts(king, friend), "route_new") && !offered(Diplomacy.acts(king, seat), "route_new"), "The king of a town cannot open a route");
+        s.ok(Diplomacy.act(king, friend, "route_new"));
+        Route route = data.routes.get(0);
+        s.check(route.home.equals(Route.LAND + seat.id) && Math.abs(Trade.length(server, route) - friend.distance(seat.x, seat.z)) < 1 && Trade.profit(server, route) > 0, "The route does not start at the seat");
+        // 대관식
+        king.moveTo(seat.x, 70, seat.z);
+        BlockPos throne = new BlockPos(seat.x, 70, seat.z);
+        s.check(!Ceremonies.crown(king, throne), "Crowned without a crown");
+        king.setItemSlot(EquipmentSlot.HEAD, new ItemStack(ModItems.CROWN.get()));
+        s.check(!Ceremonies.crown(king, new BlockPos(friend.x, 70, friend.z)), "Crowned in a town of another");
+        int before = small.relation(me).opinion;
+        s.check(Ceremonies.crown(king, throne) && small.relation(me).opinion > before && !Ceremonies.crown(king, new BlockPos(small.x, 70, small.z)), "The coronation went wrong");
+        // 다른 왕
+        UUID rival = s.player().getUUID();
+        s.check(Rivals.kings(s.player()).contains(me), "The landed king is not known");
+        s.check(offered(Rivals.acts(king, rival), "challenge_gold"), "The landed king cannot challenge");
+        data.nations.put(me, new Nation(me, "Landed", 0));
+        data.nations.put(rival, new Nation(rival, "Rival", 0));
+        Rivalry rivalry = new Rivalry(rival, me, Rivalry.Stake.NATION);
+        data.rivalries.add(rivalry);
+        Rivals.award(server, rivalry, rival);
+        s.check(me.equals(seat.owner) && rival.equals(small.owner) && !data.nations.containsKey(me), "The stakes did not change hands");
+        WorldData copy = WorldData.load(world(s).save(new CompoundTag(), s.level().registryAccess()), s.level().registryAccess());
+        s.check(copy.lands.get(seat.id).crowned != null && copy.lands.get(friend.id).crowned == null && copy.routes.get(0).home.equals(route.home), "It was forgotten");
+        seat.owner = null;
+        s.check(!Nations.king(server, me), "Still a king without land");
+        done(s);
+    }
+
+    private static boolean offered(List<Act> acts, String key) {
+        return acts.stream().anyMatch(a -> a.key().equals(key));
+    }
+
+    /** 특산품은 파일과 명령어로 더하고, 기후를 따르며, 사라진 것이 저장되어 있어도 멈추지 않는다. */
+    @GameTest(template = EMPTY, batch = "worldGoods")
+    public static void specialtiesFollowTheLand(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        MinecraftServer server = s.level().getServer();
+        s.check(Goods.all(server).size() == 8, "The built-in specialties were not read: " + Goods.all(server).keySet());
+        Land land = land(s, 900, Scale.CITY);
+        List<Goods.Specialty> made = Goods.made(server, land);
+        List<Goods.Specialty> wanted = Goods.wanted(server, land);
+        s.check(made.size() == 1 + Math.min(3, Scale.CITY.ordinal()) && !wanted.isEmpty() && wanted.stream().noneMatch(made::contains), "Wrong goods: " + land.goods + " " + land.wants);
+        Land old = land(s, 1400, Scale.TOWN);
+        old.settledGoods = true;
+        s.check(Goods.made(server, old).get(0).id().equals("colonydynasty:" + old.good.key()) && Goods.wanted(server, old).get(0).id().equals("colonydynasty:" + old.lack.key()), "An old town lost its specialty");
+        // 데이터를 붙인 물건을 올린다
+        ItemStack stack = new ItemStack(Items.IRON_SWORD);
+        StackData.setList(stack, "test", new ListTag());
+        s.player().setItemInHand(InteractionHand.MAIN_HAND, stack);
+        Goods.register(s.player(), "hot", 5);
+        s.player().setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.HONEY_BOTTLE, 4));
+        Goods.register(s.player(), "any", 3);
+        String sword = "world:minecraft/iron_sword";
+        String honey = "world:minecraft/honey_bottle";
+        s.check(Goods.all(server).containsKey(sword) && Goods.all(server).get(honey).lot().getCount() == 4, "Could not register what was held: " + Goods.all(server).keySet());
+        int swords = 0;
+        int honeys = 0;
+        for (int i = 0; i < 40; i++) {
+            Land town = land(s, 2000 + i * 400, Scale.CITY);
+            Goods.made(server, town);
+            // 시험 월드의 땅은 버전마다 다르다
+            swords += town.goods.contains(sword) && !Goods.hot(server, town) ? 1 : 0;
+            honeys += town.goods.contains(honey) ? 1 : 0;
+            if (i == 39) {
+                town.goods.clear();
+                town.goods.addAll(List.of("gone:thing", honey));
+                s.check(Goods.made(server, town).size() == 1, "A missing specialty was not skipped");
+            }
+        }
+        s.check(swords == 0 && honeys > 0, "Climate was ignored: " + swords + " " + honeys);
+        WorldData copy = WorldData.load(world(s).save(new CompoundTag(), s.level().registryAccess()), s.level().registryAccess());
+        s.check(copy.goods.equals(world(s).goods) && copy.goods.size() == 2 && copy.lands.get(land.id).goods.equals(land.goods) && copy.lands.get(old.id).settledGoods && !copy.lands.get(land.id).settledGoods, "The specialties were forgotten");
+        Goods.remove(server, sword);
+        Goods.remove(server, honey);
+        Goods.remove(server, "colonydynasty:silk");
+        s.check(Goods.all(server).size() == 7 && world(s).goods.isEmpty(), "Could not remove a specialty");
+        Goods.restore(server, "colonydynasty:silk");
+        s.check(Goods.all(server).size() == 8, "Could not restore a specialty");
+        done(s);
+    }
+
+    /** 비밀 의뢰의 저장. 이야기는 진짜 서버에서 시험한다. */
+    @GameTest(template = EMPTY, batch = "worldSecrets")
+    public static void secretsAreKept(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        UUID me = s.player().getUUID();
+        Secret secret = Secrets.of(s.level().getServer(), me);
+        Land land = land(s, 700, Scale.TOWN);
+        Secret.Quest quest = new Secret.Quest();
+        quest.contact = UUID.randomUUID();
+        quest.host = quest.land = land.id;
+        quest.target = land.slot(3);
+        quest.slot = 3;
+        quest.motive = Secret.Motive.HEIR;
+        quest.taken = quest.grave = true;
+        quest.x = 7;
+        secret.quest = quest;
+        secret.told = 2;
+        secret.shut.put(land.id, 9L);
+        secret.later.add(new Secret.Later(4, Secret.Motive.FAMILY, land.id, land.slot(2), 2));
+        world(s).hiding.put(quest.target, 12L);
+        land.hush = 5;
+        WorldData copy = WorldData.load(world(s).save(new CompoundTag(), s.level().registryAccess()), s.level().registryAccess());
+        Secret saved = copy.secrets.get(me);
+        s.check(saved.told == 2 && saved.quest.target.equals(quest.target) && saved.quest.x == 7 && saved.quest.taken && saved.quest.grave && saved.quest.motive == Secret.Motive.HEIR
+                && saved.shut.equals(secret.shut) && saved.later.equals(secret.later) && copy.hiding.equals(world(s).hiding) && copy.lands.get(land.id).hush == 5, "The secret was forgotten");
+        done(s);
+    }
+
     /** 사진에 찍힌 시민: 누구인지 사진에 남고, 앞에서 찍은 것만 알아챈다. */
     @GameTest(template = EMPTY, batch = "worldPhotos")
     public static void peopleInPhotos(GameTestHelper helper) {
@@ -574,6 +712,17 @@ public class WorldGameTests {
             entity.setYHeadRot(0);
             Portraits.onPhoto(s.player(), stack, photo);
             s.check(bond.photos == 1 && bond.opinion == 41, "A friend did not like the photo: " + bond.photos + " " + bond.opinion);
+            // 가까우면 옆눈으로도 보고, 멀면 똑바로 바라볼 때만 본다. 웅크리면 더 가까이 가도 모른다
+            entity.setYHeadRot(60);
+            s.check(Portraits.notices(s.player(), entity), "Did not notice from the side up close");
+            s.player().setPos(entity.getX(), entity.getY(), entity.getZ() + 9);
+            s.check(!Portraits.notices(s.player(), entity), "Noticed from the side far away");
+            entity.setYHeadRot(0);
+            s.check(Portraits.notices(s.player(), entity), "Did not notice while looking at the camera");
+            s.player().setPose(net.minecraft.world.entity.Pose.CROUCHING);
+            s.check(!Portraits.notices(s.player(), entity), "Noticed someone crouching far away");
+            s.player().setPose(net.minecraft.world.entity.Pose.STANDING);
+            s.player().setPos(entity.getX(), entity.getY(), entity.getZ() + 4);
             List<Component> lines = new java.util.ArrayList<>();
             Portraits.describe(stack, lines);
             s.check(lines.size() == 1, "The photo tells nothing");
@@ -581,6 +730,25 @@ public class WorldGameTests {
                 Portraits.onPhoto(s.player(), stack, photo);
             }
             s.check(bond.opinion == 43 - 3, "Not tired of photos: " + bond.opinion);
+            // 떨어져서 찍었으면 둘러댈 수 있고, 코앞이면 못 한다. 되풀이하면 안 통한다
+            RandomGenerator sly = new java.util.Random() {
+                @Override
+                public double nextDouble() {
+                    return 0.5;
+                }
+            };
+            int before = bond.opinion;
+            s.player().setPos(entity.getX(), entity.getY(), entity.getZ() + 9);
+            Portraits.onPhoto(s.player(), stack, photo);
+            s.check(bond.opinion == before - 3 && Portraits.excuse(s.player(), sly) && bond.opinion == before, "The excuse did not help: " + bond.opinion);
+            s.check(!Portraits.excuse(s.player(), sly), "Excused twice");
+            bond.excuses = 5;
+            Portraits.onPhoto(s.player(), stack, photo);
+            s.check(Portraits.excuse(s.player(), sly) && bond.opinion == before - 5, "Believed the same excuse forever: " + bond.opinion);
+            s.player().setPos(entity.getX(), entity.getY(), entity.getZ() + 2);
+            Portraits.onPhoto(s.player(), stack, photo);
+            s.check(!Portraits.excuse(s.player(), sly), "Excused a photo taken up close");
+            bond.photos = 4;
             Portraits.onPhoto(s.player(), new ItemStack(Items.PAPER), new Photos.Photo(s.player().getUUID(), List.of(), List.of(), List.of()));
             s.check(bond.photos == 4, "Noticed a photo of something else");
             done(s);

@@ -6,12 +6,15 @@ import com.neighborsbear.colonydynasty.core.House;
 import com.neighborsbear.colonydynasty.core.Law;
 import com.neighborsbear.colonydynasty.core.Person;
 import com.neighborsbear.colonydynasty.core.RealmDeed;
+import com.neighborsbear.colonydynasty.world.Portraits;
 import com.neighborsbear.colonydynasty.world.Board;
 import com.neighborsbear.colonydynasty.world.CourtService;
 import com.neighborsbear.colonydynasty.world.DynastyData;
 import com.neighborsbear.colonydynasty.world.DynastyService;
+import com.neighborsbear.colonydynasty.world.Goods;
 import com.neighborsbear.colonydynasty.world.Realm;
 import com.neighborsbear.colonydynasty.world.Texts;
+import com.neighborsbear.colonydynasty.world.WorldData;
 import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.colony.IColony;
 import com.mojang.brigadier.CommandDispatcher;
@@ -19,6 +22,7 @@ import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.suggestion.SuggestionProvider;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -27,6 +31,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.Arrays;
+import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -84,7 +89,9 @@ public final class DynastyCommand {
                                         chooseHeir(player, colony, data, house, IntegerArgumentType.getInteger(c, "citizen"))))))
                 .then(law)
                 .then(court)
+                .then(Commands.literal("excuse").executes(c -> Portraits.excuse(c.getSource().getPlayerOrException(), new java.util.Random()) ? 1 : 0))
                 .then(realm())
+                .then(goods())
                 .then(tab(Board.Tab.COURT, "offices")).then(tab(Board.Tab.WORLD, "world")).then(tab(Board.Tab.NATION, "nation"))
                 .then(tab(Board.Tab.VOYAGE, "voyage")).then(tab(Board.Tab.LIFE, "life")).then(tab(Board.Tab.STORY, "story"))
                 .then(Commands.literal("name").then(Commands.argument("name", StringArgumentType.greedyString())
@@ -103,6 +110,30 @@ public final class DynastyCommand {
                                     DynastyService.addPrestige(colony, data, house, IntegerArgumentType.getInteger(c, "amount"));
                                     return ok(player, "prestige_set", house.prestige);
                                 })))));
+    }
+
+    /** 특산품을 더하고 뺀다. 진행자만 쓴다. */
+    private static LiteralArgumentBuilder<CommandSourceStack> goods() {
+        SuggestionProvider<CommandSourceStack> names = (c, builder) -> SharedSuggestionProvider.suggest(Goods.all(c.getSource().getServer()).values().stream().filter(g -> !g.hidden()).map(Goods.Specialty::id), builder);
+        SuggestionProvider<CommandSourceStack> removed = (c, builder) -> SharedSuggestionProvider.suggest(WorldData.get(c.getSource().getServer()).goodsOff, builder);
+        return Commands.literal("goods").requires(source -> source.hasPermission(2))
+                .then(Commands.literal("list").executes(c -> {
+                    Goods.list(c.getSource().getServer()).forEach(line -> c.getSource().sendSuccess(() -> line, false));
+                    return 1;
+                }))
+                .then(Commands.literal("add").executes(c -> say(c.getSource(), Goods.register(c.getSource().getPlayerOrException(), null, 2)))
+                        .then(Commands.argument("value", IntegerArgumentType.integer(1, 500)).executes(c -> say(c.getSource(), Goods.register(c.getSource().getPlayerOrException(), null, IntegerArgumentType.getInteger(c, "value"))))
+                                .then(Commands.argument("climate", StringArgumentType.greedyString()).suggests((c, builder) -> SharedSuggestionProvider.suggest(List.of("any", "cold", "mild", "hot"), builder))
+                                        .executes(c -> say(c.getSource(), Goods.register(c.getSource().getPlayerOrException(), StringArgumentType.getString(c, "climate").trim(), IntegerArgumentType.getInteger(c, "value")))))))
+                .then(Commands.literal("remove").then(Commands.argument("good", StringArgumentType.greedyString()).suggests(names)
+                        .executes(c -> say(c.getSource(), Goods.remove(c.getSource().getServer(), StringArgumentType.getString(c, "good").trim())))))
+                .then(Commands.literal("restore").then(Commands.argument("good", StringArgumentType.greedyString()).suggests(removed)
+                        .executes(c -> say(c.getSource(), Goods.restore(c.getSource().getServer(), StringArgumentType.getString(c, "good").trim())))));
+    }
+
+    private static int say(CommandSourceStack source, Component line) {
+        source.sendSuccess(() -> line, true);
+        return 1;
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> tab(Board.Tab tab, String name) {

@@ -3,6 +3,7 @@ package com.neighborsbear.colonydynasty.platform;
 import com.neighborsbear.colonydynasty.ColonyDynasty;
 import com.neighborsbear.colonydynasty.world.PackLlama;
 import com.neighborsbear.colonydynasty.world.Soldier;
+import com.neighborsbear.colonydynasty.world.ThroneSeat;
 import com.neighborsbear.colonydynasty.world.Townsman;
 import com.neighborsbear.colonydynasty.world.TradeShip;
 import net.minecraft.core.registries.Registries;
@@ -31,6 +32,10 @@ public final class ModEntities {
     /** 바다를 건너는 배. */
     public static final Supplier<EntityType<TradeShip>> TRADE_SHIP = ENTITIES.register("trade_ship",
             () -> EntityType.Builder.<TradeShip>of(TradeShip::new, MobCategory.MISC).sized(1.375F, 0.5625F).noSave().clientTrackingRange(8).build("trade_ship"));
+
+    /** 옥좌에 앉는 자리. */
+    public static final Supplier<EntityType<ThroneSeat>> THRONE_SEAT = ENTITIES.register("throne_seat",
+            () -> EntityType.Builder.<ThroneSeat>of(ThroneSeat::new, MobCategory.MISC).sized(0.5F, 0.5F).noSave().fireImmune().clientTrackingRange(8).build("throne_seat"));
 
     private ModEntities() {
     }

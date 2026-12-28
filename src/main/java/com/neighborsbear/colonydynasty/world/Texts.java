@@ -67,7 +67,7 @@ public final class Texts {
         line.append(part);
     }
 
-    private static MutableComponent button(String key, String command) {
+    static MutableComponent button(String key, String command) {
         return Component.literal(" [").append(text(key)).append("]").withStyle(style -> style.withColor(ChatFormatting.YELLOW)
                 .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, command)));
     }

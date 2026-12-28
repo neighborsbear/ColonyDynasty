@@ -305,6 +305,7 @@ public final class PlayerService {
         Travelers.clear();
         Rumors.clear();
         Wanderers.clear();
+        Goods.clear();
     }
 
     /** INTERVAL마다 부른다. */
@@ -335,6 +336,7 @@ public final class PlayerService {
         Kingdom.tick(server);
         Wanderers.tick(server);
         Guilds.tick(server);
+        Secrets.tick(server);
         Nations.tick(server);
         Lands.mark();
         Wars.tick(server);

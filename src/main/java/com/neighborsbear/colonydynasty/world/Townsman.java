@@ -1,6 +1,7 @@
 package com.neighborsbear.colonydynasty.world;
 
 import com.neighborsbear.colonydynasty.core.Land;
+import com.neighborsbear.colonydynasty.platform.ModConfig;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -149,7 +150,7 @@ public class Townsman extends PathfinderMob {
     public boolean hurt(DamageSource source, float amount) {
         if (source.getEntity() instanceof ServerPlayer player && land != null && !(this instanceof Enemy)) {
             Land home = WorldData.get(player.server).lands.get(land);
-            if (home != null && home.start) {
+            if (home != null && home.start && ModConfig.startProtection()) {
                 return false;
             }
         }

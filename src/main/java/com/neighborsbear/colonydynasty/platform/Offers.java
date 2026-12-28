@@ -1,6 +1,9 @@
 package com.neighborsbear.colonydynasty.platform;
 
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
+import net.minecraft.core.component.DataComponentMap;
+import net.minecraft.core.component.DataComponentPredicate;
+import net.minecraft.core.component.PatchedDataComponentMap;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
@@ -19,7 +22,7 @@ public final class Offers {
     }
 
     public static MerchantOffer of(ItemStack cost, ItemStack result, int uses) {
-        return new MerchantOffer(new ItemCost(cost.getItem(), cost.getCount()), result, uses, 1, 0);
+        return new MerchantOffer(new ItemCost(cost.getItemHolder(), cost.getCount(), DataComponentPredicate.allOf(PatchedDataComponentMap.fromPatch(DataComponentMap.EMPTY, cost.getComponentsPatch()))), result, uses, 1, 0);
     }
 
     /** 바닐라 주민의 거래표에서 단계마다 둘씩 고른다. 사서는 책을 하나씩 더 판다. */

@@ -30,6 +30,8 @@ public enum Folk {
 
     /** 접수원의 자리. 마을이 아무리 커도 보통 사람의 자리와 겹치지 않는다. */
     public static final int DESK = 39;
+    /** 무슨 일이 있은 뒤 며칠 동안 더 서는 경비병의 자리. */
+    public static final int WATCH = 38;
 
     /** 자리 순서대로의 일. 작은 마을에도 꼭 필요한 사람부터 있다. */
     private static final List<Folk> ORDER = List.of(RULER, TRADER, GUARD, FARMER, LIBRARIAN, TOOLSMITH, CLERIC, GUARD, FLETCHER, ARMORER, MASON,
@@ -48,6 +50,6 @@ public enum Folk {
     }
 
     public static Folk of(int slot) {
-        return slot == DESK ? CLERK : ORDER.get(slot % ORDER.size());
+        return slot == DESK ? CLERK : slot == WATCH ? GUARD : ORDER.get(slot % ORDER.size());
     }
 }

@@ -4,6 +4,8 @@ import com.neighborsbear.colonydynasty.core.Rules;
 import com.neighborsbear.colonydynasty.core.Scale;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
+import java.util.List;
+
 /** 설정 파일 config/colonydynasty-common.toml. */
 public final class ModConfig {
     private static final ModConfigSpec.Builder BUILDER = new ModConfigSpec.Builder();
@@ -54,6 +56,8 @@ public final class ModConfig {
     private static final ModConfigSpec.IntValue LAND_CROWD = whole("lands.crowd", "Most people of one neighbor that walk around at the same time.", 24);
     private static final ModConfigSpec.BooleanValue LAND_WARS = BUILDER.comment("Let neighbors conquer each other.").define("lands.wars", true);
     private static final ModConfigSpec.BooleanValue RAIDS = BUILDER.comment("Let hostile neighbors declare war on players and send soldiers to their colonies. Only while the player is online.").define("lands.raids", true);
+    private static final ModConfigSpec.BooleanValue SECRETS = BUILDER.comment("Let someone ask well-known players for a secret favor now and then. It is never listed anywhere and can be ignored.").define("lands.secrets", true);
+    private static final ModConfigSpec.BooleanValue SECRET_KILLINGS = BUILDER.comment("Let some of these favors be about killing a person of a neighbor. Players, their citizens and their family are never the target.").define("lands.secretKillings", true);
     private static final ModConfigSpec.BooleanValue START_KINGDOM = BUILDER.comment("When a new world is created, build a kingdom ruled by an NPC on a flat coast near the center of the world and start players on its pier. Needs lands.enabled and lands.buildings. Existing worlds do not change.").define("start.kingdom", false);
     private static final ModConfigSpec.EnumValue<Scale> START_SCALE = BUILDER.comment("Size of the starting kingdom.").defineEnum("start.scale", Scale.REALM);
     private static final ModConfigSpec.IntValue START_BORDER = BUILDER.comment("Width of the world border in blocks, centered on the starting kingdom. 0 leaves the world border alone.").defineInRange("start.border", 0, 0, 59_999_968);
@@ -61,8 +65,10 @@ public final class ModConfig {
 
     private static final ModConfigSpec.BooleanValue START_ADVENTURER = BUILDER.comment("Players who join for the first time start as adventurers, as if they had signed up at a guild. Off: anyone can still sign up at a guild for free.").define("adventurers.start", false);
 
+    private static final ModConfigSpec.ConfigValue<List<? extends String>> EXTRA_GOODS = BUILDER.comment("More specialties of neighbors, one per line: item or #item tag, climate, price in gold. Climate is any, cold, mild, hot, a biome or a #biome tag. Example: \"minecraft:honey_bottle, mild, 3\". Data packs can say more: data/<name>/colonydynasty/specialties/<good>.json").defineList("goods.extra", List.of(), line -> line instanceof String);
+
     private static final ModConfigSpec.BooleanValue PHOTO_REACTIONS = BUILDER.comment("With Caught on Camera: people notice when they are photographed up close, answer according to their opinion of the player, and sometimes ask for a photo.").define("photos.reactions", true);
-    private static final ModConfigSpec.IntValue PHOTO_DISTANCE = BUILDER.comment("Blocks within which people notice that they are photographed. They must also be able to see the photographer.").defineInRange("photos.noticeDistance", 12, 1, 64);
+    private static final ModConfigSpec.IntValue PHOTO_DISTANCE = BUILDER.comment("Blocks within which people can notice that they are photographed. They must see the photographer: the farther away, the more directly they have to be looking. Crouching halves this distance.").defineInRange("photos.noticeDistance", 12, 1, 64);
     private static final ModConfigSpec.IntValue PHOTO_OFTEN = BUILDER.comment("Photos of one person a player can take before that person gets tired of it.").defineInRange("photos.often", 3, 1, 1000);
     private static final ModConfigSpec.IntValue PHOTO_DAYS = BUILDER.comment("Days after which that count starts again.").defineInRange("photos.days", 3, 1, 1000);
 
@@ -204,6 +210,10 @@ public final class ModConfig {
         START_ADVENTURER.set(value);
     }
 
+    public static List<? extends String> extraGoods() {
+        return EXTRA_GOODS.get();
+    }
+
     public static boolean photoReactions() {
         return PHOTO_REACTIONS.get();
     }
@@ -258,6 +268,14 @@ public final class ModConfig {
 
     public static int startBorder() {
         return START_BORDER.get();
+    }
+
+    public static boolean secrets() {
+        return SECRETS.get();
+    }
+
+    public static boolean secretKillings() {
+        return SECRET_KILLINGS.get();
     }
 
     public static boolean startProtection() {

@@ -1,6 +1,11 @@
 package com.neighborsbear.colonydynasty.platform;
 
+import com.google.gson.JsonObject;
+import com.mojang.serialization.JsonOps;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.component.DataComponentPatch;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.item.Item;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -26,6 +31,23 @@ public final class StackData {
 
     public static void setList(ItemStack stack, String key, ListTag list) {
         CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> tag.put(key, list));
+    }
+
+    /** 특산품 파일의 아이템. 1.21.1에서는 components에 적는다. */
+    public static ItemStack read(RegistryAccess registries, JsonObject json, Item item) {
+        ItemStack stack = new ItemStack(item);
+        if (json.has("components")) {
+            stack.applyComponents(DataComponentPatch.CODEC.parse(registries.createSerializationContext(JsonOps.INSTANCE), json.get("components")).getOrThrow(IllegalArgumentException::new));
+        }
+        return stack;
+    }
+
+    public static CompoundTag save(RegistryAccess registries, ItemStack stack) {
+        return (CompoundTag) stack.save(registries);
+    }
+
+    public static ItemStack load(RegistryAccess registries, CompoundTag tag) {
+        return ItemStack.parseOptional(registries, tag);
     }
 
     static void setId(ItemStack stack, String key, UUID id) {

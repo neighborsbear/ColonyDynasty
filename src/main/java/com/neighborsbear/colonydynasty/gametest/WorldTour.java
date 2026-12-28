@@ -326,7 +326,7 @@ final class WorldTour {
         server(5, () -> player().teleportTo(level(), colony.getCenter().getX() + 4, colony.getCenter().getY() + 1, colony.getCenter().getZ() + 4, 0, 0));
         server(100, () -> {
             Route route = world().routes.get(0);
-            level().getServer().getWorldData().overworldData().setGameTime((route.due - Route.days(Trade.length(world(), route))) * Life.DAY + 60);
+            level().getServer().getWorldData().overworldData().setGameTime((route.due - Route.days(Trade.length(level().getServer(), route))) * Life.DAY + 60);
             Voyage v = world().voyages.get(0);
             long now = level().getGameTime();
             world().voyages.set(0, new Voyage(v.id(), v.player(), v.colony(), v.kind(), v.reach(), v.people(), now - 400, now + 40000, v.seed()));
