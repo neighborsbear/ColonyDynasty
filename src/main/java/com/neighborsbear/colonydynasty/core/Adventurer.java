@@ -39,7 +39,9 @@ public final class Adventurer {
 
     /** 처음 한 번만 세는 것. */
     public enum Sight {
-        LAND(6), BIOME(4), CREATURE(2), PLACE(3);
+        LAND(6), BIOME(4), CREATURE(2), PLACE(3),
+        /** 지도에 그려 온 512칸 넓이의 땅. */
+        MAP(2);
 
         public final int fame;
 

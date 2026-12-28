@@ -3,6 +3,7 @@ package com.neighborsbear.colonydynasty.world;
 import com.minecolonies.api.colony.IColony;
 import com.minecolonies.api.colony.buildings.IBuilding;
 import com.neighborsbear.colonydynasty.compat.Citizens;
+import com.neighborsbear.colonydynasty.compat.Maps;
 import com.neighborsbear.colonydynasty.compat.Photos;
 import com.neighborsbear.colonydynasty.core.Adventurer;
 import com.neighborsbear.colonydynasty.core.Adventurer.Renown;
@@ -197,7 +198,7 @@ public final class Guilds {
         if (me.since < 0) {
             acts.add(Act.of("enlist", Act.need(!settled, "other_home")));
         } else if (!settled) {
-            acts.add(Act.of("report", Act.need(me.deeds > 0 || !me.untold.isEmpty() || !photos(player, me).isEmpty(), "no_news")));
+            acts.add(Act.of("report", Act.need(me.deeds > 0 || !me.untold.isEmpty() || !photos(player, me).isEmpty() || !maps(player, me).isEmpty(), "no_news")));
         }
         acts.add(Act.of("lodge", null));
         acts.add(Act.of("locker", null));
@@ -221,11 +222,9 @@ public final class Guilds {
                 return Result.ok("resigned");
             }
             case "report" -> {
-                photos(player, me).forEach(key -> {
-                    if (me.seen.add(key)) {
-                        me.untold.add(key);
-                    }
-                });
+                Set<String> shown = photos(player, me);
+                shown.addAll(maps(player, me));
+                shown.stream().filter(me.seen::add).forEach(me.untold::add);
                 Renown before = me.renown();
                 Map<Land, Residence.Place> called = new HashMap<>();
                 WorldData.get(player.server).lands.values().stream().filter(l -> l.relations.containsKey(player.getUUID())).forEach(l -> called.put(l, called(player, l)));
@@ -263,6 +262,14 @@ public final class Guilds {
         return found;
     }
 
+    /** 가지고 있는 지도에 자기가 그린, 아직 보여 주지 않은 곳. 지도도 돌려받는다. */
+    private static Set<String> maps(ServerPlayer player, Adventurer me) {
+        Set<String> found = new HashSet<>();
+        Maps.drawn(player).forEach(place -> found.add(Sight.MAP.key() + "/" + place));
+        found.removeAll(me.seen);
+        return found;
+    }
+
     /** 길드에 들려줄 이야기를 적은 글. */
     static List<Component> lines(ServerPlayer player) {
         List<Component> lines = new ArrayList<>();
@@ -287,6 +294,10 @@ public final class Guilds {
         if (photos > 0) {
             lines.add(text("news_photos", photos));
         }
+        int maps = maps(player, me).size();
+        if (maps > 0) {
+            lines.add(text("news_maps", maps));
+        }
         return lines;
     }
 
@@ -298,22 +309,27 @@ public final class Guilds {
     static List<Land> board(ServerPlayer player, Place place) {
         int renown = renown(player).ordinal();
         List<Land> posts = new ArrayList<>();
-        if (place.land != null && Wants.of(player, place.land) != null) {
+        if (place.land != null && !Wants.of(player, place.land).isEmpty()) {
             posts.add(place.land);
         }
         String dimension = player.level().dimension().location().toString();
-        List<Land> others = WorldData.get(player.server).lands.values().stream().filter(l -> l != place.land && l.known && l.dimension.equals(dimension) && Wants.of(player, l) != null)
+        List<Land> others = WorldData.get(player.server).lands.values().stream().filter(l -> l != place.land && l.known && l.dimension.equals(dimension) && !Wants.of(player, l).isEmpty())
                 .sorted(Comparator.comparingDouble(l -> l.distance(player.getX(), player.getZ()))).toList();
         int more = POSTS + renown;
         for (Land land : others) {
-            if (land.relation(player.getUUID()).wish >= 0) {
+            if (land.relation(player.getUUID()).favors.stream().anyMatch(Relation.Favor::taken)) {
                 posts.add(land);
-            } else if (more > 0 && land.distance(player.getX(), player.getZ()) <= REACH + REACH_MORE * renown) {
+            } else if (more > 0 && reaches(player, land)) {
                 posts.add(land);
                 more--;
             }
         }
         return posts;
+    }
+
+    /** 새 부탁이 게시판에 붙을 만큼 가까운 마을인지. */
+    static boolean reaches(ServerPlayer player, Land land) {
+        return land.distance(player.getX(), player.getZ()) <= REACH + REACH_MORE * renown(player).ordinal();
     }
 
     // ---- 건물 안의 자리 ----

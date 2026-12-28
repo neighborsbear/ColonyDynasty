@@ -525,7 +525,7 @@ final class WorldTour {
         server(5, () -> {
             var relation = land.relation(player().getUUID());
             relation.opinion = 10;
-            relation.wish = LongStream.range(0, 2000).filter(i -> Want.of(land.seed, i).what().equals("axolotl")).findFirst().orElseThrow();
+            relation.favor(0).turn = LongStream.range(0, 2000).filter(i -> Want.of(land.seed, 0, i).what().equals("axolotl")).findFirst().orElseThrow();
             land.known = true;
         });
         visit(1);
@@ -546,14 +546,14 @@ final class WorldTour {
         // 모드는 Wants.INTERVAL마다 살핀다. 키를 누르고 있지 않으면 클라이언트가 망원경을 바로 내린다
         client(10, () -> Minecraft.getInstance().options.keyUse.setDown(true));
         client(50, () -> { });
-        check("the spyglass found the animal", () -> land.relation(player().getUUID()).wishSeen);
+        check("the spyglass found the animal", () -> land.relation(player().getUUID()).favor(0).seen);
         client(5, () -> Minecraft.getInstance().options.keyUse.setDown(false));
         visit(1);
         server(10, () -> Board.openFolk(player(), folk(1)));
-        select(1);
+        select(2);
         press(10, "act.colonydynasty.wish_grant");
         shot(15, "69_wish_granted");
-        check("the wish was granted", () -> land.relation(player().getUUID()).wish < 0);
+        check("the wish was granted", () -> land.relation(player().getUUID()).favor(0).turn < 0);
         closeScreen();
 
         // Rural Routes가 함께 있으면 마을의 무역소에서 거래한다
