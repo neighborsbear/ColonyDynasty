@@ -232,15 +232,12 @@ public final class Villages {
                 return;
             }
         }
-        // 다른 건물의 차례를 막지 않게 번갈아 살핀다
-        if (Guilds.grand(land) && level.getGameTime() / PlayerService.INTERVAL % 2 == 0) {
-            if (land.guild == null ? land.guildSearched < SITES && land.plots.size() > ENOUGH : land.guild.level < 1 && !land.guild.touched && free(level, land.guild)) {
-                job = new Job(land, level, GuildHouse.KIND, land.guild, 1);
-                return;
-            }
-        } else if (Horses.trades(land)) {
-            if (land.stable == null ? land.stableSearched < SITES && land.plots.size() > ENOUGH : land.stable.level < 1 && !land.stable.touched && free(level, land.stable)) {
-                job = new Job(land, level, Stable.KIND, land.stable, 1);
+        // 서로의 차례를 막지 않게 번갈아 살핀다
+        String mark = List.of(GuildHouse.KIND, Stable.KIND, ExchangeHouse.KIND).get((int) (level.getGameTime() / PlayerService.INTERVAL % 3));
+        if (mark.equals(GuildHouse.KIND) ? Guilds.grand(land) : mark.equals(Stable.KIND) ? Horses.trades(land) : Exchange.trades(land)) {
+            Land.Plot plot = mark.equals(GuildHouse.KIND) ? land.guild : mark.equals(Stable.KIND) ? land.stable : land.exchange;
+            if (plot == null ? searched(land, mark) < SITES && land.plots.size() > ENOUGH : plot.level < 1 && !plot.touched && free(level, plot)) {
+                job = new Job(land, level, mark, plot, 1);
                 return;
             }
         }
@@ -251,11 +248,11 @@ public final class Villages {
     }
 
     static boolean landmark(String kind) {
-        return kind.equals(GuildHouse.KIND) || kind.equals(Stable.KIND);
+        return kind.equals(GuildHouse.KIND) || kind.equals(Stable.KIND) || kind.equals(ExchangeHouse.KIND);
     }
 
     private static Design landmark(String kind, String style, int rotation) {
-        return kind.equals(Stable.KIND) ? Stable.design(style, rotation) : GuildHouse.design(style, rotation);
+        return kind.equals(Stable.KIND) ? Stable.design(style, rotation) : kind.equals(ExchangeHouse.KIND) ? ExchangeHouse.design(style, rotation) : GuildHouse.design(style, rotation);
     }
 
     static String kind(int index) {
@@ -437,6 +434,8 @@ public final class Villages {
                         job.plot = GuildHouse.facing(job.plot, land.x, land.z);
                         if (job.kind.equals(Stable.KIND)) {
                             land.stable = job.plot;
+                        } else if (job.kind.equals(ExchangeHouse.KIND)) {
+                            land.exchange = job.plot;
                         } else {
                             land.guild = job.plot;
                         }
@@ -455,13 +454,14 @@ public final class Villages {
     }
 
     private static int searched(Land land, String kind) {
-        return kind.equals(GuildHouse.KIND) ? land.guildSearched : kind.equals(Stable.KIND) ? land.stableSearched : land.searched;
+        return kind.equals(GuildHouse.KIND) ? land.guildSearched : kind.equals(Stable.KIND) ? land.stableSearched : kind.equals(ExchangeHouse.KIND) ? land.exchangeSearched : land.searched;
     }
 
     private static void skip(Land land, String kind, int step) {
         switch (kind) {
             case GuildHouse.KIND -> land.guildSearched += step;
             case Stable.KIND -> land.stableSearched += step;
+            case ExchangeHouse.KIND -> land.exchangeSearched += step;
             default -> land.searched += step;
         }
     }
@@ -671,6 +671,7 @@ public final class Villages {
         guild(level, land, folk, random);
         watch(level, land, folk, random);
         wrangler(level, land, folk);
+        banker(level, land, folk);
         for (int slot = 0, added = 0; slot < wanted && all + added < CROWD && added < 3; slot++) {
             int index = slot;
             if (folk.stream().noneMatch(t -> t.slot == index) && !Secrets.hidden(level.getServer(), land.slot(index))) {
@@ -710,6 +711,18 @@ public final class Villages {
             if (trader != null) {
                 folk.add(enter(level, land, Folk.YARD, pos, trader));
                 trader.settleAt(pos, 1);
+            }
+        }
+    }
+
+    /** 환전소의 환전상. */
+    private static void banker(ServerLevel level, Land land, List<Townsman> folk) {
+        if (folk.stream().noneMatch(t -> t.slot == Folk.TILL)) {
+            BlockPos pos = Exchange.desk(level, land);
+            Townsman banker = pos == null ? null : ModEntities.TOWNSMAN.get().create(level);
+            if (banker != null) {
+                folk.add(enter(level, land, Folk.TILL, pos, banker));
+                banker.settleAt(pos, 1);
             }
         }
     }

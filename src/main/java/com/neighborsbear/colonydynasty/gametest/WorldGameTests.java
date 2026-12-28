@@ -10,45 +10,48 @@ import com.minecolonies.core.colony.buildings.modules.BuildingModules;
 import com.minecolonies.core.colony.buildings.workerbuildings.BuildingStable;
 import com.minecolonies.core.entity.other.cavalry.CavalryHorseEntity;
 import com.mojang.authlib.GameProfile;
-import com.neighborsbear.colonydynasty.world.Diplomacy;
-import com.neighborsbear.colonydynasty.world.Act;
-import com.neighborsbear.colonydynasty.core.Route;
-import com.neighborsbear.colonydynasty.core.Nation;
 import com.neighborsbear.colonydynasty.ColonyDynasty;
 import com.neighborsbear.colonydynasty.compat.Citizens;
 import com.neighborsbear.colonydynasty.compat.FieldGuide;
 import com.neighborsbear.colonydynasty.compat.Photos;
 import com.neighborsbear.colonydynasty.core.Adventurer;
 import com.neighborsbear.colonydynasty.core.Bond;
+import com.neighborsbear.colonydynasty.core.Coin;
 import com.neighborsbear.colonydynasty.core.CourtEvent;
 import com.neighborsbear.colonydynasty.core.Errand;
 import com.neighborsbear.colonydynasty.core.Faction;
 import com.neighborsbear.colonydynasty.core.House;
 import com.neighborsbear.colonydynasty.core.Land;
 import com.neighborsbear.colonydynasty.core.Life;
+import com.neighborsbear.colonydynasty.core.Nation;
 import com.neighborsbear.colonydynasty.core.Office;
 import com.neighborsbear.colonydynasty.core.Person;
 import com.neighborsbear.colonydynasty.core.RealmDeed;
 import com.neighborsbear.colonydynasty.core.Relation;
 import com.neighborsbear.colonydynasty.core.Residence;
 import com.neighborsbear.colonydynasty.core.Rivalry;
+import com.neighborsbear.colonydynasty.core.Route;
 import com.neighborsbear.colonydynasty.core.Scale;
 import com.neighborsbear.colonydynasty.core.Secret;
 import com.neighborsbear.colonydynasty.core.Voyage;
-import com.neighborsbear.colonydynasty.core.Want;
 import com.neighborsbear.colonydynasty.core.Wanderer;
+import com.neighborsbear.colonydynasty.core.Want;
 import com.neighborsbear.colonydynasty.core.War;
 import com.neighborsbear.colonydynasty.gametest.DynastyGameTests.Scene;
 import com.neighborsbear.colonydynasty.platform.Ids;
 import com.neighborsbear.colonydynasty.platform.ModConfig;
 import com.neighborsbear.colonydynasty.platform.ModItems;
 import com.neighborsbear.colonydynasty.platform.StackData;
+import com.neighborsbear.colonydynasty.world.Act;
 import com.neighborsbear.colonydynasty.world.Ceremonies;
 import com.neighborsbear.colonydynasty.world.CourtService;
+import com.neighborsbear.colonydynasty.world.Diplomacy;
+import com.neighborsbear.colonydynasty.world.Exchange;
 import com.neighborsbear.colonydynasty.world.Goods;
 import com.neighborsbear.colonydynasty.world.Guilds;
 import com.neighborsbear.colonydynasty.world.Horses;
 import com.neighborsbear.colonydynasty.world.Lands;
+import com.neighborsbear.colonydynasty.world.Money;
 import com.neighborsbear.colonydynasty.world.Nations;
 import com.neighborsbear.colonydynasty.world.Offices;
 import com.neighborsbear.colonydynasty.world.PlayerService;
@@ -56,8 +59,8 @@ import com.neighborsbear.colonydynasty.world.Portraits;
 import com.neighborsbear.colonydynasty.world.Realm;
 import com.neighborsbear.colonydynasty.world.Rivals;
 import com.neighborsbear.colonydynasty.world.Rumors;
-import com.neighborsbear.colonydynasty.world.Settlements;
 import com.neighborsbear.colonydynasty.world.Secrets;
+import com.neighborsbear.colonydynasty.world.Settlements;
 import com.neighborsbear.colonydynasty.world.SocialService;
 import com.neighborsbear.colonydynasty.world.StableCare;
 import com.neighborsbear.colonydynasty.world.Trade;
@@ -245,9 +248,9 @@ public class WorldGameTests {
         second.taxed = -10;
         press(s, "nation", "nation", "found_nation", "Lionland");
         s.check(world(s).nations.containsKey(me) && Nations.bonus(s.colony()) == 0.05, "The nation was not founded");
-        int gold = count(s, Items.GOLD_INGOT);
+        long gold = Money.held(s.player());
         press(s, "world", second.id.toString(), "tax", "");
-        s.check(count(s, Items.GOLD_INGOT) > gold && second.taxed >= 0, "No tax was collected");
+        s.check(Money.held(s.player()) > gold && second.taxed >= 0, "No tax was collected");
         done(s);
     }
 
@@ -272,7 +275,7 @@ public class WorldGameTests {
         s.check(home.standing == 0, "Paid without bread");
         s.player().getInventory().add(new ItemStack(Items.BREAD, 5));
         press(s, "life", "home", "deliver", "");
-        s.check(home.standing == 6 && count(s, Items.BREAD) == 1 && count(s, Items.EMERALD) == 2, "The work was not paid");
+        s.check(home.standing == 6 && count(s, Items.BREAD) == 1 && Money.held(s.player()) == 40, "The work was not paid");
         press(s, "life", "home", "work", "");
         s.check(home.errand == null, "Two jobs in one day");
         Residence copy = WorldData.load(world(s).save(new CompoundTag(), s.level().registryAccess()), s.level().registryAccess()).homes.get(me);
@@ -458,7 +461,7 @@ public class WorldGameTests {
         Relation saved = WorldData.load(world(s).save(new CompoundTag(), s.level().registryAccess()), s.level().registryAccess()).lands.get(land.id).relation(me);
         s.check(saved.favor(0).turn == favor.turn, "The wish was not saved");
         press(s, "world", post, "wish_grant", "");
-        s.check(favor.turn < 0 && count(s, item) == 0 && count(s, Items.EMERALD) == Want.Kind.GOODS.emeralds && relation.opinion == Want.Kind.GOODS.opinion, "The goods were not taken or paid");
+        s.check(favor.turn < 0 && count(s, item) == 0 && Money.held(s.player()) == 20 * Want.Kind.GOODS.emeralds && relation.opinion == Want.Kind.GOODS.opinion, "The goods were not taken or paid");
         press(s, "world", post, "wish", "");
         s.check(favor.turn < 0, "They want something again at once");
         favor.last = -1;
@@ -640,6 +643,57 @@ public class WorldGameTests {
 
     private static boolean offered(List<Act> acts, String key) {
         return acts.stream().anyMatch(a -> a.key().equals(key));
+    }
+
+    /** 화폐를 먼저 내고 거스름을 받는다. 설정에 적은 물건도 돈이 되고, 환전은 화폐가 아닌 것을 받을 때만 수수료가 붙는다. */
+    @GameTest(template = EMPTY, batch = "worldMoney")
+    public static void coinsAndExchange(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        ServerPlayer player = s.player();
+        List<? extends String> before = ModConfig.currencies();
+        player.getInventory().clearContent();
+        Money.give(player, 2345);
+        s.check(count(s, ModItems.coin(Coin.PLATINUM)) == 2 && count(s, ModItems.coin(Coin.GOLD)) == 3 && count(s, ModItems.coin(Coin.SILVER)) == 4 && count(s, ModItems.coin(Coin.COPPER)) == 5, "Wrong coins");
+        player.getInventory().add(new ItemStack(Items.GOLD_INGOT, 2));
+        for (int price : new int[]{7, 340, 999, 1}) {
+            long held = Money.held(player);
+            Money.take(player, price);
+            s.check(Money.held(player) == held - price && count(s, Items.GOLD_INGOT) == 2, "Paid the wrong amount for " + price + ": " + Money.held(player));
+        }
+        Money.take(player, Money.held(player));
+        s.check(player.getInventory().isEmpty(), "Something was left after paying everything");
+        // 금괴와 에메랄드로도 내고 거스름은 화폐로 받는다
+        player.getInventory().add(new ItemStack(Items.GOLD_INGOT));
+        player.getInventory().add(new ItemStack(Items.EMERALD));
+        Money.take(player, 110);
+        s.check(Money.held(player) == 10 && count(s, ModItems.coin(Coin.SILVER)) == 1, "Wrong change");
+        // 설정에 적은 물건
+        player.getInventory().clearContent();
+        ModConfig.setCurrencies(List.of("minecraft:apple, 50", "gone:coin, 5", "#minecraft:planks, 2", "broken", "minecraft:stick, -3"));
+        s.check(Money.worth(new ItemStack(Items.APPLE)) == 50 && Money.worth(new ItemStack(Items.OAK_PLANKS)) == 2 && Money.worth(new ItemStack(Items.GOLD_INGOT)) == 0 && Money.worth(new ItemStack(Items.STICK)) == 0, "The money of the config was not read");
+        ModConfig.setCurrencies(List.copyOf(before));
+        // 환전
+        Money.Kind ingot = kind(Items.GOLD_INGOT);
+        Money.Kind diamond = kind(Items.DIAMOND);
+        Money.Kind silver = kind(ModItems.coin(Coin.SILVER));
+        player.getInventory().add(new ItemStack(Items.GOLD_INGOT, 4));
+        Exchange.swap(player, ingot, silver, 10);
+        s.check(count(s, Items.GOLD_INGOT) == 3 && count(s, ModItems.coin(Coin.SILVER)) == 10, "Changing into coins was not free");
+        Exchange.swap(player, ingot, diamond, 1);
+        s.check(count(s, Items.DIAMOND) == 0 && count(s, Items.GOLD_INGOT) == 3, "Got a diamond without the fee");
+        player.getInventory().add(new ItemStack(Items.GOLD_INGOT));
+        Exchange.swap(player, ingot, diamond, 1);
+        s.check(count(s, Items.DIAMOND) == 1 && count(s, Items.GOLD_INGOT) == 0 && Money.held(player) == 300 + 100 + 70, "Wrong fee: " + Money.held(player));
+        for (long have = 0; have < 60; have++) {
+            long most = Coin.most(20, have, 300, 10);
+            s.check((most == 0 || Coin.swap(20, 300, most, 10).pieces() <= have) && Coin.swap(20, 300, most + 1, 10).pieces() > have, "Wrong maximum for " + have);
+        }
+        player.getInventory().clearContent();
+        done(s);
+    }
+
+    private static Money.Kind kind(Item item) {
+        return Money.kinds().stream().filter(k -> k.item() == item).findFirst().orElseThrow();
     }
 
     /** 특산품은 파일과 명령어로 더하고, 기후를 따르며, 사라진 것이 저장되어 있어도 멈추지 않는다. */
@@ -866,9 +920,10 @@ public class WorldGameTests {
         StableCare.sell(house, body.getInventoryCitizen(), other);
         int gold = 0;
         for (int i = 0; i < body.getInventoryCitizen().getSlots(); i++) {
-            gold += body.getInventoryCitizen().getStackInSlot(i).is(Items.GOLD_INGOT) ? body.getInventoryCitizen().getStackInSlot(i).getCount() : 0;
+            ItemStack coins = body.getInventoryCitizen().getStackInSlot(i);
+            gold += (int) (coins.getCount() * Money.worth(coins));
         }
-        s.check(other.isRemoved() && gold == Math.max(1, Horses.price(other) / 2), "The horse was not sold: " + gold);
+        s.check(other.isRemoved() && gold == 100 * Math.max(1, Horses.price(other) / 2), "The horse was not sold: " + gold);
         spare.setCustomName(null);
         s.check(StableCare.surplus(house, List.of(ours, spare), true) == null, "Sold two horses in one day");
         ModConfig.setStableCare(Horses.Trade.NEVER);
@@ -1074,9 +1129,9 @@ public class WorldGameTests {
             Voyage lucky = new Voyage(voyage.id(), voyage.player(), voyage.colony(), voyage.kind(), voyage.reach(), voyage.people(), voyage.start(), voyage.end(), seed);
             List<Voyage.Find> finds = lucky.finds(90);
             if (finds.contains(Voyage.Find.GOLD) && !finds.contains(Voyage.Find.LOST)) {
-                int gold = count(s, Items.GOLD_INGOT);
+                long gold = Money.held(s.player());
                 Trade.settle(s.player(), s.colony(), lucky);
-                s.check(count(s, Items.GOLD_INGOT) > gold && !s.colony().getTravellingManager().isTravelling(sailor.getId()), "Did not come home with gold");
+                s.check(Money.held(s.player()) > gold && !s.colony().getTravellingManager().isTravelling(sailor.getId()), "Did not come home with gold");
                 break;
             }
         }

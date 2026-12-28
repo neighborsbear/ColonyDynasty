@@ -99,6 +99,7 @@ public final class Lands {
                     land.start = plan.start;
                     land.guild = plan.guild;
                     land.stable = plan.stable;
+                    land.exchange = plan.exchange;
                     land.known = plan.start;
                     for (BoundingBox spot : plan.spots()) {
                         // 마을이 자라도 무역소와 부두 위에는 짓지 않는다

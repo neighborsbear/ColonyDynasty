@@ -141,6 +141,7 @@ public final class Board {
         Component said = relation.war != null ? SocialService.say("folk.war", new Random(), 0)
                 : relation.hostile() ? SocialService.say("folk.hate", new Random(), 0) : townsman.job == Folk.ADVENTURER ? SocialService.say("folk.adventurer", new Random(), 0)
                 : townsman.job == Folk.WRANGLER ? SocialService.say("folk.wrangler", new Random(), 0)
+                : townsman.job == Folk.BANKER ? SocialService.say("folk.banker", new Random(), 0)
                 : Secrets.hushed(player.server, land) ? SocialService.say("folk.hush", new Random(), 0) : SocialService.say(Guilds.famous(player) && new Random().nextInt(3) == 0 ? "folk.renown" : "folk.hello", new Random(), 0);
         if (townsman.job == Folk.CLERK && Guilds.at(player) != null) {
             send(player, Tab.GUILD, "guild", said, townsman);
@@ -256,6 +257,10 @@ public final class Board {
                 }
                 if (!id.equals("person")) {
                     yield land(player, land, act);
+                }
+                if (act.equals("exchange")) {
+                    Exchange.open(player, townsman);
+                    yield null;
                 }
                 if (act.equals("trade")) {
                     Market.open(player, land, townsman);
@@ -468,7 +473,7 @@ public final class Board {
             if (obstacle == null || !obstacle.getString().isEmpty()) {
                 String name = "realm.colonydynasty." + deed.key();
                 page.button(deed.key(), Component.translatable(name), obstacle != null ? obstacle
-                        : Component.translatable(name + ".tip", deed == RealmDeed.ASSASSINATE ? new Object[]{Texts.percent(Realm.odds(data, colony, viewer.getUUID(), id)), Realm.MURDER_GOLD} : new Object[0]), obstacle == null, deed.grave());
+                        : Component.translatable(name + ".tip", deed == RealmDeed.ASSASSINATE ? new Object[]{Texts.percent(Realm.odds(data, colony, viewer.getUUID(), id)), Money.gold(Realm.MURDER_GOLD)} : new Object[0]), obstacle == null, deed.grave());
             }
         }
     }
@@ -502,7 +507,7 @@ public final class Board {
                 page.act(Act.of("audience", null));
             }
             if (king) {
-                page.act(Act.of("feast", CourtService.gold(player) < FEAST ? Act.why("gold", FEAST) : null, FEAST));
+                page.act(Act.of("feast", CourtService.gold(player) < FEAST ? Act.why("gold", Money.gold(FEAST)) : null, Money.gold(FEAST)));
             }
         }
         for (Office office : Office.values()) {
@@ -644,7 +649,7 @@ public final class Board {
         page.line("land_ruler", name, Math.round(land.people), Math.round(land.army));
         page.lines.add(Goods.line(player, land));
         if (id.equals(land.owner)) {
-            page.lines.add(text(land.tributary ? "land_tribute" : "land_yours", String.format("%.1f", land.tax())).copy().withStyle(ChatFormatting.DARK_GREEN));
+            page.lines.add(text(land.tributary ? "land_tribute" : "land_yours", Money.gold(land.tax())).copy().withStyle(ChatFormatting.DARK_GREEN));
         } else if (land.owner != null) {
             page.line("land_owned", Realm.nameOfPlayer(player.server, land.owner));
         } else {
@@ -776,7 +781,7 @@ public final class Board {
         long now = player.server.overworld().getGameTime();
         long today = Stories.day(player.server);
         page.header.add(text("voyage", colony.getName()));
-        page.header.add(text("voyage_out", data.voyages.stream().filter(v -> v.player().equals(player.getUUID())).count(), ModConfig.voyages(), player.getAbilities().instabuild ? "∞" : CourtService.gold(player)));
+        page.header.add(text("voyage_out", data.voyages.stream().filter(v -> v.player().equals(player.getUUID())).count(), ModConfig.voyages(), player.getAbilities().instabuild ? "∞" : Money.text(Money.held(player))));
         for (Voyage voyage : data.voyages) {
             Person person = voyage.people().isEmpty() ? null : dynasty.state.person(voyage.people().get(0));
             if (person != null && voyage.player().equals(player.getUUID())) {
@@ -796,7 +801,7 @@ public final class Board {
             if (page.row(route.id.toString(), text(route.famous() ? "silk_road" : "route").getString(), Component.literal(String.join(" - ", stops)), GREEN, false)) {
                 page.lines.add(text(route.famous() ? "silk_road" : "route"));
                 page.lines.add(Component.literal(colony.getName() + " - " + String.join(" - ", stops)));
-                page.line("route_due", Math.max(0, route.due - today), Trade.profit(player.server, route), route.trips);
+                page.line("route_due", Math.max(0, route.due - today), Money.gold(Trade.profit(player.server, route)), route.trips);
                 page.line("route_tip", Route.FAMOUS);
                 page.act(Act.grave("route_drop", null));
             }

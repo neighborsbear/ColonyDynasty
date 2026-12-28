@@ -1,15 +1,11 @@
 package com.neighborsbear.colonydynasty.platform;
 
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
-import net.minecraft.core.component.DataComponentMap;
-import net.minecraft.core.component.DataComponentPredicate;
-import net.minecraft.core.component.PatchedDataComponentMap;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.npc.VillagerTrades;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.trading.ItemCost;
 import net.minecraft.world.item.trading.MerchantOffer;
 import net.minecraft.world.item.trading.MerchantOffers;
 
@@ -21,8 +17,9 @@ public final class Offers {
     private Offers() {
     }
 
-    public static MerchantOffer of(ItemStack cost, ItemStack result, int uses) {
-        return new MerchantOffer(new ItemCost(cost.getItemHolder(), cost.getCount(), DataComponentPredicate.allOf(PatchedDataComponentMap.fromPatch(DataComponentMap.EMPTY, cost.getComponentsPatch()))), result, uses, 1, 0);
+    /** 이 물건을 달라는 것에 stack이 맞는지. 이름이나 성능을 바꾼 물건이면 그것까지 같아야 한다. */
+    public static boolean fits(ItemStack stack, ItemStack wanted) {
+        return ItemStack.isSameItem(stack, wanted) && (wanted.getComponentsPatch().isEmpty() || ItemStack.isSameItemSameComponents(stack, wanted));
     }
 
     /** 바닐라 주민의 거래표에서 단계마다 둘씩 고른다. 사서는 책을 하나씩 더 판다. */

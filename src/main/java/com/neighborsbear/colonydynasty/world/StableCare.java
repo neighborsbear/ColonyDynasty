@@ -6,6 +6,7 @@ import com.minecolonies.core.colony.buildings.workerbuildings.BuildingStable;
 import com.minecolonies.core.entity.other.cavalry.CavalryHorseEntity;
 import com.neighborsbear.colonydynasty.compat.HorseMod;
 import com.neighborsbear.colonydynasty.platform.ModConfig;
+import com.neighborsbear.colonydynasty.core.Coin;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -16,7 +17,6 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.animal.horse.AbstractHorse;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.neoforge.items.ItemHandlerHelper;
 
@@ -122,11 +122,13 @@ public final class StableCare {
     /** 지나가는 상인에게 판다. 값은 말 상인에게서 살 때의 절반이고 마구간지기가 받는다. */
     public static void sell(BuildingStable stable, IItemHandler bag, AbstractHorse horse) {
         int price = Math.max(1, Horses.price(horse) / 2);
-        if (!ItemHandlerHelper.insertItemStacked(bag, new ItemStack(Items.GOLD_INGOT, price), false).isEmpty()) {
+        List<ItemStack> coins = Money.stacks(price * (long) Coin.GOLD.value);
+        if (coins.stream().anyMatch(stack -> !ItemHandlerHelper.insertItemStacked(bag, stack, true).isEmpty())) {
             return;
         }
+        coins.forEach(stack -> ItemHandlerHelper.insertItemStacked(bag, stack, false));
         SOLD.put(stable.getPosition(), today(stable));
-        Component told = Component.translatable("message.colonydynasty.horse_sold", horse.getType().getDescription(), price);
+        Component told = Component.translatable("message.colonydynasty.horse_sold", horse.getType().getDescription(), Money.gold(price));
         CourtService.managers(stable.getColony()).forEach(player -> player.sendSystemMessage(told));
         horse.discard();
     }

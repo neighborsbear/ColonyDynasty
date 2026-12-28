@@ -1,6 +1,7 @@
 package com.neighborsbear.colonydynasty.platform;
 
 import com.neighborsbear.colonydynasty.ColonyDynasty;
+import com.neighborsbear.colonydynasty.core.Coin;
 import com.neighborsbear.colonydynasty.core.Good;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTabs;
@@ -30,11 +31,17 @@ public final class ModItems {
     public static final DeferredItem<Item> CROWN = ITEMS.register("crown", () -> new CrownItem(new Item.Properties().stacksTo(1).rarity(Rarity.RARE)));
     public static final DeferredBlock<Block> THRONE = BLOCKS.register("throne", () -> new ThroneBlock(BlockBehaviour.Properties.ofFullCopy(Blocks.DARK_OAK_PLANKS).noOcclusion()));
     public static final DeferredItem<Item> THRONE_ITEM = ITEMS.register("throne", () -> new BlockItem(THRONE.get(), new Item.Properties()));
+    public static final DeferredBlock<Block> EXCHANGE = BLOCKS.register("exchange_counter", () -> new ExchangeBlock(BlockBehaviour.Properties.ofFullCopy(Blocks.DARK_OAK_PLANKS).noOcclusion()));
+    public static final DeferredItem<Item> EXCHANGE_ITEM = ITEMS.register("exchange_counter", () -> new BlockItem(EXCHANGE.get(), new Item.Properties()));
     private static final Map<Good, DeferredItem<Item>> GOODS = new EnumMap<>(Good.class);
+    private static final Map<Coin, DeferredItem<Item>> COINS = new EnumMap<>(Coin.class);
 
     static {
         for (Good good : Good.values()) {
             GOODS.put(good, ITEMS.register(good.key(), () -> new Item(new Item.Properties())));
+        }
+        for (Coin coin : Coin.values()) {
+            COINS.put(coin, ITEMS.register(coin.item(), () -> new Item(new Item.Properties())));
         }
     }
 
@@ -47,6 +54,10 @@ public final class ModItems {
 
     public static Item good(Good good) {
         return GOODS.get(good).get();
+    }
+
+    public static Item coin(Coin coin) {
+        return COINS.get(coin).get();
     }
 
     public static Item elixir() {

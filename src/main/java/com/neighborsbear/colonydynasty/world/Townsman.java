@@ -73,7 +73,7 @@ public class Townsman extends PathfinderMob {
         this.land = land;
         this.slot = slot;
         this.job = job;
-        if (job == Folk.CLERK || job == Folk.WRANGLER) {
+        if (job == Folk.CLERK || job == Folk.WRANGLER || job == Folk.BANKER) {
             goalSelector.removeAllGoals(goal -> goal instanceof RandomStrollGoal);
         }
         if (job == Folk.GUARD) {

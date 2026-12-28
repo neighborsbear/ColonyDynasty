@@ -67,6 +67,9 @@ public final class Residents {
         if (Market.trades(townsman.job)) {
             acts.add(Act.of("trade", relation.opinion <= Relation.HOSTILE ? Act.why("land_hates") : null));
         }
+        if (townsman.job == Folk.BANKER) {
+            acts.add(Act.of("exchange", relation.opinion <= Relation.HOSTILE ? Act.why("land_hates") : null));
+        }
         if (townsman.job == Folk.ADVENTURER) {
             acts.add(Act.of("rumor", Act.need(!Wanderers.heard(player, other.id), "heard")));
         }
@@ -355,11 +358,11 @@ public final class Residents {
     /** 일을 끝내고 삯을 받는다. */
     private static Result finish(ServerPlayer player, Land land, Residence home) {
         Residence.Place risen = home.finish(Stories.day(player.server));
-        player.getInventory().placeItemBackInInventory(new ItemStack(Items.EMERALD, home.place().wage));
+        Money.give(player, Money.emeralds(home.place().wage));
         land.relation(player.getUUID()).change(2);
         WorldData.get(player.server).setDirty();
         if (risen == null) {
-            return Result.ok("worked", home.place().wage);
+            return Result.ok("worked", Money.text(Money.emeralds(home.place().wage)));
         }
         String name = PlayerService.nameOf(player);
         Stories.tell(player.server, "place_" + risen.key(), land.name, name);

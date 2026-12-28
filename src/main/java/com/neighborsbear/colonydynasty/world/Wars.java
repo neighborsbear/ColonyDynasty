@@ -4,6 +4,7 @@ import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.colony.IColony;
 import com.neighborsbear.colonydynasty.compat.Citizens;
 import com.neighborsbear.colonydynasty.core.House;
+import com.neighborsbear.colonydynasty.core.Coin;
 import com.neighborsbear.colonydynasty.core.Land;
 import com.neighborsbear.colonydynasty.core.Life;
 import com.neighborsbear.colonydynasty.core.Office;
@@ -114,7 +115,7 @@ public final class Wars {
         Relation relation = land.relation(player.getUUID());
         int gold = ransom(relation.war);
         if (CourtService.gold(player) < gold) {
-            return Result.fail("court_gold", gold);
+            return Result.fail("court_gold", Money.gold(gold));
         }
         CourtService.pay(player, gold);
         end(player.server, relation);
@@ -317,9 +318,7 @@ public final class Wars {
     }
 
     static void gold(ServerPlayer player, int amount) {
-        for (int left = amount; left > 0; left -= 64) {
-            player.getInventory().placeItemBackInInventory(new ItemStack(Items.GOLD_INGOT, Math.min(64, left)));
-        }
+        Money.give(player, amount * (long) Coin.GOLD.value);
     }
 
     // ---- 병사 ----

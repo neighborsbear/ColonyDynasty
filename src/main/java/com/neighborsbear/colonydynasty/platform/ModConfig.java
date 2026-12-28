@@ -40,7 +40,7 @@ public final class ModConfig {
     private static final ModConfigSpec.IntValue COURT_DAYS = whole("court.days", "Average days between court events while a manager of the colony is online. 0 disables them.", 3);
     private static final ModConfigSpec.IntValue COURT_ANSWER = whole("court.answerDays", "Days to answer a court event before it resolves on its own.", 2);
 
-    private static final ModConfigSpec.IntValue GRANT = whole("realm.grantGold", "Gold ingots a king pays when granting a petition for gold.", 8);
+    private static final ModConfigSpec.IntValue GRANT = whole("realm.grantGold", "Gold coins a king pays when granting a petition for gold.", 8);
     private static final ModConfigSpec.BooleanValue REBELLION = BUILDER.comment("Let citizen players rebel against the king and take over the colony. Time only passes while both are online.").define("realm.rebellion", false);
     private static final ModConfigSpec.IntValue REBELLION_DAYS = whole("realm.rebellionDays", "Days between the call to rebel and its outcome.", 2);
     private static final ModConfigSpec.IntValue TRUCE = whole("realm.truceDays", "Days a defeated rebel must wait before trying again.", 20);
@@ -68,8 +68,12 @@ public final class ModConfig {
 
     private static final ModConfigSpec.BooleanValue START_ADVENTURER = BUILDER.comment("Players who join for the first time start as adventurers, as if they had signed up at a guild. Off: anyone can still sign up at a guild for free.").define("adventurers.start", false);
 
-    private static final ModConfigSpec.ConfigValue<List<? extends String>> EXTRA_GOODS = BUILDER.comment("More specialties of neighbors, one per line: item or #item tag, climate, price in gold. Climate is any, cold, mild, hot, a biome or a #biome tag. Example: \"minecraft:honey_bottle, mild, 3\". Data packs can say more: data/<name>/colonydynasty/specialties/<good>.json").defineList("goods.extra", List.of(), line -> line instanceof String);
+    private static final ModConfigSpec.ConfigValue<List<? extends String>> EXTRA_GOODS = BUILDER.comment("More specialties of neighbors, one per line: item or #item tag, climate, price in gold coins. Climate is any, cold, mild, hot, a biome or a #biome tag. Example: \"minecraft:honey_bottle, mild, 3\". Data packs can say more: data/<name>/colonydynasty/specialties/<good>.json").defineList("goods.extra", List.of(), line -> line instanceof String);
     private static final ModConfigSpec.DoubleValue GOODS_DISTANCE = BUILDER.comment("How much the distance to the nearest town that makes a specialty raises what other towns pay for it. Precious goods rise faster. 0: distance does not matter.").defineInRange("goods.distance", 1.0, 0.0, 10.0);
+
+    private static final ModConfigSpec.ConfigValue<List<? extends String>> CURRENCIES = BUILDER.comment("Items accepted as money besides the four coins, one per line: item or #item tag, value of one in copper coins. A silver coin is 10, a gold coin 100, a platinum coin 1000. They are spent in this order after the coins. Items of missing mods are skipped. An empty list allows only coins.").defineList("money.currencies", List.of("minecraft:gold_ingot, 100", "minecraft:emerald, 20", "minecraft:diamond, 300"), line -> line instanceof String);
+    private static final ModConfigSpec.IntValue EXCHANGE_FEE = BUILDER.comment("Percent an exchange keeps when it hands out something other than coins. Changing into coins is always free.").defineInRange("money.exchangeFee", 10, 0, 100);
+    private static final ModConfigSpec.BooleanValue EXCHANGES = BUILDER.comment("Towns and larger neighbors have an exchange where players change money. The counter can also be crafted.").define("money.exchanges", true);
 
     private static final ModConfigSpec.BooleanValue PHOTO_REACTIONS = BUILDER.comment("With Caught on Camera: people notice when they are photographed up close, answer according to their opinion of the player, and sometimes ask for a photo.").define("photos.reactions", true);
     private static final ModConfigSpec.IntValue PHOTO_DISTANCE = BUILDER.comment("Blocks within which people can notice that they are photographed. They must see the photographer: the farther away, the more directly they have to be looking. Crouching halves this distance.").defineInRange("photos.noticeDistance", 12, 1, 64);
@@ -212,6 +216,22 @@ public final class ModConfig {
 
     public static void setStartAdventurer(boolean value) {
         START_ADVENTURER.set(value);
+    }
+
+    public static List<? extends String> currencies() {
+        return CURRENCIES.get();
+    }
+
+    public static void setCurrencies(List<String> value) {
+        CURRENCIES.set(value);
+    }
+
+    public static int exchangeFee() {
+        return EXCHANGE_FEE.get();
+    }
+
+    public static boolean exchanges() {
+        return EXCHANGES.get();
     }
 
     public static double goodsDistance() {

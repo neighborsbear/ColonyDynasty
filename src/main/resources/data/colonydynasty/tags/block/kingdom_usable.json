@@ -17,6 +17,7 @@
     "minecraft:lectern",
     "minecraft:lever",
     "colonydynasty:throne",
+    "colonydynasty:exchange_counter",
     {
       "id": "#waystones:waystones",
       "required": false

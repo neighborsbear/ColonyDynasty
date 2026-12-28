@@ -56,7 +56,7 @@ public final class Diplomacy {
         }
         if (id.equals(land.owner)) {
             int due = due(land, today);
-            acts.add(Act.of("tax", Act.need(due > 0, "no_tax"), due));
+            acts.add(Act.of("tax", Act.need(due > 0, "no_tax"), Money.gold(due)));
             acts.add(Act.grave("free", null));
             if (!land.tributary) {
                 route(player, data, land, acts);
@@ -64,7 +64,7 @@ public final class Diplomacy {
             return acts;
         }
         if (war != null) {
-            acts.add(Act.of("peace", war.score <= -70 ? Act.why("no_peace") : CourtService.gold(player) < Wars.ransom(war) ? Act.why("gold", Wars.ransom(war)) : null, Wars.ransom(war)));
+            acts.add(Act.of("peace", war.score <= -70 ? Act.why("no_peace") : CourtService.gold(player) < Wars.ransom(war) ? Act.why("gold", Money.gold(Wars.ransom(war))) : null, Money.gold(Wars.ransom(war))));
             return acts;
         }
         if (land.owner != null) {
@@ -73,7 +73,7 @@ public final class Diplomacy {
         IColony colony = Residents.colony(player);
         boolean king = colony != null && Realm.isKing(player, colony);
         acts.add(Act.of("envoy", relation.envoy >= 0 && today - relation.envoy < ENVOY_DAYS ? Act.why("envoy_wait", ENVOY_DAYS - (today - relation.envoy))
-                : CourtService.gold(player) < GIFT ? Act.why("gold", GIFT) : null, GIFT));
+                : CourtService.gold(player) < GIFT ? Act.why("gold", Money.gold(GIFT)) : null, Money.gold(GIFT)));
         if (king || Nations.seat(data, id) != null) {
             route(player, data, land, acts);
         }
@@ -128,7 +128,7 @@ public final class Diplomacy {
                 int gold = due(land, today);
                 land.taxed = today;
                 Wars.gold(player, gold);
-                return Result.ok("taxed", gold);
+                return Result.ok("taxed", Money.gold(gold));
             }
             case "free" -> {
                 land.owner = null;

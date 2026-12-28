@@ -6,6 +6,7 @@ import com.minecolonies.api.colony.IColonyManager;
 import com.minecolonies.api.entity.citizen.Skill;
 import com.neighborsbear.colonydynasty.compat.Citizens;
 import com.neighborsbear.colonydynasty.core.Aptitude;
+import com.neighborsbear.colonydynasty.core.Coin;
 import com.neighborsbear.colonydynasty.core.Court;
 import com.neighborsbear.colonydynasty.core.CourtEvent;
 import com.neighborsbear.colonydynasty.core.CourtEvent.Choice;
@@ -25,8 +26,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -247,7 +246,7 @@ public final class CourtService {
         }
         Choice choice = court.event().choices.get(index);
         if (gold(player) < choice.gold()) {
-            return Result.fail("court_gold", choice.gold());
+            return Result.fail("court_gold", Money.gold(choice.gold()));
         }
         pay(player, choice.gold());
         boolean good = luck < choice.chance();
@@ -322,23 +321,14 @@ public final class CourtService {
         }
     }
 
-    /** 지닌 금괴. 크리에이티브면 얼마든지 낼 수 있다. */
+    /** 낼 수 있는 돈을 금화로 센 것. */
     static int gold(ServerPlayer player) {
-        return player.getAbilities().instabuild ? Integer.MAX_VALUE
-                : player.getInventory().items.stream().filter(stack -> stack.is(Items.GOLD_INGOT)).mapToInt(ItemStack::getCount).sum();
+        return (int) Math.min(Integer.MAX_VALUE, Money.purse(player) / Coin.GOLD.value);
     }
 
+    /** 금화로 센 값을 낸다. */
     static void pay(ServerPlayer player, int amount) {
-        if (player.getAbilities().instabuild) {
-            return;
-        }
-        for (ItemStack stack : player.getInventory().items) {
-            if (amount > 0 && stack.is(Items.GOLD_INGOT)) {
-                int taken = Math.min(amount, stack.getCount());
-                stack.shrink(taken);
-                amount -= taken;
-            }
-        }
+        Money.take(player, amount * (long) Coin.GOLD.value);
     }
 
     // ---- 알림 ----

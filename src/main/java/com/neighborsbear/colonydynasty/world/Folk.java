@@ -28,7 +28,9 @@ public enum Folk {
     /** 마을을 떠도는 모험가. 자리가 없다. */
     ADVENTURER("mca:archer", null),
     /** 마구간의 말 상인. */
-    WRANGLER("minecraft:leatherworker", null);
+    WRANGLER("minecraft:leatherworker", null),
+    /** 환전소의 환전상. */
+    BANKER("minecraft:cartographer", null);
 
     /** 접수원의 자리. 마을이 아무리 커도 보통 사람의 자리와 겹치지 않는다. */
     public static final int DESK = 39;
@@ -37,6 +39,9 @@ public enum Folk {
 
     /** 말 상인의 자리. */
     public static final int YARD = 37;
+
+    /** 환전상의 자리. */
+    public static final int TILL = 36;
 
     /** 자리 순서대로의 일. 작은 마을에도 꼭 필요한 사람부터 있다. */
     private static final List<Folk> ORDER = List.of(RULER, TRADER, GUARD, FARMER, LIBRARIAN, TOOLSMITH, CLERIC, GUARD, FLETCHER, ARMORER, MASON,
@@ -55,6 +60,6 @@ public enum Folk {
     }
 
     public static Folk of(int slot) {
-        return slot == DESK ? CLERK : slot == WATCH ? GUARD : slot == YARD ? WRANGLER : ORDER.get(slot % ORDER.size());
+        return slot == DESK ? CLERK : slot == WATCH ? GUARD : slot == YARD ? WRANGLER : slot == TILL ? BANKER : ORDER.get(slot % ORDER.size());
     }
 }

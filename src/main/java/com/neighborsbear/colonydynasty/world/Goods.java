@@ -29,7 +29,6 @@ import net.minecraft.util.GsonHelper;
 import net.minecraft.util.profiling.ProfilerFiller;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.level.biome.Biome;
 
 import java.util.ArrayList;
@@ -53,7 +52,7 @@ public final class Goods {
      * 특산품 하나.
      *
      * @param lot    한 번에 사고파는 묶음
-     * @param value  나는 곳에서 묶음 하나의 값(금괴). 클수록 먼 길에서 더 많이 오른다
+     * @param value  나는 곳에서 묶음 하나의 값(금화). 클수록 먼 길에서 더 많이 오른다
      * @param hidden 직접 가 보기 전에는 알려 주지 않는지
      */
     public record Specialty(String id, ItemStack lot, String kind, List<String> climate, float coldest, float hottest, int value, int weight, boolean hidden) {
@@ -108,11 +107,13 @@ public final class Goods {
         protected void apply(Map<ResourceLocation, JsonElement> read, ResourceManager resources, ProfilerFiller profiler) {
             files = Map.copyOf(read);
             all = null;
+            Money.clear();
         }
     }
 
     static void clear() {
         all = null;
+        Money.clear();
     }
 
     private static ResourceLocation named(String name) {
@@ -311,7 +312,7 @@ public final class Goods {
         return StackData.save(server.registryAccess(), good.lot.copyWithCount(1));
     }
 
-    /** 이 마을이 그 특산품 한 묶음을 사들이는 값(금괴). */
+    /** 이 마을이 그 특산품 한 묶음을 사들이는 값(금화). */
     public static double price(MinecraftServer server, Land land, Specialty good, boolean lack) {
         return Haul.price(good.value, lack, source(server, land, good), ModConfig.goodsDistance());
     }
@@ -346,12 +347,6 @@ public final class Goods {
             text.append(i == 0 ? "" : ", ").append(goods.get(i).name());
         }
         return text;
-    }
-
-    /** 금괴로 낸 값. 예순넷이 넘으면 금 블록이다. */
-    static ItemStack gold(double amount) {
-        int gold = Math.max(1, (int) Math.round(amount));
-        return gold <= 64 ? new ItemStack(Items.GOLD_INGOT, gold) : new ItemStack(Items.GOLD_BLOCK, Math.min(64, Math.round(gold / 9F)));
     }
 
     // ---- 명령어 ----

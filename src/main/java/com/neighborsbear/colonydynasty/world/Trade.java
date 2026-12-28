@@ -8,6 +8,7 @@ import com.neighborsbear.colonydynasty.compat.Citizens;
 import com.neighborsbear.colonydynasty.core.Aptitude;
 import com.neighborsbear.colonydynasty.core.Heredity;
 import com.neighborsbear.colonydynasty.core.House;
+import com.neighborsbear.colonydynasty.core.Coin;
 import com.neighborsbear.colonydynasty.core.Land;
 import com.neighborsbear.colonydynasty.core.Life;
 import com.neighborsbear.colonydynasty.core.Names;
@@ -159,7 +160,7 @@ public final class Trade {
         Wars.gold(player, gold);
         Land last = data.lands.get(route.stops.get(route.stops.size() - 1));
         List<Goods.Specialty> made = Goods.made(player.server, last);
-        ItemStack good = made.isEmpty() ? Goods.gold(1) : made.get(0).worth(1 + route.stops.size());
+        ItemStack good = made.isEmpty() ? new ItemStack(ModItems.coin(Coin.GOLD)) : made.get(0).worth(1 + route.stops.size());
         Component name = good.getHoverName();
         int amount = good.getCount();
         player.getInventory().placeItemBackInInventory(good);
@@ -171,7 +172,7 @@ public final class Trade {
                 land.relation(player.getUUID()).change(1);
             }
         }
-        player.sendSystemMessage(Component.translatable("message.colonydynasty.caravan", last.name, gold, name, amount).withStyle(ChatFormatting.GOLD));
+        player.sendSystemMessage(Component.translatable("message.colonydynasty.caravan", last.name, Money.gold(gold), name, amount).withStyle(ChatFormatting.GOLD));
     }
 
     // ---- 원정과 항해 ----
@@ -195,7 +196,7 @@ public final class Trade {
         for (Voyage.Kind kind : List.of(Voyage.Kind.TREK, Voyage.Kind.SAIL)) {
             for (int reach = 1; reach <= Voyage.REACHES; reach++) {
                 int gold = Voyage.gold(kind, reach);
-                acts.add(Act.of(kind.key() + "_" + reach, why != null ? why : CourtService.gold(player) < gold ? Act.why("gold", gold) : null, gold, Voyage.days(reach)));
+                acts.add(Act.of(kind.key() + "_" + reach, why != null ? why : CourtService.gold(player) < gold ? Act.why("gold", Money.gold(gold)) : null, Money.gold(gold), Voyage.days(reach)));
             }
         }
         return acts;
@@ -294,7 +295,7 @@ public final class Trade {
                 case GOLD -> {
                     int gold = 4 + voyage.reach() * (4 + random.nextInt(5));
                     Wars.gold(player, gold);
-                    detail = gold;
+                    detail = Money.gold(gold);
                 }
                 case GOODS -> {
                     Goods.Specialty good = Goods.any(server, random);
