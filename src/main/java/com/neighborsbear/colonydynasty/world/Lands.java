@@ -96,9 +96,11 @@ public final class Lands {
                     land.style = plan.style;
                     land.searched = plan.searched;
                     land.plots.addAll(plan.plots);
-                    if (plan.market != null) {
-                        // 마을이 자라도 무역소 위에는 짓지 않는다
-                        ChunkPos.rangeClosed(new ChunkPos(plan.market.minX() >> 4, plan.market.minZ() >> 4), new ChunkPos(plan.market.maxX() >> 4, plan.market.maxZ() >> 4))
+                    land.start = plan.start;
+                    land.known = plan.start;
+                    for (BoundingBox spot : plan.spots()) {
+                        // 마을이 자라도 무역소와 부두 위에는 짓지 않는다
+                        ChunkPos.rangeClosed(new ChunkPos(spot.minX() >> 4, spot.minZ() >> 4), new ChunkPos(spot.maxX() >> 4, spot.maxZ() >> 4))
                                 .forEach(c -> land.claimed.add(c.toLong()));
                     }
                 }
@@ -317,7 +319,7 @@ public final class Lands {
 
     /** 열흘에 한 번, 아는 이웃 가운데 하나가 가까운 약한 이웃을 삼킬 수 있다. */
     private static void conquest(MinecraftServer server, WorldData data, Random random) {
-        List<Land> free = data.lands.values().stream().filter(l -> l.known && !l.ruined && l.owner == null && l.liege == null).toList();
+        List<Land> free = data.lands.values().stream().filter(l -> l.known && !l.ruined && !l.start && l.owner == null && l.liege == null).toList();
         if (free.size() < 2 || random.nextDouble() > 0.25) {
             return;
         }

@@ -227,7 +227,7 @@ public final class Wars {
                 continue;
             }
             double own = strength(player);
-            data.lands.values().stream().filter(l -> l.known && !l.ruined && l.owner == null && l.relation(player.getUUID()).opinion <= -60
+            data.lands.values().stream().filter(l -> l.known && !l.ruined && !l.start && l.owner == null && l.relation(player.getUUID()).opinion <= -60
                     && l.relation(player.getUUID()).truce <= today && Lands.distance(player, l) < 4000 && strength(data, l) > own * 0.5 && RANDOM.nextDouble() < 0.12)
                     .findFirst().ifPresent(l -> declare(player, l, true));
         }

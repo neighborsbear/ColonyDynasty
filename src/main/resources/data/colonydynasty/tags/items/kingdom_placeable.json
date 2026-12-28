@@ -1,0 +1,31 @@
+{
+  "values": [
+    "minecraft:item_frame",
+    "minecraft:glow_item_frame",
+    "minecraft:painting",
+    {
+      "id": "exposure:photograph_frame",
+      "required": false
+    },
+    {
+      "id": "exposure:photograph",
+      "required": false
+    },
+    {
+      "id": "exposure:aged_photograph",
+      "required": false
+    },
+    {
+      "id": "camera:image",
+      "required": false
+    },
+    {
+      "id": "camera:image_frame",
+      "required": false
+    },
+    {
+      "id": "caughtoncamera:photo_frame",
+      "required": false
+    }
+  ]
+}

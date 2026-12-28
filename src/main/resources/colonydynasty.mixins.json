@@ -9,6 +9,7 @@
     "CitizenDataMixin",
     "CitizenSkillHandlerMixin",
     "CreateColonyMixin",
+    "KingdomMixin",
     "McaSpawnMixin",
     "McaVillageMixin",
     "ReproductionManagerMixin",

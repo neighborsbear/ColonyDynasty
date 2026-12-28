@@ -1,5 +1,6 @@
 package com.neighborsbear.colonydynasty.mixin;
 
+import com.neighborsbear.colonydynasty.world.Kingdom;
 import com.neighborsbear.colonydynasty.world.Settlements;
 import net.minecraft.core.Holder;
 import net.minecraft.core.RegistryAccess;
@@ -26,7 +27,9 @@ public abstract class StructureMixin {
     private void colonydynasty$settle(RegistryAccess registries, ChunkGenerator generator, BiomeSource biomes, RandomState random, StructureTemplateManager templates, long seed,
                                       ChunkPos chunk, int references, LevelHeightAccessor heights, Predicate<Holder<Biome>> valid, CallbackInfoReturnable<StructureStart> callback) {
         StructureStart start = callback.getReturnValue();
-        if (start.isValid() && Settlements.replaces(registries, (Structure) (Object) this)) {
+        if (start.isValid() && Kingdom.crowds(generator, (Structure) (Object) this, chunk)) {
+            callback.setReturnValue(StructureStart.INVALID_START);
+        } else if (start.isValid() && Settlements.replaces(registries, (Structure) (Object) this)) {
             callback.setReturnValue(Settlements.replace(registries, start, generator, random, seed, chunk, references, heights));
         }
     }

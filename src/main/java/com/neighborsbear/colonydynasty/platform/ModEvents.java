@@ -47,6 +47,7 @@ public final class ModEvents {
         bus.addListener(ModEvents::onInteract);
         bus.addListener((ServerStoppedEvent event) -> PlayerService.clear());
         world(bus);
+        KingdomEvents.register(bus);
         // 다른 모드가 죽음을 취소할 수 있으므로 마지막에 듣는다
         bus.addListener(EventPriority.LOWEST, (LivingDeathEvent event) -> {
             if (event.getEntity() instanceof ServerPlayer player) {

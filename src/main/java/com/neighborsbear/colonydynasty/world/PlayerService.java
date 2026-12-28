@@ -298,6 +298,7 @@ public final class PlayerService {
     public static void clear() {
         Followers.clear();
         Lands.clear();
+        Kingdom.clear();
         Villages.clear();
         Market.clear();
         Nations.clear();
@@ -330,6 +331,7 @@ public final class PlayerService {
             }
         }
         Villages.tick(server);
+        Kingdom.tick(server);
         Nations.tick(server);
         Lands.mark();
         Wars.tick(server);
