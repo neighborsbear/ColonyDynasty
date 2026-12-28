@@ -26,8 +26,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -201,7 +199,7 @@ public final class Realm {
             case YIELD -> rebel ? null : hidden;
             case LEAVE -> !member ? hidden : rebel ? why("rebellion") : null;
             case ACCEPT -> petition == null ? hidden : petition.kind() != Petition.Kind.GOLD ? null
-                    : online(server, target) == null ? why("away") : CourtService.gold(actor) < ModConfig.grantGold() ? why("gold", ModConfig.grantGold()) : null;
+                    : online(server, target) == null ? why("away") : CourtService.gold(actor) < ModConfig.grantGold() ? why("gold", Money.gold(ModConfig.grantGold())) : null;
             case REFUSE -> petition == null ? hidden : null;
             case APPOINT -> !member || minister(colony, target) ? hidden : rebel ? why("rebellion") : null;
             case DISMISS -> minister(colony, target) ? null : hidden;
@@ -358,7 +356,7 @@ public final class Realm {
         }
         long wait = data.roles.get(actor.getUUID()).truce - now(actor.server);
         return !data.roles.get(target).mortal ? why("immortal") : online(actor.server, target) == null ? why("away")
-                : wait > 0 ? why("lying_low", days(wait)) : CourtService.gold(actor) < MURDER_GOLD ? why("gold", MURDER_GOLD) : null;
+                : wait > 0 ? why("lying_low", days(wait)) : CourtService.gold(actor) < MURDER_GOLD ? why("gold", Money.gold(MURDER_GOLD)) : null;
     }
 
     static double odds(DynastyData data, IColony colony, UUID actor, UUID target) {
@@ -427,7 +425,7 @@ public final class Realm {
             }
             case GOLD -> {
                 CourtService.pay(king, ModConfig.grantGold());
-                online(king.server, asker).getInventory().placeItemBackInInventory(new ItemStack(Items.GOLD_INGOT, ModConfig.grantGold()));
+                Wars.gold(online(king.server, asker), ModConfig.grantGold());
             }
             case OFFICE -> {
                 rank(colony, asker, account(king.server, colony, asker), colony.getPermissions().getRankOfficer());

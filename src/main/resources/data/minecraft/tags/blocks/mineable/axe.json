@@ -1,6 +1,7 @@
 {
   "replace": false,
   "values": [
-    "colonydynasty:throne"
+    "colonydynasty:throne",
+    "colonydynasty:exchange_counter"
   ]
 }

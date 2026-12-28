@@ -225,6 +225,8 @@ public class WorldData extends SavedData {
         land.guildSearched = t.getInt("guildSearched");
         land.stable = t.contains("stable") ? readPlot(t.getCompound("stable")) : null;
         land.stableSearched = t.getInt("stableSearched");
+        land.exchange = t.contains("exchange") ? readPlot(t.getCompound("exchange")) : null;
+        land.exchangeSearched = t.getInt("exchangeSearched");
         each(t, "relations", r -> {
             Relation relation = new Relation(r.getInt("opinion"));
             relation.allied = r.getBoolean("allied");
@@ -432,6 +434,10 @@ public class WorldData extends SavedData {
             t.put("stable", writePlot(land.stable, new CompoundTag()));
         }
         t.putInt("stableSearched", land.stableSearched);
+        if (land.exchange != null) {
+            t.put("exchange", writePlot(land.exchange, new CompoundTag()));
+        }
+        t.putInt("exchangeSearched", land.exchangeSearched);
         t.put("relations", list(land.relations.entrySet(), (entry, r) -> {
             Relation relation = entry.getValue();
             r.putUUID("player", entry.getKey());

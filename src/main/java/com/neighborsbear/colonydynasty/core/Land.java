@@ -115,6 +115,9 @@ public final class Land {
     /** 말 상인의 마구간. 길드처럼 다른 건물의 차례에는 들지 않는다. 없으면 null. */
     public Plot stable;
     public int stableSearched;
+    /** 환전소. 없으면 null. */
+    public Plot exchange;
+    public int exchangeSearched;
     /** 플레이어가 블록을 놓은 청크. 여기에는 새 건물을 짓지 않는다. */
     public final Set<Long> claimed = new HashSet<>();
     /** 플레이어와 얽혀 고정된 사람과 그 자리. 이들만 가계도의 진짜 사람이다. */
@@ -143,6 +146,9 @@ public final class Land {
         }
         if (stable != null) {
             all.add(stable);
+        }
+        if (exchange != null) {
+            all.add(exchange);
         }
         return all;
     }

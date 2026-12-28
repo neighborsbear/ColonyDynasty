@@ -41,6 +41,8 @@ public class VillagePlan extends StructurePiece implements PieceBeardifierModifi
     final Land.Plot guild;
     /** 말 상인의 마구간. 없으면 null. */
     final Land.Plot stable;
+    /** 환전소. 없으면 null. */
+    final Land.Plot exchange;
     /** 다른 모드의 무역소가 선 자리. 없으면 null. */
     final BoundingBox market;
     /** 시작 왕국의 부두. 없으면 null. */
@@ -63,6 +65,7 @@ public class VillagePlan extends StructurePiece implements PieceBeardifierModifi
         plots = List.copyOf(land.plots);
         guild = land.guild;
         stable = land.stable;
+        exchange = land.exchange;
     }
 
     public VillagePlan(CompoundTag tag) {
@@ -81,6 +84,7 @@ public class VillagePlan extends StructurePiece implements PieceBeardifierModifi
         WorldData.each(tag, "plots", p -> plots.add(WorldData.readPlot(p)));
         guild = tag.contains("guild") ? WorldData.readPlot(tag.getCompound("guild")) : null;
         stable = tag.contains("stable") ? WorldData.readPlot(tag.getCompound("stable")) : null;
+        exchange = tag.contains("exchange") ? WorldData.readPlot(tag.getCompound("exchange")) : null;
     }
 
     /** 터를 정하지 못한 자리. 번호를 맞추려고 남겨 둔 것이라 세상에는 없다. */
@@ -113,6 +117,9 @@ public class VillagePlan extends StructurePiece implements PieceBeardifierModifi
         }
         if (stable != null) {
             tag.put("stable", WorldData.writePlot(stable, new CompoundTag()));
+        }
+        if (exchange != null) {
+            tag.put("exchange", WorldData.writePlot(exchange, new CompoundTag()));
         }
         writeBox(tag, "market", market);
         writeBox(tag, "harbor", harbor);
@@ -150,7 +157,7 @@ public class VillagePlan extends StructurePiece implements PieceBeardifierModifi
                 road(level, middleX(from), middleZ(from), middleX(to), middleZ(to), box);
             }
         }
-        Stream.of(guild, stable).filter(Objects::nonNull).forEach(mark -> plots.stream().filter(p -> !missing(p)).min(Comparator.comparingDouble(p -> apart(mark, p)))
+        Stream.of(guild, stable, exchange).filter(Objects::nonNull).forEach(mark -> plots.stream().filter(p -> !missing(p)).min(Comparator.comparingDouble(p -> apart(mark, p)))
                 .ifPresent(p -> road(level, middleX(mark), middleZ(mark), middleX(p), middleZ(p), box)));
         for (BoundingBox spot : spots()) {
             double mx = (spot.minX() + spot.maxX()) / 2.0;
@@ -183,7 +190,7 @@ public class VillagePlan extends StructurePiece implements PieceBeardifierModifi
                 int x = px;
                 int z = pz;
                 if (Math.hypot(px - ax - along * (bx - ax), pz - az - along * (bz - az)) > width || spots().stream().anyMatch(s -> s.intersects(x, z, x, z))
-                        || guild != null && guild.overlaps(x, z, 1, 1, 0) || stable != null && stable.overlaps(x, z, 1, 1, 0) || plots.stream().anyMatch(p -> p.overlaps(x, z, 1, 1, 0))) {
+                        || guild != null && guild.overlaps(x, z, 1, 1, 0) || stable != null && stable.overlaps(x, z, 1, 1, 0) || exchange != null && exchange.overlaps(x, z, 1, 1, 0) || plots.stream().anyMatch(p -> p.overlaps(x, z, 1, 1, 0))) {
                     continue;
                 }
                 pos.set(px, level.getHeight(Heightmap.Types.WORLD_SURFACE_WG, px, pz) - 1, pz);

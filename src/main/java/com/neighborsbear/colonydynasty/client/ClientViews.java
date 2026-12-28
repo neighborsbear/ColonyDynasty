@@ -58,6 +58,20 @@ public final class ClientViews {
                     mc.setScreen(new BoardScreen(tag));
                 }
             }
+            case "shop" -> {
+                if (mc.screen instanceof ShopScreen screen) {
+                    screen.update(tag);
+                } else {
+                    mc.setScreen(new ShopScreen(tag));
+                }
+            }
+            case "exchange" -> {
+                if (mc.screen instanceof ExchangeScreen screen) {
+                    screen.update(tag);
+                } else {
+                    mc.setScreen(new ExchangeScreen(tag));
+                }
+            }
             case "close" -> {
                 if (mc.screen instanceof BoardScreen) {
                     mc.setScreen(null);

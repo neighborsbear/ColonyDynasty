@@ -22,7 +22,7 @@ public final class Haul {
     }
 
     /**
-     * 묶음 하나를 사들이는 값(금괴).
+     * 묶음 하나를 사들이는 값(금화).
      *
      * @param value    나는 곳에서의 값
      * @param lack     그 마을에 가장 모자란 것인지

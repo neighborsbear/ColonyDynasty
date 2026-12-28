@@ -71,7 +71,7 @@ public final class Rivals {
 
     static Component news(ServerPlayer player, Rivalry rivalry) {
         UUID me = player.getUUID();
-        Component stake = Component.translatable("stake.colonydynasty." + rivalry.stake.key(), Rivalry.GOLD);
+        Component stake = Component.translatable("stake.colonydynasty." + rivalry.stake.key(), Money.gold(Rivalry.GOLD));
         return switch (rivalry.state) {
             case ASKED -> Component.translatable("text.colonydynasty.rival_" + (rivalry.attacker.equals(me) ? "asked" : "asks"), stake);
             case WAR -> Component.translatable("text.colonydynasty.rival_war", String.format("%+d", rivalry.score(me)), stake);
@@ -93,13 +93,13 @@ public final class Rivals {
         if (rivalry == null || rivalry.state == Rivalry.State.TRUCE) {
             for (Rivalry.Stake stake : Rivalry.Stake.values()) {
                 acts.add(Act.of("challenge_" + stake.key(), rivalry != null ? Act.why("truce_with", Math.max(1, rivalry.until - Stories.day(player.server)))
-                        : fighting(data, me, other) ? Act.why("other_war") : stakes(player.server, me, other, stake), Rivalry.GOLD));
+                        : fighting(data, me, other) ? Act.why("other_war") : stakes(player.server, me, other, stake), Money.gold(Rivalry.GOLD)));
             }
         } else if (rivalry.state == Rivalry.State.ASKED) {
             if (rivalry.attacker.equals(me)) {
                 acts.add(Act.of("challenge_withdraw", null));
             } else {
-                acts.add(Act.grave("challenge_accept", away != null ? away : fighting(data, me, other) ? Act.why("other_war") : ready(player, other, rivalry.stake), Rivalry.GOLD));
+                acts.add(Act.grave("challenge_accept", away != null ? away : fighting(data, me, other) ? Act.why("other_war") : ready(player, other, rivalry.stake), Money.gold(Rivalry.GOLD)));
                 acts.add(Act.of("challenge_refuse", null));
             }
         } else {
@@ -136,7 +136,7 @@ public final class Rivals {
         Component why = stakes(player.server, player.getUUID(), other, stake);
         ServerPlayer rival = Realm.online(player.server, other);
         return why != null || stake != Rivalry.Stake.GOLD ? why
-                : CourtService.gold(player) < Rivalry.GOLD ? Act.why("gold", Rivalry.GOLD) : Act.need(rival != null && CourtService.gold(rival) >= Rivalry.GOLD, "rival_gold", Rivalry.GOLD);
+                : CourtService.gold(player) < Rivalry.GOLD ? Act.why("gold", Money.gold(Rivalry.GOLD)) : Act.need(rival != null && CourtService.gold(rival) >= Rivalry.GOLD, "rival_gold", Money.gold(Rivalry.GOLD));
     }
 
     static Result act(ServerPlayer player, UUID other, String act) {
@@ -185,7 +185,7 @@ public final class Rivals {
 
     private static void ask(MinecraftServer server, Rivalry rivalry) {
         tell(server, rivalry.defender, link(Component.translatable("message.colonydynasty.challenge", Realm.nameOfPlayer(server, rivalry.attacker),
-                Component.translatable("stake.colonydynasty." + rivalry.stake.key(), Rivalry.GOLD))));
+                Component.translatable("stake.colonydynasty." + rivalry.stake.key(), Money.gold(Rivalry.GOLD)))));
     }
 
     /** 접속한 왕에게 답하지 않은 신청을 알린다. */
@@ -375,7 +375,7 @@ public final class Rivals {
         prestige(server, winner, true);
         prestige(server, loser, false);
         Stories.tell(server, "rival_won", won, lost);
-        both(server, rivalry, Component.translatable("message.colonydynasty.rival_won", won, lost, Component.translatable("stake.colonydynasty." + rivalry.stake.key(), Rivalry.GOLD))
+        both(server, rivalry, Component.translatable("message.colonydynasty.rival_won", won, lost, Component.translatable("stake.colonydynasty." + rivalry.stake.key(), Money.gold(Rivalry.GOLD)))
                 .withStyle(ChatFormatting.LIGHT_PURPLE));
     }
 

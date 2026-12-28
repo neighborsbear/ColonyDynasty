@@ -5,6 +5,7 @@ import com.neighborsbear.colonydynasty.core.CourtEvent.Choice;
 import com.neighborsbear.colonydynasty.core.CourtEvent.Effect;
 import com.neighborsbear.colonydynasty.platform.BaseScreen;
 import com.neighborsbear.colonydynasty.platform.Net;
+import com.neighborsbear.colonydynasty.world.Money;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -133,7 +134,7 @@ public final class CourtScreen extends BaseScreen {
     private static Component price(Choice choice) {
         MutableComponent line = Component.empty();
         if (choice.gold() > 0) {
-            line.append(Component.translatable("gui.colonydynasty.court.gold", choice.gold()));
+            line.append(Component.translatable("gui.colonydynasty.court.gold", Money.gold(choice.gold())));
         }
         if (choice.chance() < 1) {
             line.append(choice.gold() > 0 ? "  " : "").append(Component.translatable("gui.colonydynasty.court.chance", Math.round(choice.chance() * 100)));

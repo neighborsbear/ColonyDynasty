@@ -113,7 +113,7 @@ public final class Settlements {
         return null;
     }
 
-    /** 모험가 길드나 마구간을 plaza 옆이나 마을 한가운데와 가까운 빈터에 세운다. 터가 없으면 null이고, 길드라면 그때는 선술집이 겸한다. */
+    /** 모험가 길드, 마구간, 환전소를 plaza 옆이나 마을 한가운데와 가까운 빈터에 세운다. 터가 없으면 null이고, 길드라면 그때는 선술집이 겸한다. */
     private static VillageHouse landmark(String kind, ServerLevel level, Land land, BoundingBox harbor, BlockPos plaza, Terrain terrain, int rotation) {
         Villages.Size size = Villages.size(level, land.style, kind, 1, rotation);
         Land.Plot plot = plaza == null ? null : beside(land, harbor, plaza, terrain, kind, size, rotation);
@@ -132,6 +132,8 @@ public final class Settlements {
         plot.level = 1;
         if (kind.equals(Stable.KIND)) {
             land.stable = plot;
+        } else if (kind.equals(ExchangeHouse.KIND)) {
+            land.exchange = plot;
         } else {
             land.guild = plot;
         }
@@ -219,6 +221,12 @@ public final class Settlements {
                 } else if (harbor != null) {
                     return List.of();
                 }
+            }
+        }
+        if (!houses.isEmpty() && Exchange.trades(land)) {
+            VillageHouse exchange = landmark(ExchangeHouse.KIND, level, land, harbor, null, terrain, Villages.rotation(land));
+            if (exchange != null) {
+                houses.add(exchange);
             }
         }
         if (!houses.isEmpty() && Horses.trades(land)) {

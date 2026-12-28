@@ -7,6 +7,7 @@ import com.neighborsbear.colonydynasty.world.Goods;
 import com.neighborsbear.colonydynasty.world.Lands;
 import com.neighborsbear.colonydynasty.world.Guilds;
 import com.neighborsbear.colonydynasty.world.PlayerService;
+import com.neighborsbear.colonydynasty.world.Money;
 import com.neighborsbear.colonydynasty.world.Portraits;
 import com.neighborsbear.colonydynasty.world.Residents;
 import com.neighborsbear.colonydynasty.world.Rivals;
@@ -61,7 +62,10 @@ public final class ModEvents {
                     Portraits.onPhoto(player, Photos.photo(event));
                 }
             });
-            bus.addListener((ItemTooltipEvent event) -> Portraits.describe(event.getItemStack(), event.getToolTip()));
+            bus.addListener((ItemTooltipEvent event) -> {
+                Portraits.describe(event.getItemStack(), event.getToolTip());
+                Money.describe(event.getItemStack(), event.getToolTip());
+            });
         }
         KingdomEvents.register(bus);
         // 다른 모드가 죽음을 취소할 수 있으므로 마지막에 듣는다

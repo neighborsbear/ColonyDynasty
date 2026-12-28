@@ -20,7 +20,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.HitResult;
@@ -429,8 +428,8 @@ public final class Secrets {
 
     /** @param rumor 이만큼에 한 번은 이야기도 들려준다. 0이면 없다 */
     private static Component pay(ServerPlayer player, Secret secret, Townsman contact, int emeralds, int rumor) {
-        player.getInventory().placeItemBackInInventory(new ItemStack(Items.EMERALD, emeralds));
-        Component said = text("paid", emeralds);
+        Money.give(player, Money.emeralds(emeralds));
+        Component said = text("paid", Money.text(Money.emeralds(emeralds)));
         if (rumor > 0 && RANDOM.nextInt(rumor) == 0) {
             said = said.copy().append(" ").append(Rumors.pick(player, RANDOM));
         }

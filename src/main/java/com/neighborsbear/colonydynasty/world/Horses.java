@@ -220,7 +220,7 @@ public final class Horses {
     public static void look(ServerPlayer player, AbstractHorse horse) {
         LOOKED.put(player.getUUID(), horse.getUUID());
         player.sendSystemMessage(Component.translatable("text.colonydynasty.horse", horse.getType().getDescription(), number(speed(horse)), number(jump(horse)),
-                Math.round(horse.getMaxHealth() / 2), price(horse)).withStyle(ChatFormatting.GOLD).append(Texts.button("horse_buy", "/dynasty horse")));
+                Math.round(horse.getMaxHealth() / 2), Money.gold(price(horse))).withStyle(ChatFormatting.GOLD).append(Texts.button("horse_buy", "/dynasty horse")));
     }
 
     private static String number(double value) {
@@ -250,7 +250,7 @@ public final class Horses {
         }
         int price = price(horse);
         if (CourtService.gold(player) < price) {
-            return fail(player, Component.translatable("why.colonydynasty.gold", price));
+            return fail(player, Component.translatable("why.colonydynasty.gold", Money.gold(price)));
         }
         horse.getPersistentData().remove(SALE);
         horse.tameWithName(player);
@@ -271,7 +271,7 @@ public final class Horses {
         relation.change(1);
         data.setDirty();
         horse.playSound(SoundEvents.VILLAGER_YES, 1, 1);
-        player.sendSystemMessage(Component.translatable("text.colonydynasty.horse_bought", horse.getType().getDescription(), price).withStyle(ChatFormatting.GREEN));
+        player.sendSystemMessage(Component.translatable("text.colonydynasty.horse_bought", horse.getType().getDescription(), Money.gold(price)).withStyle(ChatFormatting.GREEN));
         return true;
     }
 
