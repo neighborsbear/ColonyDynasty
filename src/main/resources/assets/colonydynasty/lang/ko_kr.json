@@ -919,6 +919,8 @@
   "why.colonydynasty.truce_with": "%s일 더 기다려야 한다.",
   "why.colonydynasty.other_war": "둘 가운데 한 명이 벌써 다른 왕과 싸우고 있다.",
   "why.colonydynasty.same_nation": "같은 국가에 속해 있다.",
+  "why.colonydynasty.no_colonies": "이곳에서는 플레이어가 정착지를 세울 수 없다.",
+  "why.colonydynasty.no_lands": "이곳에서는 플레이어가 이웃을 다스릴 수 없다.",
   "why.colonydynasty.both_lands": "둘 다 다스리는 이웃이 있어야 한다.",
   "why.colonydynasty.both_nations": "둘 다 국가를 세웠어야 한다.",
   "why.colonydynasty.rival_gold": "상대가 금괴 %s개를 갖고 있지 않다.",

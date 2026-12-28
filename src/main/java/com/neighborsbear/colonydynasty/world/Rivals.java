@@ -125,7 +125,7 @@ public final class Rivals {
         }
         return switch (stake) {
             case GOLD -> null;
-            case LAND -> Act.need(!Nations.lands(data, a).isEmpty() && !Nations.lands(data, b).isEmpty(), "both_lands");
+            case LAND -> !ModConfig.playerKings() ? Act.why("no_lands") : Act.need(!Nations.lands(data, a).isEmpty() && !Nations.lands(data, b).isEmpty(), "both_lands");
             case NATION -> Act.need(data.nations.containsKey(a) && data.nations.containsKey(b), "both_nations");
         };
     }
@@ -347,7 +347,7 @@ public final class Rivals {
         String won = Realm.nameOfPlayer(server, winner);
         String lost = Realm.nameOfPlayer(server, loser);
         rest(server, rivalry, TRUCE);
-        if (rivalry.stake == Rivalry.Stake.LAND) {
+        if (rivalry.stake == Rivalry.Stake.LAND && ModConfig.playerKings()) {
             Nations.lands(data, loser).stream().max(Comparator.comparingInt((Land l) -> l.scale.ordinal()).thenComparingDouble(l -> l.people)).ifPresent(land -> {
                 land.owner = winner;
                 land.taxed = Stories.day(server);

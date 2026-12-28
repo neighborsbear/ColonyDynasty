@@ -33,6 +33,7 @@ import com.neighborsbear.colonydynasty.world.Archive;
 import com.neighborsbear.colonydynasty.world.CourtService;
 import com.neighborsbear.colonydynasty.world.DynastyData;
 import com.neighborsbear.colonydynasty.world.DynastyService;
+import com.neighborsbear.colonydynasty.world.DynastyService.Result;
 import com.neighborsbear.colonydynasty.world.Looks;
 import com.neighborsbear.colonydynasty.world.PersonHolder;
 import com.neighborsbear.colonydynasty.world.PlayerService;
@@ -783,6 +784,26 @@ public class DynastyGameTests {
             s.check(Realm.led(s.data, s.player, s.colony) == lion, "The old king lost the house");
             Realm.enthrone(s.data, s.colony, wolf, s.player, false);
             s.check(Realm.isKing(s.player, s.colony) && s.house() == lion && Citizens.canManage(guest, s.colony), "The abdication failed");
+
+            // 왕이 되지 못하게 막아 두면 왕위가 다른 플레이어에게 가지 않는다. 세우는 것은 따로 막는다
+            s.data.roles.get(s.player.getUUID()).mortal = true;
+            s.data.roles.get(id).truce = 0;
+            ModConfig.setRebellion(true);
+            ModConfig.setPlayerKings(false);
+            boolean founds = Realm.mayFound(guest);
+            ModConfig.setPlayerFounding(false);
+            boolean blocked = !Realm.mayFound(guest);
+            ModConfig.setPlayerFounding(true);
+            Result abdicated = Realm.act(s.player, s.colony, id, RealmDeed.ABDICATE);
+            Result named = Realm.act(s.player, s.colony, id, RealmDeed.SUCCESSOR);
+            Result rebelled = Realm.act(guest, s.colony, id, RealmDeed.REBEL);
+            ModConfig.setPlayerKings(true);
+            ModConfig.setRebellion(false);
+            s.refused(abdicated);
+            s.refused(named);
+            s.refused(rebelled);
+            s.check(founds && blocked && Realm.isKing(s.player, s.colony), "The throne changed hands although it is turned off");
+            s.data.roles.get(s.player.getUUID()).mortal = false;
 
             // 떠나고 추방한다
             s.ok(Realm.act(s.player, s.colony, id, RealmDeed.BANISH));

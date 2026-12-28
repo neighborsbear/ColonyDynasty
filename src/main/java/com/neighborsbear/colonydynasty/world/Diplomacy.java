@@ -46,8 +46,10 @@ public final class Diplomacy {
         long today = Stories.day(player.server);
         War war = relation.war;
         if (war != null && war.fallen) {
-            acts.add(Act.grave("annex", null));
-            acts.add(Act.of("tribute", null));
+            if (ModConfig.playerKings()) {
+                acts.add(Act.grave("annex", null));
+                acts.add(Act.of("tribute", null));
+            }
             acts.add(Act.of("spare", null));
             acts.add(Act.grave("raze", null));
             return acts;
