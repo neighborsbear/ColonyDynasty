@@ -13,6 +13,7 @@
     "McaSpawnMixin",
     "McaVillageMixin",
     "ReproductionManagerMixin",
+    "StablemasterMixin",
     "StructureMixin",
     "TradePostMixin"
   ],

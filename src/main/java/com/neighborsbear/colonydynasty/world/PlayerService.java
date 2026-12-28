@@ -300,6 +300,8 @@ public final class PlayerService {
         Lands.clear();
         Kingdom.clear();
         Villages.clear();
+        Horses.clear();
+        StableCare.clear();
         Market.clear();
         Nations.clear();
         Travelers.clear();

@@ -1,6 +1,7 @@
 package com.neighborsbear.colonydynasty.platform;
 
 import com.neighborsbear.colonydynasty.ColonyDynasty;
+import com.neighborsbear.colonydynasty.world.Horses;
 import com.neighborsbear.colonydynasty.world.Kingdom;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
@@ -12,6 +13,7 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.animal.horse.AbstractHorse;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.decoration.HangingEntity;
 import net.minecraft.world.entity.decoration.ItemFrame;
@@ -91,6 +93,27 @@ final class KingdomEvents {
                 event.setCanceled(true);
                 event.setCancellationResult(InteractionResult.FAIL);
                 refuse(player);
+            }
+        });
+        // 마구간의 말은 마을이 깨어날 때 장부에서 다시 나온다. 저장된 것까지 돌아오면 두 마리가 된다
+        bus.addListener(EventPriority.HIGH, (EntityJoinLevelEvent event) -> {
+            if (event.loadedFromDisk() && Horses.forSale(event.getEntity())) {
+                event.setCanceled(true);
+            }
+        });
+        // 사기 전에는 먹이거나 타거나 끌 수 없다
+        bus.addListener(EventPriority.HIGHEST, (PlayerInteractEvent.EntityInteract event) -> {
+            if (event.getEntity() instanceof ServerPlayer player && Horses.forSale(event.getTarget())) {
+                event.setCanceled(true);
+                event.setCancellationResult(InteractionResult.SUCCESS);
+                if (event.getHand() == InteractionHand.MAIN_HAND) {
+                    Horses.look(player, (AbstractHorse) event.getTarget());
+                }
+            }
+        });
+        bus.addListener(EventPriority.HIGHEST, (AttackEntityEvent event) -> {
+            if (Horses.forSale(event.getTarget())) {
+                event.setCanceled(true);
             }
         });
         bus.addListener((EntityJoinLevelEvent event) -> {

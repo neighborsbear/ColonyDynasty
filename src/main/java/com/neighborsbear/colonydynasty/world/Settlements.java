@@ -113,24 +113,29 @@ public final class Settlements {
         return null;
     }
 
-    /** 모험가 길드를 부두 광장이나 마을 한가운데와 가까운 빈터에 세운다. 터가 없으면 null이고, 그때는 선술집이 길드를 겸한다. */
-    private static VillageHouse guild(ServerLevel level, Land land, BoundingBox harbor, BlockPos plaza, Terrain terrain, int rotation) {
-        Villages.Size size = Villages.size(level, land.style, GuildHouse.KIND, 1, rotation);
-        Land.Plot plot = plaza == null ? null : beside(land, harbor, plaza, terrain, GuildHouse.KIND, size, rotation);
+    /** 모험가 길드나 마구간을 plaza 옆이나 마을 한가운데와 가까운 빈터에 세운다. 터가 없으면 null이고, 길드라면 그때는 선술집이 겸한다. */
+    private static VillageHouse landmark(String kind, ServerLevel level, Land land, BoundingBox harbor, BlockPos plaza, Terrain terrain, int rotation) {
+        Villages.Size size = Villages.size(level, land.style, kind, 1, rotation);
+        Land.Plot plot = plaza == null ? null : beside(land, harbor, plaza, terrain, kind, size, rotation);
         for (int number = 0; plot == null && number < 2 * Villages.SITES; number++) {
             int slope = number < Villages.SITES ? SLOPE : 2 * SLOPE;
             int[] corner = Villages.corner(land, number % Villages.SITES, size.width(), size.depth());
             Integer y = free(land, harbor, corner, size.width(), size.depth()) ? terrain.flat(corner[0], corner[1], size.width(), size.depth(), slope) : null;
             if (y != null && Math.abs(y - land.y) <= 2 * slope) {
-                plot = new Land.Plot(GuildHouse.KIND, corner[0], y, corner[1], size.width(), size.depth(), rotation);
+                plot = new Land.Plot(kind, corner[0], y, corner[1], size.width(), size.depth(), rotation);
             }
         }
         if (plot == null) {
             return null;
         }
-        land.guild = GuildHouse.facing(plot, plaza == null ? land.x : plaza.getX(), plaza == null ? land.z : plaza.getZ());
-        land.guild.level = 1;
-        return new VillageHouse(land.guild, land.style, size.height());
+        plot = GuildHouse.facing(plot, plaza == null ? land.x : plaza.getX(), plaza == null ? land.z : plaza.getZ());
+        plot.level = 1;
+        if (kind.equals(Stable.KIND)) {
+            land.stable = plot;
+        } else {
+            land.guild = plot;
+        }
+        return new VillageHouse(plot, land.style, size.height());
     }
 
     private static boolean free(Land land, BoundingBox harbor, int[] corner, int width, int depth) {
@@ -208,12 +213,19 @@ public final class Settlements {
             }
             if (kind.equals("tavern") && land.guild == null && Guilds.grand(land)) {
                 BlockPos plaza = harbor == null ? null : kingdom.harbor().at(-Kingdom.INLAND, 0, 0);
-                VillageHouse guild = guild(level, land, harbor, plaza, terrain, rotation);
+                VillageHouse guild = landmark(GuildHouse.KIND, level, land, harbor, plaza, terrain, rotation);
                 if (guild != null) {
                     houses.add(guild);
                 } else if (harbor != null) {
                     return List.of();
                 }
+            }
+        }
+        if (!houses.isEmpty() && Horses.trades(land)) {
+            // 없어도 되는 건물이라 다른 건물이 모두 선 뒤에 남은 터를 쓴다. 터가 없으면 마을이 깨어난 뒤에 다시 찾는다
+            VillageHouse stable = landmark(Stable.KIND, level, land, harbor, null, terrain, Villages.rotation(land));
+            if (stable != null) {
+                houses.add(stable);
             }
         }
         ColonyDynasty.LOGGER.debug("Laid out a {} at {}: {}", land.scale, chunk, land.plots.stream().map(p -> p.kind + p.level + "@" + p.x + "," + p.y + "," + p.z + " " + p.width + "x" + p.depth).toList());

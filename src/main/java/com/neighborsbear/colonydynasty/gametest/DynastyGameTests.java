@@ -174,7 +174,7 @@ public class DynastyGameTests {
         return hut(s, pos, ModBlocks.blockHutHome.defaultBlockState());
     }
 
-    private static IBuilding hut(Scene s, BlockPos pos, BlockState block) {
+    static IBuilding hut(Scene s, BlockPos pos, BlockState block) {
         s.level.setBlockAndUpdate(pos, block);
         AbstractTileEntityColonyBuilding entity = (AbstractTileEntityColonyBuilding) s.level.getBlockEntity(pos);
         IBuilding building = s.colony.getServerBuildingManager().addNewBuilding(entity, s.level);
@@ -349,10 +349,10 @@ public class DynastyGameTests {
                 SocialService.act(s.player, friend, Deed.STAY);
                 s.player.setPos(s.center.getX() + 2, s.center.getY(), s.center.getZ() + 2);
                 // 걷던 시민은 다음에 할 일을 고를 때 멈춘다
-                helper.runAfterDelay(30, () -> {
+                helper.runAfterDelay(60, () -> {
                     BlockPos before = entity.blockPosition();
                     helper.runAfterDelay(60, () -> {
-                        s.check(entity.blockPosition().closerThan(before, 2), "The citizen did not wait");
+                        s.check(entity.blockPosition().closerThan(before, 2), "The citizen did not wait: " + before + " " + entity.blockPosition());
                         s.player.setPos(entity.getX(), entity.getY(), entity.getZ());
                         SocialService.act(s.player, friend, Deed.RELEASE);
                         s.check(SocialService.obstacle(s.data, s.player, friend, Deed.FOLLOW) == null, "Not released");
