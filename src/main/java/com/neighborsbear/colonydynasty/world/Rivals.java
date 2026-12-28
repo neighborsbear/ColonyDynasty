@@ -41,14 +41,15 @@ public final class Rivals {
 
     // ---- 누구와 ----
 
-    /** 정착지를 가진 다른 플레이어들. */
-    static List<UUID> kings(ServerPlayer player) {
+    /** 정착지나 이웃을 다스리는 다른 플레이어들. */
+    public static List<UUID> kings(ServerPlayer player) {
         Set<UUID> kings = new LinkedHashSet<>();
         for (IColony colony : IColonyManager.getInstance().getAllColonies()) {
             if (DynastyService.level(colony) != null && Realm.king(colony) != null) {
                 kings.add(Realm.king(colony));
             }
         }
+        WorldData.get(player.server).lands.values().stream().filter(l -> l.owner != null && !l.tributary && !l.ruined).forEach(l -> kings.add(l.owner));
         kings.remove(player.getUUID());
         return new ArrayList<>(kings);
     }
@@ -80,11 +81,11 @@ public final class Rivals {
 
     // ---- 할 수 있는 일 ----
 
-    static List<Act> acts(ServerPlayer player, UUID other) {
+    public static List<Act> acts(ServerPlayer player, UUID other) {
         List<Act> acts = new ArrayList<>();
         WorldData data = WorldData.get(player.server);
         UUID me = player.getUUID();
-        if (!ModConfig.playerWars() || Nations.colonies(player.server, me).isEmpty()) {
+        if (!ModConfig.playerWars() || !Nations.king(player.server, me)) {
             return acts;
         }
         Rivalry rivalry = between(data, me, other);
@@ -237,8 +238,8 @@ public final class Rivals {
         WorldData data = WorldData.get(server);
         long today = Stories.day(server);
         for (Rivalry rivalry : List.copyOf(data.rivalries)) {
-            boolean attacker = !Nations.colonies(server, rivalry.attacker).isEmpty();
-            boolean defender = !Nations.colonies(server, rivalry.defender).isEmpty();
+            boolean attacker = Nations.king(server, rivalry.attacker);
+            boolean defender = Nations.king(server, rivalry.defender);
             if (rivalry.state != Rivalry.State.WAR) {
                 if (!attacker || !defender || rivalry.state == Rivalry.State.TRUCE && today >= rivalry.until) {
                     data.rivalries.remove(rivalry);
@@ -251,7 +252,7 @@ public final class Rivals {
             }
             data.setDirty();
             if (!attacker || !defender) {
-                // 정착지를 잃은 쪽이 진다
+                // 다스리는 곳을 모두 잃은 쪽이 진다
                 conclude(server, rivalry, attacker ? rivalry.attacker : rivalry.defender);
                 continue;
             }
@@ -283,7 +284,7 @@ public final class Rivals {
 
     /** 플레이어가 따르는 왕. 정착지의 왕이면 자기 자신이다. */
     private static UUID lord(ServerPlayer player) {
-        if (!Nations.colonies(player.server, player.getUUID()).isEmpty()) {
+        if (Nations.king(player.server, player.getUUID())) {
             return player.getUUID();
         }
         IColony home = Citizens.home(player);
@@ -358,6 +359,14 @@ public final class Rivals {
         if (rivalry.stake == Rivalry.Stake.NATION && winners != null) {
             Nation fallen = data.nations.remove(loser);
             Nations.colonies(server, loser).forEach(c -> winners.vassals.add(Citizens.key(c)));
+            if (Nations.colonies(server, loser).isEmpty()) {
+                // 정착지가 없는 왕은 본거지만 남기고 땅을 넘긴다
+                Land seat = Nations.seat(data, loser);
+                Nations.lands(data, loser).stream().filter(l -> l != seat).forEach(l -> {
+                    l.owner = winner;
+                    l.taxed = Stories.day(server);
+                });
+            }
             if (fallen != null) {
                 winners.vassals.addAll(fallen.vassals);
                 Stories.tell(server, "nation_joined", fallen.name, winners.name);

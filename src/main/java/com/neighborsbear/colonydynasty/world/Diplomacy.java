@@ -35,7 +35,7 @@ public final class Diplomacy {
     private Diplomacy() {
     }
 
-    static List<Act> acts(ServerPlayer player, Land land) {
+    public static List<Act> acts(ServerPlayer player, Land land) {
         List<Act> acts = new ArrayList<>();
         if (land.ruined) {
             return acts;
@@ -74,8 +74,10 @@ public final class Diplomacy {
         boolean king = colony != null && Realm.isKing(player, colony);
         acts.add(Act.of("envoy", relation.envoy >= 0 && today - relation.envoy < ENVOY_DAYS ? Act.why("envoy_wait", ENVOY_DAYS - (today - relation.envoy))
                 : CourtService.gold(player) < GIFT ? Act.why("gold", GIFT) : null, GIFT));
-        if (king) {
+        if (king || Nations.seat(data, id) != null) {
             route(player, data, land, acts);
+        }
+        if (king) {
             acts.add(Act.of("royal_marriage", relation.kin ? Act.why("already_kin") : relation.opinion < MARRY ? Act.why("opinion", MARRY)
                     : single(player, colony) == null ? Act.why("no_match") : Act.need(colony.getCitizenManager().getCurrentCitizenCount() < colony.getCitizenManager().getMaxCitizens(), "full")));
         }
@@ -99,7 +101,8 @@ public final class Diplomacy {
             acts.add(Act.of("route_close", null));
             return;
         }
-        if (Residents.colony(player) == null) {
+        Land seat = Nations.seat(data, player.getUUID());
+        if (Residents.colony(player) == null && (seat == null || seat == land)) {
             return;
         }
         Component why = land.relation(player.getUUID()).opinion < Relation.TRADE && !player.getUUID().equals(land.owner) ? Act.why("opinion", Relation.TRADE) : null;
@@ -110,7 +113,7 @@ public final class Diplomacy {
         }
     }
 
-    static Result act(ServerPlayer player, Land land, String act) {
+    public static Result act(ServerPlayer player, Land land, String act) {
         WorldData data = WorldData.get(player.server);
         UUID id = player.getUUID();
         Relation relation = land.relation(id);

@@ -9,6 +9,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.geom.ModelLayers;
 import net.minecraft.client.renderer.entity.BoatRenderer;
 import net.minecraft.client.renderer.entity.LlamaRenderer;
+import net.minecraft.client.renderer.entity.NoopRenderer;
 import net.minecraftforge.client.ConfigScreenHandler;
 import net.minecraftforge.client.event.EntityRenderersEvent;
 import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
@@ -33,6 +34,7 @@ final class ClientEvents {
             event.registerEntityRenderer(ModEntities.TOWNSMAN.get(), FolkRenderer::new);
             event.registerEntityRenderer(ModEntities.SOLDIER.get(), FolkRenderer::new);
             event.registerEntityRenderer(ModEntities.PACK_LLAMA.get(), context -> new LlamaRenderer(context, ModelLayers.LLAMA));
+            event.registerEntityRenderer(ModEntities.THRONE_SEAT.get(), NoopRenderer::new);
             event.registerEntityRenderer(ModEntities.TRADE_SHIP.get(), context -> new BoatRenderer(context, true));
         });
         MinecraftForge.EVENT_BUS.addListener((TickEvent.ClientTickEvent event) -> {

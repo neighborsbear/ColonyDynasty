@@ -170,7 +170,7 @@ public final class Guilds {
         if (land != null) {
             boolean here = Villages.folk(land).stream().anyMatch(t -> t.job == Folk.CLERK && t.distanceTo(player) <= DESK)
                     || house(land) != null && house(land).overlaps(pos.getX(), pos.getZ(), 1, 1, 0) && Math.abs(pos.getY() - house(land).y) < 16;
-            return here && !land.ruined && !land.relation(player.getUUID()).hostile() ? new Place(land, null) : null;
+            return here && !land.ruined && !land.relation(player.getUUID()).hostile() && !Secrets.shut(player, land) ? new Place(land, null) : null;
         }
         IColony colony = Citizens.at(level, pos);
         if (colony != null) {
@@ -185,7 +185,7 @@ public final class Guilds {
     }
 
     /** 길드로 쓰는 건물. 아직 없으면 null. */
-    private static Land.Plot house(Land land) {
+    static Land.Plot house(Land land) {
         return land.guild != null && land.guild.level > 0 ? land.guild
                 : land.plots.stream().filter(p -> p.kind.equals("tavern") && p.level > 0).findFirst().orElse(null);
     }

@@ -97,13 +97,13 @@ public final class Travelers {
     }
 
     private static void caravan(MinecraftServer server, WorldData data, Route route, Set<UUID> seen) {
-        IColony home = Citizens.byKey(route.home);
-        ServerLevel level = home == null ? null : DynastyService.level(home);
+        Trade.Home home = Trade.home(server, route);
+        ServerLevel level = home == null ? null : home.level();
         if (level == null || level.players().isEmpty()) {
             return;
         }
         List<double[]> points = new ArrayList<>();
-        points.add(new double[]{home.getCenter().getX(), home.getCenter().getZ()});
+        points.add(new double[]{home.x(), home.z()});
         String last = "?";
         for (UUID stop : route.stops) {
             Land land = data.lands.get(stop);
@@ -112,7 +112,7 @@ public final class Travelers {
                 last = land.name;
             }
         }
-        double length = Trade.length(data, route);
+        double length = Trade.length(server, route);
         double total = Route.days(length) * (double) Life.DAY;
         double elapsed = server.overworld().getGameTime() - (route.due * (double) Life.DAY - total);
         if (elapsed <= 0 || elapsed >= total) {
@@ -121,7 +121,7 @@ public final class Travelers {
         // 3초 앞을 바라보고 걷는다
         double[] at = Route.along(points, Route.out(elapsed, total, length, PACE));
         double[] ahead = Route.along(points, Route.out(elapsed + 3 * INTERVAL, total, length, PACE));
-        Component words = Component.translatable("say.colonydynasty.caravan_" + (elapsed * 2 < total ? "out" : "back"), last, home.getName());
+        Component words = Component.translatable("say.colonydynasty.caravan_" + (elapsed * 2 < total ? "out" : "back"), last, home.name());
         show(level, route.id, route.id, Folk.TRADER, words, Math.min(3, route.stops.size()), at, ahead, seen);
     }
 

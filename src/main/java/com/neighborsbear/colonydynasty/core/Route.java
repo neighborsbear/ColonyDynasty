@@ -8,6 +8,9 @@ public final class Route {
     /** 이만큼의 이웃을 이으면 이름난 길이 된다. */
     public static final int FAMOUS = 4;
 
+    /** 정착지가 아니라 다스리는 이웃에서 떠나는 길은 home이 이렇게 시작한다. */
+    public static final String LAND = "land:";
+
     public final UUID id;
     public final UUID player;
     public final String home;

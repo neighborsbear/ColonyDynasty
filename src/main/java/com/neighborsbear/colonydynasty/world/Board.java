@@ -25,7 +25,6 @@ import com.neighborsbear.colonydynasty.core.Voyage;
 import com.neighborsbear.colonydynasty.core.Want;
 import com.neighborsbear.colonydynasty.core.War;
 import com.neighborsbear.colonydynasty.platform.ModConfig;
-import com.neighborsbear.colonydynasty.platform.ModItems;
 import com.neighborsbear.colonydynasty.platform.Net;
 import com.neighborsbear.colonydynasty.world.DynastyService.Result;
 import net.minecraft.ChatFormatting;
@@ -141,7 +140,7 @@ public final class Board {
         Relation relation = land.relation(player.getUUID());
         Component said = relation.war != null ? SocialService.say("folk.war", new Random(), 0)
                 : relation.hostile() ? SocialService.say("folk.hate", new Random(), 0) : townsman.job == Folk.ADVENTURER ? SocialService.say("folk.adventurer", new Random(), 0)
-                : SocialService.say(Guilds.famous(player) && new Random().nextInt(3) == 0 ? "folk.renown" : "folk.hello", new Random(), 0);
+                : Secrets.hushed(player.server, land) ? SocialService.say("folk.hush", new Random(), 0) : SocialService.say(Guilds.famous(player) && new Random().nextInt(3) == 0 ? "folk.renown" : "folk.hello", new Random(), 0);
         if (townsman.job == Folk.CLERK && Guilds.at(player) != null) {
             send(player, Tab.GUILD, "guild", said, townsman);
             return;
@@ -344,6 +343,10 @@ public final class Board {
             if (want != null && townsman.guise == null && want.asker() == townsman.slot) {
                 page.lines.add(1, Wants.text(player, land, want).copy().withStyle(ChatFormatting.DARK_GREEN));
                 Wants.acts(player, land).forEach(page::act);
+            }
+            Component secret = Secrets.line(player, townsman);
+            if (secret != null) {
+                page.lines.add(1, secret);
             }
             Residents.folkActs(player, land, townsman).forEach(page::act);
         }
@@ -579,7 +582,7 @@ public final class Board {
             page.tag.put("look", Looks.of(dynasty, player.serverLevel(), person));
         }
         page.lines.add(Component.literal(name));
-        page.line("rival", String.join(", ", Nations.colonies(player.server, king).stream().map(IColony::getName).toList()));
+        page.line("rival", String.join(", ", java.util.stream.Stream.concat(Nations.colonies(player.server, king).stream().map(IColony::getName), Nations.lands(data, king).stream().map(l -> l.name)).limit(6).toList()));
         Nation nation = data.nations.get(king);
         if (nation != null) {
             page.lines.add(Nations.name(player.server, nation));
@@ -617,7 +620,7 @@ public final class Board {
         String name = Villages.nameOf(player.server, land, 0);
         page.tag.put("look", Villages.look(player.serverLevel(), ruler == null ? land.slot(0) : ruler.id, ruler == null ? land.female(0) : ruler.female, Folk.RULER));
         page.line("land_ruler", name, Math.round(land.people), Math.round(land.army));
-        page.line("land_goods", ModItems.good(land.good).getDescription(), ModItems.good(land.lack).getDescription());
+        page.lines.add(Goods.line(player, land));
         if (id.equals(land.owner)) {
             page.lines.add(text(land.tributary ? "land_tribute" : "land_yours", String.format("%.1f", land.tax())).copy().withStyle(ChatFormatting.DARK_GREEN));
         } else if (land.owner != null) {

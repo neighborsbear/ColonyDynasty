@@ -6,7 +6,6 @@ import com.minecolonies.api.entity.citizen.Skill;
 import com.neighborsbear.colonydynasty.ColonyDynasty;
 import com.neighborsbear.colonydynasty.compat.Citizens;
 import com.neighborsbear.colonydynasty.core.Aptitude;
-import com.neighborsbear.colonydynasty.core.Good;
 import com.neighborsbear.colonydynasty.core.Heredity;
 import com.neighborsbear.colonydynasty.core.House;
 import com.neighborsbear.colonydynasty.core.Land;
@@ -56,6 +55,22 @@ public final class Trade {
 
     // ---- 교역로 ----
 
+    /** 상단이 떠나는 곳. land는 정착지에서 떠나면 null이다. */
+    record Home(ServerLevel level, double x, double z, String name, IColony colony, Land land) {
+    }
+
+    /** 떠나는 곳이 없어졌거나 빼앗겼으면 null. */
+    static Home home(MinecraftServer server, Route route) {
+        if (route.home.startsWith(Route.LAND)) {
+            Land land = WorldData.get(server).lands.get(UUID.fromString(route.home.substring(Route.LAND.length())));
+            ServerLevel level = land == null || land.ruined || land.tributary || !route.player.equals(land.owner) ? null : Lands.level(server, land);
+            return level == null ? null : new Home(level, land.x, land.z, land.name, null, land);
+        }
+        IColony colony = Citizens.byKey(route.home);
+        ServerLevel level = colony == null ? null : DynastyService.level(colony);
+        return level == null ? null : new Home(level, colony.getCenter().getX(), colony.getCenter().getZ(), colony.getName(), colony, null);
+    }
+
     static Route through(WorldData data, UUID player, Land land) {
         return data.routes.stream().filter(r -> r.player.equals(player) && r.stops.contains(land.id)).findFirst().orElse(null);
     }
@@ -70,12 +85,16 @@ public final class Trade {
         WorldData data = WorldData.get(player.server);
         Route route = extend ? last(data, player.getUUID()) : null;
         if (route == null) {
-            route = new Route(UUID.randomUUID(), player.getUUID(), Citizens.key(Residents.colony(player)), new ArrayList<>());
+            IColony colony = Residents.colony(player);
+            Land seat = Nations.seat(data, player.getUUID());
+            // 남의 정착지에 사는 왕은 자기 땅에서 상단을 보낸다
+            boolean own = colony != null && (seat == null || Realm.isKing(player, colony));
+            route = new Route(UUID.randomUUID(), player.getUUID(), own ? Citizens.key(colony) : Route.LAND + seat.id, new ArrayList<>());
             data.routes.add(route);
         }
         boolean famous = route.famous();
         route.stops.add(land.id);
-        route.due = Math.max(route.due, Stories.day(player.server) + Route.days(length(data, route)));
+        route.due = Math.max(route.due, Stories.day(player.server) + Route.days(length(player.server, route)));
         land.relation(player.getUUID()).change(5);
         data.setDirty();
         if (route.stops.size() == 1) {
@@ -84,15 +103,16 @@ public final class Trade {
             Stories.tell(player.server, "silk_road", land.name, PlayerService.nameOf(player), route.stops.size());
             return Result.ok("silk_road");
         }
-        return Result.ok("route", land.name, Route.days(length(data, route)));
+        return Result.ok("route", land.name, Route.days(length(player.server, route)));
     }
 
-    /** 정착지에서 마지막 이웃까지의 칸 수. */
-    public static double length(WorldData data, Route route) {
-        IColony home = Citizens.byKey(route.home);
+    /** 떠나는 곳에서 마지막 이웃까지의 칸 수. */
+    public static double length(MinecraftServer server, Route route) {
+        WorldData data = WorldData.get(server);
+        Home home = home(server, route);
         double length = 0;
-        double x = home == null ? 0 : home.getCenter().getX();
-        double z = home == null ? 0 : home.getCenter().getZ();
+        double x = home == null ? 0 : home.x;
+        double z = home == null ? 0 : home.z;
         for (UUID id : route.stops) {
             Land land = data.lands.get(id);
             if (land != null) {
@@ -104,17 +124,17 @@ public final class Trade {
         return length;
     }
 
-    static int profit(MinecraftServer server, Route route) {
+    public static int profit(MinecraftServer server, Route route) {
         WorldData data = WorldData.get(server);
         List<Land> lands = route.stops.stream().map(data.lands::get).filter(l -> l != null).toList();
         int matches = 0;
         for (int i = 0; i < lands.size(); i++) {
             for (int j = 0; j < i; j++) {
-                matches += lands.get(j).good == lands.get(i).lack ? 1 : 0;
+                matches += Goods.matches(server, lands.get(j), lands.get(i)) ? 1 : 0;
             }
         }
-        IColony home = Citizens.byKey(route.home);
-        return Route.profit(length(data, route), lands.size(), matches, home == null ? 0 : Offices.skill(DynastyData.get(server), home, Office.STEWARD));
+        Home home = home(server, route);
+        return Route.profit(length(server, route), lands.size(), matches, home == null || home.colony == null ? 0 : Offices.skill(DynastyData.get(server), home.colony, Office.STEWARD));
     }
 
     /** 상단이 돌아왔다. 주인이 접속해 있을 때만 닿는다. */
@@ -129,17 +149,20 @@ public final class Trade {
             }
             return closed;
         });
-        if (route.stops.isEmpty() || Citizens.byKey(route.home) == null) {
+        if (route.stops.isEmpty() || home(player.server, route) == null) {
             data.routes.remove(route);
             return;
         }
         int gold = profit(player.server, route);
         route.trips++;
-        route.due = today + Route.days(length(data, route));
+        route.due = today + Route.days(length(player.server, route));
         Wars.gold(player, gold);
         Land last = data.lands.get(route.stops.get(route.stops.size() - 1));
-        Item good = ModItems.good(last.good);
-        player.getInventory().placeItemBackInInventory(new ItemStack(good, 1 + route.stops.size()));
+        List<Goods.Specialty> made = Goods.made(player.server, last);
+        ItemStack good = made.isEmpty() ? Goods.gold(1) : made.get(0).worth(1 + route.stops.size());
+        Component name = good.getHoverName();
+        int amount = good.getCount();
+        player.getInventory().placeItemBackInInventory(good);
         for (UUID id : route.stops) {
             Land land = data.lands.get(id);
             land.wealth += gold * 0.5;
@@ -148,7 +171,7 @@ public final class Trade {
                 land.relation(player.getUUID()).change(1);
             }
         }
-        player.sendSystemMessage(Component.translatable("message.colonydynasty.caravan", last.name, gold, good.getDescription(), 1 + route.stops.size()).withStyle(ChatFormatting.GOLD));
+        player.sendSystemMessage(Component.translatable("message.colonydynasty.caravan", last.name, gold, name, amount).withStyle(ChatFormatting.GOLD));
     }
 
     // ---- 원정과 항해 ----
@@ -274,10 +297,13 @@ public final class Trade {
                     detail = gold;
                 }
                 case GOODS -> {
-                    Good good = Good.values()[random.nextInt(Good.values().length)];
-                    int count = 3 + voyage.reach() * (2 + random.nextInt(3));
-                    player.getInventory().placeItemBackInInventory(new ItemStack(ModItems.good(good), count));
-                    detail = Component.translatable("text.colonydynasty.amount", ModItems.good(good).getDescription(), count);
+                    Goods.Specialty good = Goods.any(server, random);
+                    if (good == null) {
+                        continue;
+                    }
+                    ItemStack found = good.worth(3 + voyage.reach() * (2 + random.nextInt(3)));
+                    detail = Component.translatable("text.colonydynasty.amount", good.name(), found.getCount());
+                    player.getInventory().placeItemBackInInventory(found);
                 }
                 case RELIC -> {
                     Item relic = List.of(Items.DIAMOND, Items.GOLDEN_APPLE, Items.ENDER_PEARL, Items.NAME_TAG, Items.SADDLE, Items.MUSIC_DISC_WAIT, Items.EXPERIENCE_BOTTLE).get(random.nextInt(7));

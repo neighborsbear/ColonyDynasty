@@ -93,6 +93,15 @@ public final class Land {
     public boolean razed;
     /** 시작 왕국인지. 누구도 빼앗거나 무너뜨리지 못한다. */
     public boolean start;
+    /** 이 날까지 사람들이 몸을 사린다. */
+    public long hush;
+    /** 나는 것과 사들이는 것의 이름. 맨 앞이 대표다. 처음 쓸 때 정한다. */
+    public final List<String> goods = new ArrayList<>();
+    public final List<String> wants = new ArrayList<>();
+    /** 이곳에서 마지막으로 왕관을 쓴 사람. 없으면 null. */
+    public UUID crowned;
+    /** 특산품이 여덟 가지뿐이던 때부터 있던 마을인지. good과 lack을 그대로 쓴다. */
+    public boolean settledGoods;
     /** 플레이어가 한 번이라도 가 보았거나 소식을 들었는지. */
     public boolean known;
 

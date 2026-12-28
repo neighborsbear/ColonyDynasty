@@ -14,6 +14,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -45,6 +46,16 @@ public final class Nations {
     /** 플레이어가 결정권을 가진 이웃들. 조공만 바치는 곳은 빠진다. */
     static List<Land> lands(WorldData data, UUID player) {
         return data.lands.values().stream().filter(land -> player.equals(land.owner) && !land.tributary && !land.ruined).toList();
+    }
+
+    /** 정착지가 없는 왕의 본거지: 다스리는 이웃 가운데 가장 큰 곳. 없으면 null. */
+    static Land seat(WorldData data, UUID player) {
+        return lands(data, player).stream().max(Comparator.comparingInt((Land l) -> l.scale.ordinal()).thenComparingDouble(l -> l.people)).orElse(null);
+    }
+
+    /** 정착지나 이웃을 다스리는 왕인지. */
+    public static boolean king(MinecraftServer server, UUID player) {
+        return !colonies(server, player).isEmpty() || seat(WorldData.get(server), player) != null;
     }
 
     public static int holdings(MinecraftServer server, UUID player) {

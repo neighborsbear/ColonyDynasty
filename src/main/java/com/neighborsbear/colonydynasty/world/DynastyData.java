@@ -98,6 +98,7 @@ public class DynastyData extends SavedData {
             bond.blessed = saved.getBoolean("blessed");
             if (saved.contains("photoDay")) {
                 bond.photos = saved.getInt("photos");
+                bond.excuses = saved.getInt("excuses");
                 bond.photoDay = saved.getLong("photoDay");
                 bond.photoLeave = saved.getLong("photoLeave");
                 bond.photoTurn = saved.getLong("photoTurn");
@@ -151,6 +152,7 @@ public class DynastyData extends SavedData {
             saved.putBoolean("blessed", bond.blessed);
             if (bond.photoDay >= 0 || bond.photoLeave >= 0) {
                 saved.putInt("photos", bond.photos);
+                saved.putInt("excuses", bond.excuses);
                 saved.putLong("photoDay", bond.photoDay);
                 saved.putLong("photoLeave", bond.photoLeave);
                 saved.putLong("photoTurn", bond.photoTurn);

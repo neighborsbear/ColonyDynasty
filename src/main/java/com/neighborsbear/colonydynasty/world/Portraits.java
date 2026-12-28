@@ -4,6 +4,7 @@ import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
 import com.neighborsbear.colonydynasty.compat.Citizens;
 import com.neighborsbear.colonydynasty.compat.Photos;
+import com.neighborsbear.colonydynasty.core.Aptitude;
 import com.neighborsbear.colonydynasty.core.Bond;
 import com.neighborsbear.colonydynasty.core.Land;
 import com.neighborsbear.colonydynasty.core.Person;
@@ -23,9 +24,12 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
+import java.util.random.RandomGenerator;
 
 /** 사진에 찍힌 사람. 누구인지 사진에 적어 두고, 찍힌 것을 알아챈 사람은 한마디 한다. */
 public final class Portraits {
@@ -34,7 +38,18 @@ public final class Portraits {
     private static final double RANGE = 64;
     /** 화면 가운데에서 이만큼 벗어나면 우연히 찍힌 것으로 본다(코사인). */
     private static final double AIMED = 0.85;
+    /** 알아챌 수 있는 가장 먼 거리에서 보는 폭. 1이면 똑바로 바라볼 때만이다. */
+    private static final double NARROW = 0.95;
     private static final int MOST = 8;
+    /** 알아채는 거리의 이만큼보다 가까이서 찍었으면 둘러댈 수 없다. */
+    private static final double CLOSE = 1 / 3.0;
+    /** 이 시간(틱)이 지나면 둘러댈 수 없다. */
+    private static final int PATIENCE = 600;
+    /** 왜 찍었느냐고 물은 사람. 플레이어마다 마지막 한 사람이다. */
+    private static final Map<UUID, Asked> ASKED = new HashMap<>();
+
+    private record Asked(Sitter asker, int change, double far, long time) {
+    }
 
     /** 찍힌 사람 하나. id는 가계도의 번호이고, 아직 만나지 않은 이웃 사람도 만나면 이 번호가 된다. */
     record Sitter(UUID id, String name, Component job, String place, LivingEntity entity) {
@@ -57,6 +72,8 @@ public final class Portraits {
             return;
         }
         long today = Stories.day(player.server);
+        UUID target = Secrets.target(player);
+        LivingEntity spotter = sitters.stream().filter(s -> s.id.equals(target)).findFirst().map(s -> Secrets.onPhoto(player, s.entity)).orElse(null);
         ListTag people = new ListTag();
         for (Sitter sitter : sitters.subList(0, Math.min(MOST, sitters.size()))) {
             CompoundTag tag = new CompoundTag();
@@ -65,15 +82,80 @@ public final class Portraits {
             tag.putString("job", Net.write(sitter.job));
             tag.putString("place", sitter.place);
             tag.putLong("day", today);
+            tag.putBoolean("caught", spotter != null && sitter.id.equals(target));
+            tag.putLong("shot", player.level().getGameTime());
             people.add(tag);
         }
         StackData.setList(stack, TAG, people);
-        sitters.stream().filter(s -> notices(player, s.entity)).findFirst().ifPresent(s -> react(player, s));
+        Sitter asker = spotter != null ? sitter(player, spotter) : sitters.stream().filter(s -> notices(player, s.entity)).findFirst().orElse(null);
+        if (asker == null) {
+            return;
+        }
+        boolean shown = sitters.stream().anyMatch(s -> s.id.equals(asker.id));
+        int change = shown && ModConfig.photoReactions() ? react(player, asker) : 0;
+        double far = player.getEyePosition().distanceTo(asker.entity.getEyePosition()) / ModConfig.photoDistance();
+        if (spotter == null && change >= 0 || far < CLOSE) {
+            return;
+        }
+        if (change == 0) {
+            say(player, asker.name, SocialService.say("photo.why", new Random(), 0));
+        }
+        ASKED.put(player.getUUID(), new Asked(asker, change, Math.min(1, far), player.level().getGameTime()));
+        player.sendSystemMessage(Texts.button("excuse", "/dynasty excuse"));
+    }
+
+    /** 다른 것을 찍고 있었다고 둘러댄다. 통하면 상한 마음이 돌아오고 들킨 사진도 쓸 수 있다. 물어본 사람이 없으면 false. */
+    public static boolean excuse(ServerPlayer player, RandomGenerator random) {
+        Asked asked = ASKED.remove(player.getUUID());
+        long late = asked == null ? 0 : player.level().getGameTime() - asked.time;
+        if (asked == null || late < 0 || late > PATIENCE || asked.asker.entity.isRemoved() || asked.asker.entity.level() != player.level() || asked.asker.entity.distanceTo(player) > 32) {
+            player.sendSystemMessage(Component.translatable("text.colonydynasty.excuse_late").withStyle(ChatFormatting.GRAY));
+            return false;
+        }
+        DynastyData data = DynastyData.get(player.server);
+        Person me = SocialService.personOf(data, player);
+        Bond bond = SocialService.bond(data, me, meet(player, asked.asker.entity));
+        boolean works = bond.excuse(asked.far, me.genome.effective(Aptitude.WIT), random);
+        int change = works ? -asked.change : -2;
+        bond.change(change);
+        data.setDirty();
+        if (works) {
+            for (ItemStack stack : player.getInventory().items) {
+                clear(stack, asked.time);
+            }
+        }
+        say(player, asked.asker.name, SocialService.say(works ? "photo.fooled" : "photo.lie", new Random(), change));
+        return true;
+    }
+
+    /** 그때 찍은 사진이면 들킨 표시를 지운다. */
+    private static void clear(ItemStack stack, long shot) {
+        ListTag people = stack.isEmpty() ? new ListTag() : StackData.getList(stack, TAG).copy();
+        boolean found = false;
+        for (Tag each : people) {
+            CompoundTag tag = (CompoundTag) each;
+            if (tag.getBoolean("caught") && tag.getLong("shot") == shot) {
+                tag.putBoolean("caught", false);
+                found = true;
+            }
+        }
+        if (found) {
+            StackData.setList(stack, TAG, people);
+        }
+    }
+
+    private static void say(ServerPlayer player, String name, Component words) {
+        player.sendSystemMessage(Component.translatable("rumor.colonydynasty.said", name, words));
     }
 
     /** 사진에 적힌 사람의 번호. */
     public static List<UUID> people(ItemStack stack) {
         return StackData.getList(stack, TAG).stream().map(t -> ((CompoundTag) t).getUUID("id")).toList();
+    }
+
+    /** 이 사람을 들키지 않고 찍은 사진인지. */
+    static boolean secret(ItemStack stack, UUID person) {
+        return StackData.getList(stack, TAG).stream().map(t -> (CompoundTag) t).anyMatch(t -> t.getUUID("id").equals(person) && !t.getBoolean("caught"));
     }
 
     /** 사진 위에 뜨는 설명. */
@@ -129,19 +211,22 @@ public final class Portraits {
         return player.getLookAngle().dot(entity.getBoundingBox().getCenter().subtract(player.getEyePosition()).normalize());
     }
 
-    /** 가까이서 자기를 겨눈 것을 볼 수 있었는지. 멀거나, 등 뒤거나, 우연히 함께 찍혔으면 모른다. */
-    static boolean notices(ServerPlayer player, LivingEntity entity) {
+    /** 자기를 겨눈 것을 볼 수 있었는지. 우연히 함께 찍혔으면 모른다. */
+    public static boolean notices(ServerPlayer player, LivingEntity entity) {
+        return aim(player, entity) > AIMED && sees(entity, player, ModConfig.photoDistance());
+    }
+
+    /** 이 사람의 눈에 플레이어가 띄는지. 가까우면 앞쪽 전부, 멀수록 바라보는 쪽만 본다. 웅크리면 절반 거리까지만 띈다. */
+    static boolean sees(LivingEntity entity, ServerPlayer player, double reach) {
         Vec3 toward = player.getEyePosition().subtract(entity.getEyePosition());
-        return toward.length() <= ModConfig.photoDistance() && aim(player, entity) > AIMED && !entity.isSleeping()
-                && Vec3.directionFromRotation(0, entity.getYHeadRot()).dot(toward.normalize()) > 0 && entity.hasLineOfSight(player);
+        double far = toward.length() / (player.isCrouching() ? reach / 2 : reach);
+        return far <= 1 && !entity.isSleeping() && Vec3.directionFromRotation(0, entity.getYHeadRot()).dot(toward.normalize()) > far * NARROW && entity.hasLineOfSight(player);
     }
 
     // ---- 마음 ----
 
-    private static void react(ServerPlayer player, Sitter sitter) {
-        if (!ModConfig.photoReactions()) {
-            return;
-        }
+    /** 찍힌 사람이 한마디 한다. 호감도의 변화를 돌려준다. */
+    private static int react(ServerPlayer player, Sitter sitter) {
         DynastyData data = DynastyData.get(player.server);
         Person other = meet(player, sitter.entity);
         Bond bond = SocialService.bond(data, SocialService.personOf(data, player), other);
@@ -152,7 +237,8 @@ public final class Portraits {
             WorldData.get(player.server).lands.get(townsman.land).relation(player.getUUID()).change(Integer.signum(snap.change));
             WorldData.get(player.server).setDirty();
         }
-        player.sendSystemMessage(Component.translatable("rumor.colonydynasty.said", sitter.name, SocialService.say("photo." + snap.key(), new Random(), snap.change)));
+        say(player, sitter.name, SocialService.say("photo." + snap.key(), new Random(), snap.change));
+        return snap.change;
     }
 
     private static Person meet(ServerPlayer player, LivingEntity entity) {

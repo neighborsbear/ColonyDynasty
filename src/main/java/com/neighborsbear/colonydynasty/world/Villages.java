@@ -641,9 +641,10 @@ public final class Villages {
         int wanted = Math.min(ModConfig.landCrowd(), (int) Math.round(land.scale.visible * (0.6 + 0.4 * land.people / land.scale.people)));
         Random random = new Random();
         guild(level, land, folk, random);
+        watch(level, land, folk, random);
         for (int slot = 0, added = 0; slot < wanted && all + added < CROWD && added < 3; slot++) {
             int index = slot;
-            if (folk.stream().noneMatch(t -> t.slot == index)) {
+            if (folk.stream().noneMatch(t -> t.slot == index) && !Secrets.hidden(level.getServer(), land.slot(index))) {
                 BlockPos pos = spot(level, land, slot == 0 ? 14 : 34, random);
                 if (pos == null) {
                     continue;
@@ -653,6 +654,20 @@ public final class Villages {
                     folk.add(enter(level, land, slot, pos, person));
                     added++;
                 }
+            }
+        }
+    }
+
+    /** 무슨 일이 있었던 마을에는 며칠 동안 경비병이 한 명 더 선다. */
+    private static void watch(ServerLevel level, Land land, List<Townsman> folk, Random random) {
+        boolean needed = Secrets.hushed(level.getServer(), land);
+        if (!needed) {
+            folk.stream().filter(t -> t.slot == Folk.WATCH).forEach(Townsman::discard);
+        } else if (folk.stream().noneMatch(t -> t.slot == Folk.WATCH)) {
+            BlockPos pos = spot(level, land, 20, random);
+            Townsman guard = pos == null ? null : ModEntities.TOWNSMAN.get().create(level);
+            if (guard != null) {
+                folk.add(enter(level, land, Folk.WATCH, pos, guard));
             }
         }
     }
@@ -672,16 +687,24 @@ public final class Villages {
         for (UUID guest : guests) {
             if (folk.stream().noneMatch(t -> guest.equals(t.guise))) {
                 BlockPos pos = Guilds.seat(level, land, random);
-                Townsman person = pos == null ? null : ModEntities.TOWNSMAN.get().create(level);
-                if (person != null) {
-                    person.moveTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, random.nextFloat() * 360, 0);
-                    person.lodge(land.id, guest);
-                    person.settleAt(pos, 6);
-                    person.setCustomName(Wanderers.title(level.getServer(), guest));
-                    level.addFreshEntity(person);
-                    folk.add(person);
+                if (pos != null) {
+                    lodge(level, land, guest, pos, 6);
                 }
             }
+        }
+    }
+
+    /** 마을에 머무는 모험가를 이 자리에 내보낸다. 마을이 깨어 있지 않으면 아무 일도 없다. */
+    static void lodge(ServerLevel level, Land land, UUID guest, BlockPos pos, int radius) {
+        List<Townsman> folk = AWAKE.get(land.id);
+        Townsman person = folk == null ? null : ModEntities.TOWNSMAN.get().create(level);
+        if (person != null) {
+            person.moveTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, level.random.nextFloat() * 360, 0);
+            person.lodge(land.id, guest);
+            person.settleAt(pos, radius);
+            person.setCustomName(Wanderers.title(level.getServer(), guest));
+            level.addFreshEntity(person);
+            folk.add(person);
         }
     }
 
@@ -736,7 +759,8 @@ public final class Villages {
     static CompoundTag look(ServerLevel level, Townsman townsman) {
         MinecraftServer server = level.getServer();
         if (townsman.job == Folk.ADVENTURER) {
-            return look(level, townsman.guise, Wanderers.female(townsman.guise), townsman.job);
+            Person known = DynastyData.get(server).state.person(townsman.guise);
+            return look(level, townsman.guise, known == null ? Wanderers.female(townsman.guise) : known.female, townsman.job);
         }
         if (townsman.guise != null) {
             DynastyData data = DynastyData.get(server);
@@ -777,6 +801,9 @@ public final class Villages {
         if (land == null) {
             return;
         }
+        if (Secrets.onHurt(victim, land, player)) {
+            return;
+        }
         Relation relation = land.relation(player.getUUID());
         if (relation.war == null) {
             relation.change(-4);
@@ -807,7 +834,12 @@ public final class Villages {
         if (victim.job == Folk.GUARD) {
             land.army = Math.max(0, land.army - 1);
         }
+        boolean secret = killer != null && Secrets.marked(victim, killer);
         Lands.vacate(server, land, victim.slot, true);
+        if (secret && Secrets.onDeath(victim, land, killer, name)) {
+            data.setDirty();
+            return;
+        }
         if (killer != null) {
             Relation relation = land.relation(killer.getUUID());
             relation.change(ruler ? -80 : -25);

@@ -1,11 +1,10 @@
 package com.neighborsbear.colonydynasty.world;
 
-import com.neighborsbear.colonydynasty.core.Good;
 import com.neighborsbear.colonydynasty.core.Land;
 import com.neighborsbear.colonydynasty.core.Relation;
-import com.neighborsbear.colonydynasty.platform.ModItems;
 import com.neighborsbear.colonydynasty.platform.Offers;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
@@ -117,7 +116,7 @@ public final class Market {
         if (stock == null || stock.day != day) {
             // 발전한 마을일수록 높은 단계의 물건을 판다
             int level = Math.max(1, Math.min(5, 1 + (int) (land.growth / 20)));
-            MerchantOffers offers = townsman.job == Folk.TRADER ? goods(land) : Offers.vanilla(townsman, townsman.job.profession, level, land.seed + townsman.slot);
+            MerchantOffers offers = townsman.job == Folk.TRADER ? goods(player.server, land) : Offers.vanilla(townsman, townsman.job.profession, level, land.seed + townsman.slot);
             stock = new Stock(day, offers);
             STOCKS.put(id, stock);
         }
@@ -125,13 +124,15 @@ public final class Market {
     }
 
     /** 특산품은 싸게 팔고, 모자란 물건은 비싸게 산다. */
-    private static MerchantOffers goods(Land land) {
+    private static MerchantOffers goods(MinecraftServer server, Land land) {
         MerchantOffers offers = new MerchantOffers();
-        offers.add(Offers.of(new ItemStack(Items.GOLD_INGOT, 2), new ItemStack(ModItems.good(land.good), 2), 8));
-        for (Good good : Good.values()) {
-            if (good != land.good) {
-                offers.add(Offers.of(new ItemStack(ModItems.good(good), 2), new ItemStack(Items.GOLD_INGOT, good == land.lack ? 7 : 3), good == land.lack ? 12 : 4));
-            }
+        for (Goods.Specialty good : Goods.made(server, land)) {
+            offers.add(Offers.of(Goods.gold(good.value()), good.lot().copy(), 8));
+        }
+        boolean lack = true;
+        for (Goods.Specialty good : Goods.wanted(server, land)) {
+            offers.add(Offers.of(good.lot().copy(), Goods.gold(good.value() * (lack ? 3.5 : 1.5)), lack ? 12 : 4));
+            lack = false;
         }
         offers.add(Offers.of(new ItemStack(Items.EMERALD, 5), new ItemStack(Items.GOLD_INGOT, 1), 16));
         offers.add(Offers.of(new ItemStack(Items.GOLD_INGOT, 1), new ItemStack(Items.EMERALD, 3), 16));

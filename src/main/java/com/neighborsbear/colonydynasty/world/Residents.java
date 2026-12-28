@@ -63,6 +63,7 @@ public final class Residents {
         if (relation.war != null) {
             return acts;
         }
+        acts.addAll(Secrets.acts(player, townsman));
         if (Market.trades(townsman.job)) {
             acts.add(Act.of("trade", relation.opinion <= Relation.HOSTILE ? Act.why("land_hates") : null));
         }
@@ -104,6 +105,9 @@ public final class Residents {
 
     /** 이웃 사람에게 무언가를 한다. 그 사람의 대답을 돌려준다. */
     static Component folkAct(ServerPlayer player, Land land, Townsman townsman, String act) {
+        if (act.startsWith("secret_")) {
+            return Secrets.act(player, townsman, act);
+        }
         DynastyData data = DynastyData.get(player.server);
         Person me = SocialService.personOf(data, player);
         Person other = Lands.meet(player.server, land, townsman);

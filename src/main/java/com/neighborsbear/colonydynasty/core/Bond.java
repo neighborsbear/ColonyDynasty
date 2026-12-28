@@ -31,6 +31,8 @@ public final class Bond {
     public long photoLeave = -1;
     /** 마지막으로 찍어 달라는 부탁을 들어준 차례. */
     public long photoTurn = -1;
+    /** photoDay부터 둘러댄 횟수. */
+    public int excuses;
 
     /** 사진에 찍힌 사람의 마음. */
     public enum Snap {
@@ -77,6 +79,7 @@ public final class Bond {
         if (photoDay < 0 || now - photoDay >= days) {
             photoDay = now;
             photos = 0;
+            excuses = 0;
         }
         photos++;
         Snap snap = wishesPhoto(person, now) ? Snap.WISHED : photos > often ? Snap.TIRED : photoLeave == now ? Snap.ALLOWED
@@ -86,6 +89,12 @@ public final class Bond {
         }
         change(snap.change);
         return snap;
+    }
+
+    /** 찍은 게 아니라고 둘러댄 말이 통하는지. far는 코앞이면 0, 알아챌 수 있는 가장 먼 거리면 1이다. 되풀이할수록 안 통한다. */
+    public boolean excuse(double far, int wit, RandomGenerator random) {
+        double chance = 0.35 + 0.4 * far + opinion / 200.0 + (wit - 50) / 200.0 - 0.25 * excuses++;
+        return random.nextDouble() < Math.max(0.05, Math.min(0.95, chance));
     }
 
     public Bond(int opinion) {

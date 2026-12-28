@@ -10,6 +10,7 @@ import com.neighborsbear.colonydynasty.core.Residence;
 import com.neighborsbear.colonydynasty.core.Rivalry;
 import com.neighborsbear.colonydynasty.core.Route;
 import com.neighborsbear.colonydynasty.core.Scale;
+import com.neighborsbear.colonydynasty.core.Secret;
 import com.neighborsbear.colonydynasty.core.Story;
 import com.neighborsbear.colonydynasty.core.Voyage;
 import com.neighborsbear.colonydynasty.core.Wanderer;
@@ -24,9 +25,11 @@ import net.minecraft.world.level.saveddata.SavedData;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
@@ -54,6 +57,13 @@ public class WorldData extends SavedData {
     public final Map<UUID, Adventurer> adventurers = new HashMap<>();
     /** 마을을 떠도는 NPC 모험가. */
     public final List<Wanderer> wanderers = new ArrayList<>();
+    /** 플레이어마다의 비밀 의뢰. */
+    public final Map<UUID, Secret> secrets = new HashMap<>();
+    /** 몸을 숨긴 이웃 사람과 돌아오는 날. */
+    public final Map<UUID, Long> hiding = new HashMap<>();
+    /** 명령어로 더한 특산품과, 이 세계에서 뺀 특산품. */
+    public final List<CompoundTag> goods = new ArrayList<>();
+    public final Set<String> goodsOff = new HashSet<>();
     /** 시작 왕국의 자리. 없으면 비어 있다. */
     public CompoundTag kingdom = new CompoundTag();
 
@@ -134,6 +144,7 @@ public class WorldData extends SavedData {
         each(tag, "wanderers", t -> {
             Wanderer one = new Wanderer(t.getInt("index"));
             one.turn = t.getInt("turn");
+            one.person = t.hasUUID("person") ? t.getUUID("person") : null;
             one.from = t.hasUUID("from") ? t.getUUID("from") : null;
             one.to = t.getUUID("to");
             one.depart = t.getLong("depart");
@@ -141,6 +152,11 @@ public class WorldData extends SavedData {
             one.leave = t.getLong("leave");
             data.wanderers.add(one);
         });
+        each(tag, "secrets", t -> data.secrets.put(t.getUUID("player"), Secrets.read(t)));
+        CompoundTag hiding = tag.getCompound("hiding");
+        hiding.getAllKeys().forEach(key -> data.hiding.put(UUID.fromString(key), hiding.getLong(key)));
+        each(tag, "goods", data.goods::add);
+        strings(tag, "goodsOff", data.goodsOff::add);
         data.kingdom = tag.getCompound("kingdom");
         CompoundTag journeys = tag.getCompound("journeys");
         journeys.getAllKeys().forEach(key -> data.journeys.put(UUID.fromString(key), journeys.getCompound(key)));
@@ -185,7 +201,12 @@ public class WorldData extends SavedData {
         land.ruined = t.getBoolean("ruined");
         land.razed = t.getBoolean("razed");
         land.known = t.getBoolean("known");
+        land.crowned = t.hasUUID("crowned") ? t.getUUID("crowned") : null;
+        strings(t, "goods", land.goods::add);
+        strings(t, "wants", land.wants::add);
+        land.settledGoods = !t.contains("settledGoods") || t.getBoolean("settledGoods");
         land.start = t.getBoolean("start");
+        land.hush = t.getLong("hush");
         land.searched = t.getInt("searched");
         land.guild = t.contains("guild") ? readPlot(t.getCompound("guild")) : null;
         land.guildSearched = t.getInt("guildSearched");
@@ -322,6 +343,9 @@ public class WorldData extends SavedData {
         tag.put("wanderers", list(wanderers, (one, t) -> {
             t.putInt("index", one.index);
             t.putInt("turn", one.turn);
+            if (one.person != null) {
+                t.putUUID("person", one.person);
+            }
             if (one.from != null) {
                 t.putUUID("from", one.from);
             }
@@ -334,6 +358,10 @@ public class WorldData extends SavedData {
         CompoundTag saved = new CompoundTag();
         journeys.forEach((player, journey) -> saved.put(player.toString(), journey));
         tag.put("journeys", saved);
+        tag.put("secrets", list(secrets.entrySet(), (entry, t) -> Secrets.write(entry.getKey(), entry.getValue(), t)));
+        tag.put("hiding", Secrets.days(hiding));
+        tag.put("goods", list(goods, (good, t) -> good.copy()));
+        tag.put("goodsOff", strings(goodsOff));
         tag.put("kingdom", kingdom);
         return tag;
     }
@@ -365,7 +393,14 @@ public class WorldData extends SavedData {
         t.putBoolean("ruined", land.ruined);
         t.putBoolean("razed", land.razed);
         t.putBoolean("known", land.known);
+        if (land.crowned != null) {
+            t.putUUID("crowned", land.crowned);
+        }
+        t.put("goods", strings(land.goods));
+        t.put("wants", strings(land.wants));
+        t.putBoolean("settledGoods", land.settledGoods);
         t.putBoolean("start", land.start);
+        t.putLong("hush", land.hush);
         t.putInt("searched", land.searched);
         if (land.guild != null) {
             t.put("guild", writePlot(land.guild, new CompoundTag()));

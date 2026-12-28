@@ -15,6 +15,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -140,6 +141,7 @@ public final class Wants {
     static void tick(MinecraftServer server) {
         WorldData data = WorldData.get(server);
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            Secrets.look(player);
             for (Land land : data.lands.values()) {
                 Relation relation = land.relations.get(player.getUUID());
                 if (relation != null && relation.wish >= 0 && !relation.wishSeen) {
@@ -163,11 +165,16 @@ public final class Wants {
 
     /** 망원경 끝에 있는 동물. */
     private static ResourceLocation watched(ServerPlayer player) {
+        Entity entity = scoped(player);
+        return entity == null ? null : BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
+    }
+
+    static Entity scoped(ServerPlayer player) {
         Vec3 eye = player.getEyePosition();
         Vec3 reach = player.getViewVector(1).scale(SIGHT);
         EntityHitResult hit = ProjectileUtil.getEntityHitResult(player, eye, eye.add(reach), player.getBoundingBox().expandTowards(reach).inflate(1),
                 e -> e.isAlive() && !e.isSpectator() && player.hasLineOfSight(e), SIGHT * SIGHT);
-        return hit == null ? null : BuiltInRegistries.ENTITY_TYPE.getKey(hit.getEntity().getType());
+        return hit == null ? null : hit.getEntity();
     }
 
     private static boolean stands(ServerPlayer player, Want want) {
