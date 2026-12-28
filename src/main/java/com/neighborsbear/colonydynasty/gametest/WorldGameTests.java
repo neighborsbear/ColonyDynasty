@@ -8,6 +8,8 @@ import com.mojang.authlib.GameProfile;
 import com.neighborsbear.colonydynasty.ColonyDynasty;
 import com.neighborsbear.colonydynasty.compat.Citizens;
 import com.neighborsbear.colonydynasty.compat.FieldGuide;
+import com.neighborsbear.colonydynasty.compat.Photos;
+import com.neighborsbear.colonydynasty.core.Adventurer;
 import com.neighborsbear.colonydynasty.core.Bond;
 import com.neighborsbear.colonydynasty.core.CourtEvent;
 import com.neighborsbear.colonydynasty.core.Errand;
@@ -24,6 +26,7 @@ import com.neighborsbear.colonydynasty.core.Rivalry;
 import com.neighborsbear.colonydynasty.core.Scale;
 import com.neighborsbear.colonydynasty.core.Voyage;
 import com.neighborsbear.colonydynasty.core.Want;
+import com.neighborsbear.colonydynasty.core.Wanderer;
 import com.neighborsbear.colonydynasty.core.War;
 import com.neighborsbear.colonydynasty.gametest.DynastyGameTests.Scene;
 import com.neighborsbear.colonydynasty.platform.Ids;
@@ -31,10 +34,12 @@ import com.neighborsbear.colonydynasty.platform.ModConfig;
 import com.neighborsbear.colonydynasty.platform.ModItems;
 import com.neighborsbear.colonydynasty.world.Ceremonies;
 import com.neighborsbear.colonydynasty.world.CourtService;
+import com.neighborsbear.colonydynasty.world.Guilds;
 import com.neighborsbear.colonydynasty.world.Lands;
 import com.neighborsbear.colonydynasty.world.Nations;
 import com.neighborsbear.colonydynasty.world.Offices;
 import com.neighborsbear.colonydynasty.world.PlayerService;
+import com.neighborsbear.colonydynasty.world.Portraits;
 import com.neighborsbear.colonydynasty.world.Realm;
 import com.neighborsbear.colonydynasty.world.Rivals;
 import com.neighborsbear.colonydynasty.world.Rumors;
@@ -43,6 +48,7 @@ import com.neighborsbear.colonydynasty.world.SocialService;
 import com.neighborsbear.colonydynasty.world.Trade;
 import com.neighborsbear.colonydynasty.world.Views;
 import com.neighborsbear.colonydynasty.world.VillagePlan;
+import com.neighborsbear.colonydynasty.world.Wanderers;
 import com.neighborsbear.colonydynasty.world.Wants;
 import com.neighborsbear.colonydynasty.world.Wars;
 import com.neighborsbear.colonydynasty.world.WorldData;
@@ -128,6 +134,8 @@ public class WorldGameTests {
         data.routes.clear();
         data.omens.clear();
         data.rivalries.clear();
+        data.adventurers.clear();
+        data.wanderers.clear();
         Nations.clear();
         s.done();
     }
@@ -449,6 +457,134 @@ public class WorldGameTests {
         press(s, "world", id, "wish_grant", "");
         s.check(relation.wish < 0, "The story was not told");
         done(s);
+    }
+
+    /** 모험가: 길드에 이름을 올리고, 부탁을 들어주고, 한 일을 알려 명성을 얻는다. */
+    @GameTest(template = EMPTY, batch = "worldGuild")
+    public static void adventurersAndGuilds(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        UUID me = s.player().getUUID();
+        BlockPos at = s.player().blockPosition();
+        Land land = land(s, 10, Scale.TOWN);
+        Land far = land(s, 700, Scale.HAMLET);
+        Relation relation = land.relation(me);
+        relation.opinion = 0;
+        far.relation(me).opinion = 0;
+        s.player().getInventory().clearContent();
+
+        // 선술집이 있어야 길드다
+        press(s, "guild", "guild", "lodge", "");
+        s.check(s.player().getRespawnPosition() == null, "Stayed at a guild that is not there");
+        Land.Plot tavern = new Land.Plot("tavern", at.getX() - 5, at.getY() - 1, at.getZ() - 5, 11, 11, 0);
+        tavern.level = 1;
+        land.plots.add(tavern);
+
+        // 정착지의 왕은 모험가가 될 수 없지만 묵을 수는 있다
+        press(s, "guild", "guild", "enlist", "");
+        s.check(!Guilds.member(s.player()), "A king became an adventurer");
+        press(s, "guild", "guild", "lodge", "");
+        s.check(at.equals(s.player().getRespawnPosition()), "Could not stay at the guild");
+        s.colony().getPermissions().setOwner(FakePlayerFactory.get(s.level(), new GameProfile(UUID.randomUUID(), "Other")));
+        press(s, "guild", "guild", "enlist", "");
+        s.check(Guilds.member(s.player()), "Could not sign up");
+        Adventurer book = world(s).adventurers.get(me);
+
+        // 먼 마을의 부탁은 여기서 맡되 끝내는 것은 그 마을에서 한다
+        String post = "wish:" + far.id;
+        press(s, "guild", post, "wish", "");
+        s.check(far.relation(me).wish >= 0, "Could not take a request of another town");
+        far.relation(me).wish = turn(far, w -> w.kind() == Want.Kind.PLACE);
+        far.relation(me).wishSeen = true;
+        press(s, "guild", post, "wish_grant", "");
+        s.check(far.relation(me).wish >= 0, "Finished a request from afar");
+
+        // 알려야 명성이 오르고, 같은 이야기는 한 번뿐이다
+        relation.wish = turn(land, w -> w.kind() == Want.Kind.PLACE);
+        relation.wishSeen = true;
+        press(s, "guild", "wish:" + land.id, "wish_grant", "");
+        s.check(relation.helped == 1 && book.deeds == 1 && book.fame == 0, "The deed was not noted");
+        Guilds.visit(s.player(), world(s));
+        s.check(book.untold(Adventurer.Sight.LAND) == 1 && book.untold(Adventurer.Sight.BIOME) == 1, "The visit was not noted");
+        press(s, "guild", "guild", "report", "");
+        int fame = book.fame;
+        s.check(fame == Adventurer.DEED + 6 + 4 && book.deeds == 0, "Wrong fame: " + fame);
+        Guilds.visit(s.player(), world(s));
+        press(s, "guild", "guild", "report", "");
+        s.check(book.fame == fame, "The same story twice");
+
+        // 미움받는 마을의 길드는 받아 주지 않는다
+        relation.opinion = -80;
+        press(s, "guild", "guild", "resign", "");
+        s.check(Guilds.member(s.player()), "Served by a hostile town");
+
+        // 이름난 모험가는 불려 가고, 떠나면 다시 모험가다
+        relation.opinion = 50;
+        relation.helped = 3;
+        String id = land.id.toString();
+        press(s, "world", id, "join_called", "");
+        s.check(world(s).homes.isEmpty(), "A newcomer was called");
+        book.fame = Adventurer.Renown.TRUSTED.fame;
+        press(s, "world", id, "join_called", "");
+        Residence home = world(s).homes.get(me);
+        s.check(home != null && home.place() == Residence.Place.RESIDENT && !Guilds.member(s.player()), "The call was not answered");
+        press(s, "world", id, "move_out", "");
+        s.check(Guilds.member(s.player()) && book.fame == Adventurer.Renown.TRUSTED.fame, "Leaving cost the good name");
+
+        // NPC 모험가는 마을을 돌아다닌다
+        Wanderers.tick(s.level().getServer());
+        s.check(!world(s).wanderers.isEmpty(), "No adventurers on the road");
+        Wanderer one = world(s).wanderers.get(0);
+        UUID before = one.to;
+        // 다른 사람들이 모두 이 마을에 있으면 저쪽에는 자리가 있다
+        world(s).wanderers.forEach(w -> w.to = before);
+        one.leave = 0;
+        Wanderers.tick(s.level().getServer());
+        s.check(before.equals(one.from) && !before.equals(one.to) && one.arrive > one.depart, "The adventurer did not move on");
+        land.guild = tavern;
+        WorldData copy = WorldData.load(world(s).save(new CompoundTag()));
+        Adventurer saved = copy.adventurers.get(me);
+        s.check(saved.fame == book.fame && saved.since == book.since && saved.seen.equals(book.seen) && copy.lands.get(land.id).guild.level == 1
+                && copy.lands.get(land.id).relation(me).helped == 3 && copy.wanderers.size() == world(s).wanderers.size() && copy.wanderers.get(0).to.equals(one.to), "The guild was not saved");
+        press(s, "guild", "guild", "resign", "");
+        s.check(!Guilds.member(s.player()), "Could not quit");
+        done(s);
+    }
+
+    /** 사진에 찍힌 시민: 누구인지 사진에 남고, 앞에서 찍은 것만 알아챈다. */
+    @GameTest(template = EMPTY, batch = "worldPhotos")
+    public static void peopleInPhotos(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        ICitizenData friend = s.citizen("Fay Reed", true);
+        helper.runAfterDelay(10, () -> {
+            var entity = friend.getEntity().orElseThrow();
+            Person person = s.person(friend);
+            Bond bond = SocialService.bond(s.data(), SocialService.personOf(s.data(), s.player()), person);
+            bond.opinion = 40;
+            // 찍어 달라는 날이면 다른 답을 하므로 이번 차례는 들어준 것으로 한다
+            bond.photoTurn = Long.MAX_VALUE;
+            s.player().setPos(entity.getX(), entity.getY(), entity.getZ() + 4);
+            s.player().setYRot(180);
+            s.player().setXRot(0);
+            Photos.Photo photo = new Photos.Photo(s.player().getUUID(), List.of("minecolonies:citizen"), List.of(), List.of(new Photos.Named("minecolonies:citizen", "Fay Reed")));
+            ItemStack stack = new ItemStack(Items.PAPER);
+            entity.setYHeadRot(180);
+            Portraits.onPhoto(s.player(), stack, photo);
+            s.check(Portraits.people(stack).equals(List.of(person.id)), "The photo does not know who it shows");
+            s.check(bond.photos == 0 && bond.opinion == 40, "Noticed from behind");
+            entity.setYHeadRot(0);
+            Portraits.onPhoto(s.player(), stack, photo);
+            s.check(bond.photos == 1 && bond.opinion == 41, "A friend did not like the photo: " + bond.photos + " " + bond.opinion);
+            List<Component> lines = new java.util.ArrayList<>();
+            Portraits.describe(stack, lines);
+            s.check(lines.size() == 1, "The photo tells nothing");
+            for (int i = 0; i < 3; i++) {
+                Portraits.onPhoto(s.player(), stack, photo);
+            }
+            s.check(bond.opinion == 43 - 3, "Not tired of photos: " + bond.opinion);
+            Portraits.onPhoto(s.player(), new ItemStack(Items.PAPER), new Photos.Photo(s.player().getUUID(), List.of(), List.of(), List.of()));
+            s.check(bond.photos == 4, "Noticed a photo of something else");
+            done(s);
+        });
     }
 
     /** Field Guide가 있을 때만 쓴다. */

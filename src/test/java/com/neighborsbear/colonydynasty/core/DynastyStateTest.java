@@ -248,6 +248,23 @@ class DynastyStateTest {
             disliked += new Bond(0).talk(Deed.JOKE, Personality.STERN, 5, random);
         }
         assertTrue(liked > 300 * 3 && disliked < 0, liked + " vs " + disliked);
+        // 사진: 낯선 사람은 놀라고, 허락한 날에는 괜찮고, 자주 찍으면 지친다
+        java.util.UUID sitter = new java.util.UUID(1, 2);
+        Bond stranger = new Bond(0);
+        stranger.photoTurn = Long.MAX_VALUE;
+        assertEquals(Bond.Snap.SURPRISED, stranger.snap(sitter, 5, 3, 3));
+        stranger.photoLeave = 5;
+        assertEquals(Bond.Snap.ALLOWED, stranger.snap(sitter, 5, 3, 3));
+        stranger.opinion = -50;
+        assertEquals(Bond.Snap.ANGRY, stranger.snap(sitter, 6, 3, 3));
+        assertEquals(Bond.Snap.TIRED, stranger.snap(sitter, 7, 3, 3));
+        assertEquals(Bond.Snap.ANGRY, stranger.snap(sitter, 8, 3, 3));
+        // 찍어 달라고 한 사람은 한 번 찍어 주면 만족한다
+        Bond friend = new Bond(10);
+        long asked = java.util.stream.LongStream.range(0, 200).filter(day -> friend.wishesPhoto(sitter, day)).findFirst().orElseThrow();
+        assertEquals(Bond.Snap.WISHED, friend.snap(sitter, asked, 3, 3));
+        assertEquals(16, friend.opinion);
+        assertTrue(!friend.wishesPhoto(sitter, asked));
         Bond bond = new Bond(95);
         bond.today(1);
         bond.gift(10, 0, Personality.GREEDY);

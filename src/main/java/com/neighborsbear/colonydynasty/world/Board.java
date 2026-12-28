@@ -46,7 +46,7 @@ import java.util.UUID;
 /** 왕국 화면의 내용. 탭마다 왼쪽 목록과, 고른 줄의 글과 버튼을 만들어 보낸다. */
 public final class Board {
     public enum Tab {
-        FOLK, REALM, COURT, WORLD, NATION, VOYAGE, LIFE, STORY;
+        FOLK, GUILD, REALM, COURT, WORLD, NATION, VOYAGE, LIFE, STORY;
 
         public String key() {
             return name().toLowerCase(Locale.ROOT);
@@ -70,6 +70,8 @@ public final class Board {
     private static final int ROWS = 60;
     private static final int CANDIDATES = 6;
     private static final int FEAST = 12;
+    /** 게시판에 붙은 부탁의 줄. 뒤에 마을의 번호가 붙는다. */
+    private static final String WISH = "wish:";
 
     /** 한 화면의 내용. */
     private static final class Page {
@@ -138,7 +140,12 @@ public final class Board {
         Residents.onTalk(player, land, townsman);
         Relation relation = land.relation(player.getUUID());
         Component said = relation.war != null ? SocialService.say("folk.war", new Random(), 0)
-                : relation.hostile() ? SocialService.say("folk.hate", new Random(), 0) : SocialService.say("folk.hello", new Random(), 0);
+                : relation.hostile() ? SocialService.say("folk.hate", new Random(), 0) : townsman.job == Folk.ADVENTURER ? SocialService.say("folk.adventurer", new Random(), 0)
+                : SocialService.say(Guilds.famous(player) && new Random().nextInt(3) == 0 ? "folk.renown" : "folk.hello", new Random(), 0);
+        if (townsman.job == Folk.CLERK && Guilds.at(player) != null) {
+            send(player, Tab.GUILD, "guild", said, townsman);
+            return;
+        }
         send(player, Tab.FOLK, "person", said, townsman);
     }
 
@@ -149,6 +156,10 @@ public final class Board {
                 && found.isAlive() && found.distanceToSqr(player) < 100 && found.land != null ? found : null;
         if (tab == Tab.FOLK && townsman == null) {
             tab = Tab.WORLD;
+            id = "";
+        }
+        if (tab == Tab.GUILD && Guilds.at(player) == null) {
+            tab = Tab.LIFE;
             id = "";
         }
         if (townsman != null) {
@@ -187,7 +198,7 @@ public final class Board {
         tag.put("acts", page.acts);
         ListTag tabs = new ListTag();
         for (Tab each : Tab.values()) {
-            if (each != Tab.FOLK || townsman != null) {
+            if (each == Tab.FOLK ? townsman != null : each != Tab.GUILD || tab == Tab.GUILD || Guilds.at(player) != null) {
                 tabs.add(StringTag.valueOf(each.key()));
             }
         }
@@ -216,6 +227,7 @@ public final class Board {
     private static void fill(ServerPlayer player, Tab tab, Page page, Townsman townsman) {
         switch (tab) {
             case FOLK -> folk(player, page, townsman);
+            case GUILD -> guild(player, page);
             case REALM -> realm(player, page);
             case COURT -> court(player, page);
             case WORLD -> world(player, page);
@@ -248,6 +260,13 @@ public final class Board {
                     yield null;
                 }
                 yield said;
+            }
+            case GUILD -> {
+                if (id.startsWith(WISH)) {
+                    yield answer(Wants.act(player, data.lands.get(UUID.fromString(id.substring(WISH.length()))), act));
+                }
+                Result result = Guilds.act(player, act);
+                yield result == null ? null : answer(result);
             }
             case REALM -> {
                 RealmDeed deed = RealmDeed.byKey(act);
@@ -303,10 +322,10 @@ public final class Board {
     private static void folk(ServerPlayer player, Page page, Townsman townsman) {
         DynastyData data = DynastyData.get(player.server);
         Land land = WorldData.get(player.server).lands.get(townsman.land);
-        Person other = Lands.meet(player.server, land, townsman.slot);
+        Person other = Lands.meet(player.server, land, townsman);
         Component job = Component.translatable("folk.colonydynasty." + townsman.job.key());
         page.header.add(Component.literal(other.name));
-        page.header.add(text("folk_of", land.name, job));
+        page.header.add(text(townsman.job == Folk.ADVENTURER ? "folk_at" : "folk_of", land.name, job));
         Relation relation = land.relation(player.getUUID());
         if (page.row("person", other.name, job, GREEN, false)) {
             Bond bond = SocialService.bond(data, SocialService.personOf(data, player), other);
@@ -317,8 +336,12 @@ public final class Board {
             page.line("age", other.age / Life.DAY, text(Life.elder(other, ModConfig.citizenDays(), ModConfig.lifeSpread()) ? "elder" : "adult"));
             List<Component> profile = Texts.profile(data.state, other);
             page.lines.addAll(profile.subList(1, profile.size()));
+            Component wish = Portraits.wish(player, bond, other);
+            if (wish != null) {
+                page.lines.add(1, wish);
+            }
             Want want = Wants.of(player, land);
-            if (want != null && want.asker() == townsman.slot) {
+            if (want != null && townsman.guise == null && want.asker() == townsman.slot) {
                 page.lines.add(1, Wants.text(player, land, want).copy().withStyle(ChatFormatting.DARK_GREEN));
                 Wants.acts(player, land).forEach(page::act);
             }
@@ -326,6 +349,37 @@ public final class Board {
         }
         if (page.row("land", land.name, Component.translatable("scale.colonydynasty." + land.scale.key()), color(relation), alert(player, land))) {
             describe(player, page, land);
+        }
+    }
+
+    // ---- 모험가 길드 ----
+
+    private static void guild(ServerPlayer player, Page page) {
+        Guilds.Place place = Guilds.at(player);
+        if (place == null) {
+            page.header.add(text("guild_gone"));
+            return;
+        }
+        page.header.add(text("guild", place.name()));
+        page.header.add(text(Guilds.member(player) ? "guild_member" : "guild_guest", Component.translatable("renown.colonydynasty." + Guilds.renown(player).key())));
+        if (page.row("guild", place.name(), text("guild_desk"), GOLD, false)) {
+            page.lines.addAll(Guilds.lines(player));
+            Guilds.acts(player).forEach(page::act);
+        }
+        for (Land land : Guilds.board(player, place)) {
+            Want want = Wants.of(player, land);
+            boolean taken = land.relation(player.getUUID()).wish >= 0;
+            Component sub = taken ? text("guild_taken") : land == place.land() ? text("here") : where(player, land);
+            if (page.row(WISH + land.id, land.name, sub, taken ? GREEN : GRAY, false)) {
+                page.tag.put("look", Villages.look(player.serverLevel(), land.slot(want.asker()), land.female(want.asker()), Folk.of(want.asker())));
+                page.lines.add(text("land_title", land.name, Component.translatable("scale.colonydynasty." + land.scale.key())));
+                page.lines.add(where(player, land));
+                page.lines.add(Wants.text(player, land, want).copy().withStyle(ChatFormatting.DARK_GREEN));
+                if (land != place.land()) {
+                    page.line("guild_far", land.name);
+                }
+                Wants.acts(player, land, true).forEach(page::act);
+            }
         }
     }
 

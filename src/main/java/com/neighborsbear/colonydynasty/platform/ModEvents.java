@@ -1,9 +1,12 @@
 package com.neighborsbear.colonydynasty.platform;
 
 import com.neighborsbear.colonydynasty.client.ClientViews;
+import com.neighborsbear.colonydynasty.compat.Photos;
 import com.neighborsbear.colonydynasty.world.CourtService;
 import com.neighborsbear.colonydynasty.world.Lands;
+import com.neighborsbear.colonydynasty.world.Guilds;
 import com.neighborsbear.colonydynasty.world.PlayerService;
+import com.neighborsbear.colonydynasty.world.Portraits;
 import com.neighborsbear.colonydynasty.world.Residents;
 import com.neighborsbear.colonydynasty.world.Rivals;
 import com.neighborsbear.colonydynasty.world.Rumors;
@@ -20,6 +23,7 @@ import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
+import net.minecraftforge.event.entity.player.ItemTooltipEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.event.level.BlockEvent;
@@ -47,6 +51,15 @@ public final class ModEvents {
         bus.addListener(ModEvents::onInteract);
         bus.addListener((ServerStoppedEvent event) -> PlayerService.clear());
         world(bus);
+        Class<PlayerEvent> photo = Photos.taken();
+        if (photo != null) {
+            bus.addListener(EventPriority.NORMAL, false, photo, (PlayerEvent event) -> {
+                if (event.getEntity() instanceof ServerPlayer player) {
+                    Portraits.onPhoto(player, Photos.photo(event));
+                }
+            });
+            bus.addListener((ItemTooltipEvent event) -> Portraits.describe(event.getItemStack(), event.getToolTip()));
+        }
         KingdomEvents.register(bus);
         // 다른 모드가 죽음을 취소할 수 있으므로 마지막에 듣는다
         bus.addListener(EventPriority.LOWEST, (LivingDeathEvent event) -> {
@@ -58,6 +71,7 @@ public final class ModEvents {
             if (event.getEntity() instanceof ServerPlayer player) {
                 PlayerService.onRespawn(player);
                 CourtService.remind(player);
+                Guilds.onLogin(player);
                 Rivals.remind(player);
             }
         });

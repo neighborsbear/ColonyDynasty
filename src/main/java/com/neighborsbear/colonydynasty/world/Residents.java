@@ -56,7 +56,7 @@ public final class Residents {
         List<Act> acts = new ArrayList<>();
         DynastyData data = DynastyData.get(player.server);
         Person me = SocialService.personOf(data, player);
-        Person other = Lands.meet(player.server, land, townsman.slot);
+        Person other = Lands.meet(player.server, land, townsman);
         Bond bond = SocialService.bond(data, me, other);
         bond.today(Stories.day(player.server));
         Relation relation = land.relation(player.getUUID());
@@ -66,8 +66,14 @@ public final class Residents {
         if (Market.trades(townsman.job)) {
             acts.add(Act.of("trade", relation.opinion <= Relation.HOSTILE ? Act.why("land_hates") : null));
         }
+        if (townsman.job == Folk.ADVENTURER) {
+            acts.add(Act.of("rumor", Act.need(!Wanderers.heard(player, other.id), "heard")));
+        }
         for (Deed deed : List.of(Deed.CHAT, Deed.JOKE, Deed.STORY, Deed.PRAISE)) {
             acts.add(Act.of(deed.key(), Act.need(!bond.tired(), "tired")));
+        }
+        if (Portraits.active() && bond.photoLeave != bond.day) {
+            acts.add(Act.of("photo", null));
         }
         acts.add(Act.of("gift", bond.gifted ? Act.why("gifted") : Act.need(!player.getMainHandItem().isEmpty(), "empty_hand")));
         boolean kin = data.state.kinship(me, other) >= ModConfig.maxKinship();
@@ -100,11 +106,18 @@ public final class Residents {
     static Component folkAct(ServerPlayer player, Land land, Townsman townsman, String act) {
         DynastyData data = DynastyData.get(player.server);
         Person me = SocialService.personOf(data, player);
-        Person other = Lands.meet(player.server, land, townsman.slot);
+        Person other = Lands.meet(player.server, land, townsman);
         Bond bond = SocialService.bond(data, me, other);
         Personality personality = Personality.of(other.id);
         data.setDirty();
         switch (act) {
+            case "photo" -> {
+                return Portraits.ask(player, bond, RANDOM);
+            }
+            case "rumor" -> {
+                Wanderers.hear(player, other.id);
+                return Rumors.pick(player, RANDOM);
+            }
             case "gift" -> {
                 ItemStack stack = player.getMainHandItem();
                 int change = bond.gift(SocialService.value(stack), Gift.taste(other.id, SocialService.kind(stack)), personality);
@@ -149,6 +162,11 @@ public final class Residents {
     private static ICitizenData move(ServerPlayer player, Land land, Townsman townsman, Person person) {
         IColony colony = colony(player);
         ICitizenData citizen = settle(player.server, colony, person);
+        if (townsman.guise != null) {
+            Wanderers.settle(player.server, townsman.guise);
+            townsman.discard();
+            return citizen;
+        }
         Lands.vacate(player.server, land, townsman.slot, false);
         land.people = Math.max(1, land.people - 1);
         return citizen;
@@ -182,6 +200,10 @@ public final class Residents {
             if (!player.getUUID().equals(land.owner)) {
                 acts.add(Act.of("join", home != null || me.colony != null || !Nations.colonies(player.server, player.getUUID()).isEmpty() ? Act.why("other_home")
                         : relation.opinion < -10 ? Act.why("land_hates") : Act.need(near(player, land), "far")));
+                Residence.Place called = Guilds.called(player, land);
+                if (called != null) {
+                    acts.add(Act.of("join_called", Act.need(near(player, land), "far"), Component.translatable("place.colonydynasty." + called.key())));
+                }
             }
             return acts;
         }
@@ -250,8 +272,14 @@ public final class Residents {
         data.setDirty();
         dynasty.setDirty();
         switch (act) {
-            case "join" -> {
-                data.homes.put(player.getUUID(), new Residence(land.id, today));
+            case "join", "join_called" -> {
+                Residence.Place called = act.equals("join") ? null : Guilds.called(player, land);
+                Residence fresh = new Residence(land.id, today);
+                data.homes.put(player.getUUID(), fresh);
+                if (called != null) {
+                    fresh.standing = called.standing;
+                    house(player, land);
+                }
                 me.colony = land.key();
                 relation.change(5);
                 Stories.tell(player.server, "moved_in", land.name, me.name);
@@ -332,11 +360,7 @@ public final class Residents {
         String name = PlayerService.nameOf(player);
         Stories.tell(player.server, "place_" + risen.key(), land.name, name);
         if (risen == Residence.Place.RESIDENT) {
-            // 집을 받는다. 이제 여기서 다시 깨어난다
-            BlockPos pos = land.plots.stream().filter(p -> p.kind.equals("house") && p.level > 0).findFirst()
-                    .map(p -> new BlockPos(p.x + p.width / 2, p.y, p.z - 2)).orElse(player.blockPosition());
-            BlockPos safe = Villages.open(player.serverLevel(), pos.getX(), pos.getZ());
-            player.setRespawnPosition(player.level().dimension(), safe == null ? player.blockPosition() : safe, 0, true, false);
+            house(player, land);
         }
         if (risen == Residence.Place.NOBLE) {
             DynastyData data = DynastyData.get(player.server);
@@ -347,6 +371,17 @@ public final class Residents {
             }
         }
         return Result.ok("place_" + risen.key(), land.name);
+    }
+
+    /** 집을 받는다. 이제 여기서 다시 깨어난다. 손댈 수 없는 시작 왕국에서는 길드가 그 자리다. */
+    private static void house(ServerPlayer player, Land land) {
+        BlockPos bed = land.start ? Guilds.bed(player.serverLevel(), land) : null;
+        if (bed == null) {
+            BlockPos pos = land.plots.stream().filter(p -> p.kind.equals("house") && p.level > 0).findFirst()
+                    .map(p -> new BlockPos(p.x + p.width / 2, p.y, p.z - 2)).orElse(player.blockPosition());
+            bed = Villages.open(player.serverLevel(), pos.getX(), pos.getZ());
+        }
+        player.setRespawnPosition(player.level().dimension(), bed == null ? player.blockPosition() : bed, 0, true, false);
     }
 
     /** 플레이어가 이 이웃의 통치자가 된다. */

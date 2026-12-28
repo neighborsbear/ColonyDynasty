@@ -4,7 +4,7 @@ import java.util.Locale;
 
 /** 플레이어가 시민에게 할 수 있는 일. */
 public enum Deed {
-    CHAT, JOKE, STORY, PRAISE, GIFT, HUG, FLIRT, KISS, PROPOSE, CHILD, FOLLOW, STAY, RELEASE, HEIR, BECOME, DIVORCE, TREE;
+    CHAT, JOKE, STORY, PRAISE, GIFT, HUG, FLIRT, KISS, PROPOSE, CHILD, FOLLOW, STAY, RELEASE, PHOTO, HEIR, BECOME, DIVORCE, TREE;
 
     public String key() {
         return name().toLowerCase(Locale.ROOT);

@@ -143,6 +143,7 @@ public final class SocialService {
             case HEIR -> led == null || !led.id.equals(other.house) || other.id.equals(led.ruler)
                     ? hidden : other.id.equals(led.chosenHeir) ? why("is_heir") : null;
             case BECOME -> !data.state.descends(other, me) ? hidden : child ? why("young") : reigns(data, player, other) ? why("reigning") : null;
+            case PHOTO -> !Portraits.active() || bond.photoLeave == Stories.day(player.server) ? hidden : null;
             case TREE -> null;
         };
     }
@@ -241,6 +242,7 @@ public final class SocialService {
                 PlayerService.handOver(player, citizen);
                 yield Component.empty();
             }
+            case PHOTO -> Portraits.ask(player, bond, citizen.getRandom());
             case TREE -> Component.empty();
         };
     }

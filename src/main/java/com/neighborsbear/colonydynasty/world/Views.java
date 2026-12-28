@@ -158,6 +158,10 @@ public final class Views {
         List<Component> lines = new ArrayList<>();
         lines.add(Component.translatable("text.colonydynasty.personality",
                 Component.translatable("personality.colonydynasty." + Personality.of(person.id).key())));
+        Component wish = Portraits.wish(player, bond, person);
+        if (wish != null) {
+            lines.add(0, wish);
+        }
         double mood = SocialService.mood(citizen);
         lines.add(Component.translatable("text.colonydynasty.mood", Component.translatable("mood.colonydynasty." + (mood >= 7 ? "good" : mood >= 4 ? "fine" : "bad"))));
         if (bond.opinion >= Bond.CONFIDE) {

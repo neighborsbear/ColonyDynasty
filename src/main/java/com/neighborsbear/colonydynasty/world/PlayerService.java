@@ -304,6 +304,7 @@ public final class PlayerService {
         Nations.clear();
         Travelers.clear();
         Rumors.clear();
+        Wanderers.clear();
     }
 
     /** INTERVAL마다 부른다. */
@@ -332,6 +333,8 @@ public final class PlayerService {
         }
         Villages.tick(server);
         Kingdom.tick(server);
+        Wanderers.tick(server);
+        Guilds.tick(server);
         Nations.tick(server);
         Lands.mark();
         Wars.tick(server);
@@ -342,6 +345,7 @@ public final class PlayerService {
         if (now % Life.DAY < INTERVAL) {
             Archive.run(data, now, ModConfig.archiveDays());
             Lands.newDay(server);
+            Wanderers.newDay(server);
             Wars.newDay(server);
         }
         for (Pregnancy pregnancy : List.copyOf(data.pregnancies)) {

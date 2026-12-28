@@ -113,12 +113,32 @@ public final class Settlements {
         return null;
     }
 
+    /** 모험가 길드를 부두 광장이나 마을 한가운데와 가까운 빈터에 세운다. 터가 없으면 null이고, 그때는 선술집이 길드를 겸한다. */
+    private static VillageHouse guild(ServerLevel level, Land land, BoundingBox harbor, BlockPos plaza, Terrain terrain, int rotation) {
+        Villages.Size size = Villages.size(level, land.style, GuildHouse.KIND, 1, rotation);
+        Land.Plot plot = plaza == null ? null : beside(land, harbor, plaza, terrain, GuildHouse.KIND, size, rotation);
+        for (int number = 0; plot == null && number < 2 * Villages.SITES; number++) {
+            int slope = number < Villages.SITES ? SLOPE : 2 * SLOPE;
+            int[] corner = Villages.corner(land, number % Villages.SITES, size.width(), size.depth());
+            Integer y = free(land, harbor, corner, size.width(), size.depth()) ? terrain.flat(corner[0], corner[1], size.width(), size.depth(), slope) : null;
+            if (y != null && Math.abs(y - land.y) <= 2 * slope) {
+                plot = new Land.Plot(GuildHouse.KIND, corner[0], y, corner[1], size.width(), size.depth(), rotation);
+            }
+        }
+        if (plot == null) {
+            return null;
+        }
+        land.guild = GuildHouse.facing(plot, plaza == null ? land.x : plaza.getX(), plaza == null ? land.z : plaza.getZ());
+        land.guild.level = 1;
+        return new VillageHouse(land.guild, land.style, size.height());
+    }
+
     private static boolean free(Land land, BoundingBox harbor, int[] corner, int width, int depth) {
         int x = corner[0];
         int z = corner[1];
         return x >= land.x - REACH && z >= land.z - REACH && x + width <= land.x + REACH && z + depth <= land.z + REACH
                 && (harbor == null || !harbor.intersects(x - 2, z - 2, x + width + 2, z + depth + 2))
-                && land.plots.stream().noneMatch(p -> p.overlaps(x, z, width, depth, 3));
+                && land.built().stream().noneMatch(p -> p.overlaps(x, z, width, depth, 3));
     }
 
     /**
@@ -176,7 +196,7 @@ public final class Settlements {
                 continue;
             }
             // 시작 왕국의 선술집은 배에서 내린 사람들이 모이는 곳이므로 광장 옆에 둔다
-            Land.Plot plot = harbor != null && kind.equals("tavern") ? beside(land, harbor, kingdom.harbor().at(-Kingdom.INLAND, 0, 0), terrain, size, rotation)
+            Land.Plot plot = harbor != null && kind.equals("tavern") ? beside(land, harbor, kingdom.harbor().at(-Kingdom.INLAND, 0, 0), terrain, kind, size, rotation)
                     : site(land, harbor, terrain, kind, size, rotation, slope);
             if (plot == null && kind.equals("tavern") && harbor != null) {
                 return List.of();
@@ -185,6 +205,15 @@ public final class Settlements {
                 plot.level = stage;
                 land.plots.add(plot);
                 houses.add(new VillageHouse(plot, land.style, size.height()));
+            }
+            if (kind.equals("tavern") && land.guild == null && Guilds.grand(land)) {
+                BlockPos plaza = harbor == null ? null : kingdom.harbor().at(-Kingdom.INLAND, 0, 0);
+                VillageHouse guild = guild(level, land, harbor, plaza, terrain, rotation);
+                if (guild != null) {
+                    houses.add(guild);
+                } else if (harbor != null) {
+                    return List.of();
+                }
             }
         }
         ColonyDynasty.LOGGER.debug("Laid out a {} at {}: {}", land.scale, chunk, land.plots.stream().map(p -> p.kind + p.level + "@" + p.x + "," + p.y + "," + p.z + " " + p.width + "x" + p.depth).toList());
@@ -217,8 +246,8 @@ public final class Settlements {
         return null;
     }
 
-    /** 광장에서 가장 가까운 선술집 터. 없으면 null. */
-    private static Land.Plot beside(Land land, BoundingBox harbor, BlockPos plaza, Terrain terrain, Villages.Size size, int rotation) {
+    /** 광장에서 가장 가까운 터. 없으면 null. */
+    private static Land.Plot beside(Land land, BoundingBox harbor, BlockPos plaza, Terrain terrain, String kind, Villages.Size size, int rotation) {
         for (int slope = SLOPE; slope <= 2 * SLOPE; slope += SLOPE) {
             Land.Plot best = null;
             double near = Double.MAX_VALUE;
@@ -231,7 +260,7 @@ public final class Settlements {
                     }
                     Integer y = terrain.flat(corner[0], corner[1], size.width(), size.depth(), slope);
                     if (y != null && Math.abs(y - land.y) <= 2 * slope) {
-                        best = new Land.Plot("tavern", corner[0], y, corner[1], size.width(), size.depth(), rotation);
+                        best = new Land.Plot(kind, corner[0], y, corner[1], size.width(), size.depth(), rotation);
                         near = distance;
                     }
                 }

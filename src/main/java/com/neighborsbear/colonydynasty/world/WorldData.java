@@ -1,5 +1,6 @@
 package com.neighborsbear.colonydynasty.world;
 
+import com.neighborsbear.colonydynasty.core.Adventurer;
 import com.neighborsbear.colonydynasty.core.Errand;
 import com.neighborsbear.colonydynasty.core.Land;
 import com.neighborsbear.colonydynasty.core.Nation;
@@ -11,6 +12,7 @@ import com.neighborsbear.colonydynasty.core.Route;
 import com.neighborsbear.colonydynasty.core.Scale;
 import com.neighborsbear.colonydynasty.core.Story;
 import com.neighborsbear.colonydynasty.core.Voyage;
+import com.neighborsbear.colonydynasty.core.Wanderer;
 import com.neighborsbear.colonydynasty.core.War;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -48,6 +50,10 @@ public class WorldData extends SavedData {
     public final List<Rivalry> rivalries = new ArrayList<>();
     /** 플레이어마다의 여행. */
     public final Map<UUID, CompoundTag> journeys = new HashMap<>();
+    /** 플레이어마다의 모험가 기록. */
+    public final Map<UUID, Adventurer> adventurers = new HashMap<>();
+    /** 마을을 떠도는 NPC 모험가. */
+    public final List<Wanderer> wanderers = new ArrayList<>();
     /** 시작 왕국의 자리. 없으면 비어 있다. */
     public CompoundTag kingdom = new CompoundTag();
 
@@ -116,6 +122,25 @@ public class WorldData extends SavedData {
             rivalry.peace = t.hasUUID("peace") ? t.getUUID("peace") : null;
             data.rivalries.add(rivalry);
         });
+        each(tag, "adventurers", t -> {
+            Adventurer one = new Adventurer();
+            one.since = t.getLong("since");
+            one.fame = t.getInt("fame");
+            one.deeds = t.getInt("deeds");
+            strings(t, "seen", one.seen::add);
+            strings(t, "untold", one.untold::add);
+            data.adventurers.put(t.getUUID("player"), one);
+        });
+        each(tag, "wanderers", t -> {
+            Wanderer one = new Wanderer(t.getInt("index"));
+            one.turn = t.getInt("turn");
+            one.from = t.hasUUID("from") ? t.getUUID("from") : null;
+            one.to = t.getUUID("to");
+            one.depart = t.getLong("depart");
+            one.arrive = t.getLong("arrive");
+            one.leave = t.getLong("leave");
+            data.wanderers.add(one);
+        });
         data.kingdom = tag.getCompound("kingdom");
         CompoundTag journeys = tag.getCompound("journeys");
         journeys.getAllKeys().forEach(key -> data.journeys.put(UUID.fromString(key), journeys.getCompound(key)));
@@ -162,6 +187,8 @@ public class WorldData extends SavedData {
         land.known = t.getBoolean("known");
         land.start = t.getBoolean("start");
         land.searched = t.getInt("searched");
+        land.guild = t.contains("guild") ? readPlot(t.getCompound("guild")) : null;
+        land.guildSearched = t.getInt("guildSearched");
         each(t, "relations", r -> {
             Relation relation = new Relation(r.getInt("opinion"));
             relation.allied = r.getBoolean("allied");
@@ -171,6 +198,7 @@ public class WorldData extends SavedData {
             relation.wish = r.contains("wish") ? r.getLong("wish") : -1;
             relation.wishSeen = r.getBoolean("wishSeen");
             relation.wished = r.contains("wished") ? r.getLong("wished") : -1;
+            relation.helped = r.getInt("helped");
             strings(r, "memories", key -> {
                 Relation.Memory memory = Relation.Memory.byKey(key);
                 if (memory != null) {
@@ -281,6 +309,28 @@ public class WorldData extends SavedData {
             }
             return t;
         }));
+        tag.put("adventurers", list(adventurers.entrySet(), (entry, t) -> {
+            Adventurer one = entry.getValue();
+            t.putUUID("player", entry.getKey());
+            t.putLong("since", one.since);
+            t.putInt("fame", one.fame);
+            t.putInt("deeds", one.deeds);
+            t.put("seen", strings(one.seen));
+            t.put("untold", strings(one.untold));
+            return t;
+        }));
+        tag.put("wanderers", list(wanderers, (one, t) -> {
+            t.putInt("index", one.index);
+            t.putInt("turn", one.turn);
+            if (one.from != null) {
+                t.putUUID("from", one.from);
+            }
+            t.putUUID("to", one.to);
+            t.putLong("depart", one.depart);
+            t.putLong("arrive", one.arrive);
+            t.putLong("leave", one.leave);
+            return t;
+        }));
         CompoundTag saved = new CompoundTag();
         journeys.forEach((player, journey) -> saved.put(player.toString(), journey));
         tag.put("journeys", saved);
@@ -317,6 +367,10 @@ public class WorldData extends SavedData {
         t.putBoolean("known", land.known);
         t.putBoolean("start", land.start);
         t.putInt("searched", land.searched);
+        if (land.guild != null) {
+            t.put("guild", writePlot(land.guild, new CompoundTag()));
+        }
+        t.putInt("guildSearched", land.guildSearched);
         t.put("relations", list(land.relations.entrySet(), (entry, r) -> {
             Relation relation = entry.getValue();
             r.putUUID("player", entry.getKey());
@@ -328,6 +382,7 @@ public class WorldData extends SavedData {
             r.putLong("wish", relation.wish);
             r.putBoolean("wishSeen", relation.wishSeen);
             r.putLong("wished", relation.wished);
+            r.putInt("helped", relation.helped);
             r.put("memories", strings(relation.memories.stream().map(Relation.Memory::key).toList()));
             if (relation.war != null) {
                 r.putString("cause", relation.war.cause.key());

@@ -46,12 +46,17 @@ public final class Wants {
     }
 
     static List<Act> acts(ServerPlayer player, Land land) {
+        return acts(player, land, false);
+    }
+
+    /** @param board 길드의 게시판에서 보고 있는지. 그러면 먼 마을의 부탁도 맡을 수 있다 */
+    static List<Act> acts(ServerPlayer player, Land land, boolean board) {
         List<Act> acts = new ArrayList<>();
         Want want = of(player, land);
         if (want != null) {
             boolean near = Residents.near(player, land);
             if (land.relation(player.getUUID()).wish < 0) {
-                acts.add(Act.of("wish", Act.need(near, "far"), want.kind().emeralds));
+                acts.add(Act.of("wish", Act.need(near || board, "far"), want.kind().emeralds));
             } else {
                 acts.add(Act.of("wish_grant", !near ? Act.why("far") : Act.need(done(player, land, want), "wish_" + want.kind().key()), want.kind().emeralds));
                 acts.add(Act.of("wish_drop", null));
@@ -72,6 +77,7 @@ public final class Wants {
                 return Result.ok("wish");
             }
             case "wish_grant" -> {
+                Residence.Place called = Guilds.called(player, land);
                 if (want.kind() == Want.Kind.GOODS) {
                     Residents.take(player, item(want), want.count());
                 }
@@ -83,6 +89,7 @@ public final class Wants {
                 if (home != null && home.land.equals(land.id)) {
                     home.standing += 4;
                 }
+                Guilds.deed(player, land, called);
                 String asker = Villages.nameOf(player.server, land, want.asker());
                 if (want.kind() == Want.Kind.LORE) {
                     // 이야기에는 이야기로 답한다

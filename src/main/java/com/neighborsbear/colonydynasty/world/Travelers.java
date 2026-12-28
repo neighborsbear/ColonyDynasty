@@ -7,6 +7,7 @@ import com.neighborsbear.colonydynasty.core.Life;
 import com.neighborsbear.colonydynasty.core.Person;
 import com.neighborsbear.colonydynasty.core.Route;
 import com.neighborsbear.colonydynasty.core.Voyage;
+import com.neighborsbear.colonydynasty.core.Wanderer;
 import com.neighborsbear.colonydynasty.platform.ModConfig;
 import com.neighborsbear.colonydynasty.platform.ModEntities;
 import net.minecraft.core.BlockPos;
@@ -40,7 +41,7 @@ public final class Travelers {
     private static final double SIGHT = 64;
     private static final double GONE = 88;
     /** 한 틱에 걷는 칸 수. */
-    private static final double PACE = 0.1;
+    private static final double PACE = Wanderers.PACE;
     /** 있어야 할 곳에서 이만큼 벗어나면 옮겨 준다. */
     private static final double STRAY = 14;
 
@@ -83,6 +84,7 @@ public final class Travelers {
         if (ModConfig.travelers()) {
             data.routes.forEach(route -> caravan(server, data, route, seen));
             data.voyages.forEach(voyage -> voyage(server, voyage, seen));
+            data.wanderers.forEach(wanderer -> wanderer(server, data, wanderer, seen));
         }
         OUT.entrySet().removeIf(entry -> {
             if (seen.contains(entry.getKey())) {
@@ -121,6 +123,30 @@ public final class Travelers {
         double[] ahead = Route.along(points, Route.out(elapsed + 3 * INTERVAL, total, length, PACE));
         Component words = Component.translatable("say.colonydynasty.caravan_" + (elapsed * 2 < total ? "out" : "back"), last, home.getName());
         show(level, route.id, route.id, Folk.TRADER, words, Math.min(3, route.stops.size()), at, ahead, seen);
+    }
+
+    /** 다음 마을로 걸어가는 모험가. */
+    private static void wanderer(MinecraftServer server, WorldData data, Wanderer wanderer, Set<UUID> seen) {
+        long now = server.overworld().getGameTime();
+        Land from = data.lands.get(wanderer.from);
+        Land to = data.lands.get(wanderer.to);
+        if (!wanderer.walks(now) || from == null || to == null) {
+            return;
+        }
+        double length = wanderer.arrive - wanderer.depart;
+        double[] at = between(from, to, (now - wanderer.depart) / length);
+        double[] ahead = between(from, to, Math.min(1, (now + 3 * INTERVAL - wanderer.depart) / length));
+        UUID id = Wanderers.id(server, wanderer);
+        Component words = Component.translatable("say.colonydynasty.adventurer_road", Wanderers.nameOf(server, id), to.name);
+        show(server.overworld(), id, id, Folk.ADVENTURER, words, 0, at, ahead, seen);
+        Party party = OUT.get(id);
+        if (party != null && party.lead != null) {
+            party.lead.setCustomName(Wanderers.title(server, id));
+        }
+    }
+
+    private static double[] between(Land from, Land to, double share) {
+        return new double[]{from.x + (to.x - from.x) * share, from.z + (to.z - from.z) * share};
     }
 
     private static void voyage(MinecraftServer server, Voyage voyage, Set<UUID> seen) {
