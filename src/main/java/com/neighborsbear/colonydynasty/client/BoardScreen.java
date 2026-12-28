@@ -1,0 +1,313 @@
+package com.neighborsbear.colonydynasty.client;
+
+import com.neighborsbear.colonydynasty.platform.BaseScreen;
+import com.neighborsbear.colonydynasty.platform.Net;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.screens.ConfirmScreen;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.world.entity.Mob;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** 왕국 화면. 위에서 탭을, 왼쪽에서 줄을 고르면 오른쪽에 그 내용과 할 수 있는 일이 나온다. */
+public final class BoardScreen extends BaseScreen {
+    private static final int WIDTH = 400;
+    private static final int HEIGHT = 218;
+    private static final int LIST = 122;
+    private static final int ROW = 24;
+    private static final int ROWS = 7;
+    private static final int LIST_TOP = 36;
+    private static final int PORTRAIT = 56;
+    private static final int TALL = 70;
+    private static final int TAB = 18;
+    /** 버튼은 이만큼의 줄까지 보이고 나머지는 넘겨 본다. */
+    private static final int BUTTON_ROWS = 4;
+
+    private CompoundTag view;
+    private Mob body;
+    private Component said;
+    private EditBox input;
+    private int scroll;
+    private int page;
+    private int left;
+    private int top;
+
+    BoardScreen(CompoundTag view) {
+        super(Component.translatable("gui.colonydynasty.realm"));
+        update(view);
+    }
+
+    void update(CompoundTag tag) {
+        boolean same = view != null && view.getString("tab").equals(tag.getString("tab"));
+        if (!same) {
+            scroll = 0;
+        }
+        if (!same || !view.getString("selected").equals(tag.getString("selected"))) {
+            page = 0;
+        }
+        view = tag;
+        said = tag.contains("said") ? Net.read(tag.getString("said")) : null;
+        body = tag.contains("look") ? McaLooks.create(Minecraft.getInstance().level, tag.getCompound("look"), tag.getBoolean("child")) : null;
+        if (minecraft != null) {
+            rebuildWidgets();
+        }
+    }
+
+    private boolean feed() {
+        return view.getBoolean("feed");
+    }
+
+    private ListTag rows() {
+        return view.getList("rows", Tag.TAG_COMPOUND);
+    }
+
+    private ListTag acts() {
+        return view.getList("acts", Tag.TAG_COMPOUND);
+    }
+
+    // ---- 위젯 ----
+
+    @Override
+    protected void init() {
+        left = (width - WIDTH) / 2;
+        top = Math.max(TAB + 2, (height - HEIGHT + TAB) / 2);
+        ListTag tabs = view.getList("tabs", Tag.TAG_STRING);
+        int wide = (WIDTH - (tabs.size() - 1) * 2) / tabs.size();
+        for (int i = 0; i < tabs.size(); i++) {
+            String tab = tabs.getString(i);
+            Button button = addRenderableWidget(Button.builder(Component.translatable("tab.colonydynasty." + tab), pressed -> ask(tab, "", null))
+                    .bounds(left + i * (wide + 2), top - TAB, wide, TAB - 1).build());
+            button.active = !tab.equals(view.getString("tab"));
+        }
+        if (feed()) {
+            return;
+        }
+        ListTag acts = acts();
+        int x = left + LIST + 18;
+        int inner = WIDTH - LIST - 26;
+        int column = (inner - 4) / 2;
+        int each = BUTTON_ROWS * 2;
+        int pages = (acts.size() + each - 1) / each;
+        page = pages == 0 ? 0 : Math.floorMod(page, pages);
+        int shown = Math.min(each, acts.size() - page * each);
+        int lines = buttonRows();
+        for (int i = 0; i < shown; i++) {
+            CompoundTag act = acts.getCompound(page * each + i);
+            Button button = addRenderableWidget(Button.builder(Net.read(act.getString("name")), pressed -> act(act))
+                    .bounds(x + i % 2 * (column + 4), top + HEIGHT - 6 - (lines - i / 2) * 21, column, 20)
+                    .tooltip(Tooltip.create(Net.read(act.getString("tip")))).build());
+            button.active = act.getBoolean("active");
+        }
+        if (pages > 1) {
+            addRenderableWidget(Button.builder(Component.translatable("gui.colonydynasty.more", page + 1, pages), pressed -> {
+                page++;
+                rebuildWidgets();
+            }).bounds(left + WIDTH - 66, top + 5, 58, 14).build());
+        }
+        input = null;
+        if (view.contains("input")) {
+            input = addRenderableWidget(new EditBox(font, x, top + HEIGHT - 6 - lines * 21 - 22, inner, 18, Component.translatable("gui.colonydynasty.nation_name")));
+            input.setMaxLength(32);
+            input.setValue(view.getString("input"));
+            input.setHint(Component.translatable("gui.colonydynasty.nation_name"));
+        }
+    }
+
+    private int buttonRows() {
+        return (Math.min(BUTTON_ROWS * 2, acts().size()) + 1) / 2;
+    }
+
+    private void ask(String tab, String id, CompoundTag act) {
+        CompoundTag tag = ClientViews.message("board");
+        tag.putString("tab", tab);
+        tag.putString("id", id);
+        if (view.contains("entity")) {
+            tag.putInt("entity", view.getInt("entity"));
+        }
+        if (act != null) {
+            tag.putString("act", act.getString("act"));
+            tag.putString("text", input == null ? "" : input.getValue());
+        }
+        Net.toServer(tag);
+    }
+
+    private void act(CompoundTag act) {
+        String tab = view.getString("tab");
+        String id = view.getString("selected");
+        if (!act.getBoolean("grave")) {
+            ask(tab, id, act);
+            return;
+        }
+        // 되돌리기 어려운 일이라 한 번 더 묻는다
+        minecraft.setScreen(new ConfirmScreen(yes -> {
+            minecraft.setScreen(this);
+            if (yes) {
+                ask(tab, id, act);
+            }
+        }, Component.translatable("gui.colonydynasty.realm.confirm", Net.read(act.getString("name")), selectedName()), Net.read(act.getString("tip"))));
+    }
+
+    private String selectedName() {
+        for (Tag row : rows()) {
+            if (((CompoundTag) row).getString("id").equals(view.getString("selected"))) {
+                return ((CompoundTag) row).getString("name");
+            }
+        }
+        return "";
+    }
+
+    // ---- 그리기 ----
+
+    @Override
+    protected void drawBack(GuiGraphics g, int mouseX, int mouseY) {
+        Paper.panel(g, left, top, WIDTH, HEIGHT);
+        List<Component> header = ClientViews.lines(view, "header");
+        for (int i = 0; i < Math.min(2, header.size()); i++) {
+            g.drawString(font, font.split(header.get(i), WIDTH - 84).get(0), left + 10, top + 8 + i * 12, i == 0 ? Paper.INK : Paper.SOFT_INK, false);
+        }
+        if (feed()) {
+            feed(g);
+            return;
+        }
+        ListTag rows = rows();
+        for (int i = 0; i < Math.min(ROWS, rows.size() - scroll); i++) {
+            row(g, rows.getCompound(i + scroll), left + 8, top + LIST_TOP + i * ROW, hovered(mouseX, mouseY) == i + scroll);
+        }
+        if (rows.size() > ROWS) {
+            g.drawString(font, (scroll + 1) + "-" + Math.min(rows.size(), scroll + ROWS) + " / " + rows.size(), left + 10, top + HEIGHT - 11, Paper.SOFT_INK, false);
+        }
+        detail(g, mouseX, mouseY);
+    }
+
+    private void detail(GuiGraphics g, int mouseX, int mouseY) {
+        int x = left + LIST + 18;
+        int y = top + LIST_TOP;
+        int bottom = top + HEIGHT - 8 - buttonRows() * 21 - (view.contains("input") ? 22 : 0);
+        int beside = x;
+        if (body != null) {
+            Paper.inset(g, x, y, PORTRAIT, TALL);
+            drawPerson(g, body, x + 1, y + 1, x + PORTRAIT - 1, y + TALL - 1, y + TALL - 4, 30, mouseX, mouseY);
+            beside = x + PORTRAIT + 6;
+        }
+        int start = y;
+        if (view.contains("opinion")) {
+            opinion(g, beside, y + 1);
+            y += 12;
+        }
+        // 답은 늘 보이도록 자리를 먼저 남긴다
+        List<FormattedCharSequence> answer = said == null ? List.of() : font.split(said, left + WIDTH - 10 - x);
+        int room = bottom - Math.min(3, answer.size()) * 10 - (answer.isEmpty() ? 0 : 2);
+        boolean first = true;
+        for (Component line : ClientViews.lines(view, "lines")) {
+            // 초상화 밑으로 내려오면 온 너비를 쓴다
+            boolean under = body == null || y + 9 > start + TALL;
+            int at = under ? x : beside;
+            y = under && body != null ? Math.max(y, start + TALL + 3) : y;
+            for (FormattedCharSequence part : font.split(line, left + WIDTH - 10 - at)) {
+                if (y + 9 <= room) {
+                    g.drawString(font, dark(part), at, y, first ? Paper.INK : Paper.SOFT_INK, false);
+                    y += 10;
+                }
+            }
+            first = false;
+        }
+        for (int i = 0; i < Math.min(3, answer.size()); i++) {
+            g.drawString(font, dark(answer.get(i)), x, room + 2 + i * 10, Paper.INK, false);
+        }
+    }
+
+    /** 채팅에 맞춘 밝은 글자색을 양피지에서 읽히도록 어둡게 한다. */
+    private static FormattedCharSequence dark(FormattedCharSequence text) {
+        return sink -> text.accept((index, style, letter) -> {
+            int color = style.getColor() == null ? 0 : style.getColor().getValue();
+            int red = color >> 16 & 255;
+            int green = color >> 8 & 255;
+            int blue = color & 255;
+            double light = 0.3 * red + 0.6 * green + 0.1 * blue;
+            double part = light > 75 ? 75 / light : 1;
+            return sink.accept(index, part == 1 ? style : style.withColor((int) (red * part) << 16 | (int) (green * part) << 8 | (int) (blue * part)), letter);
+        });
+    }
+
+    /** 호감도 막대. 가운데가 0이다. */
+    private void opinion(GuiGraphics g, int x, int y) {
+        int opinion = view.getInt("opinion");
+        int bar = 80;
+        int middle = x + bar / 2;
+        int length = opinion * (bar / 2 - 1) / 100;
+        g.fill(x, y + 1, x + bar, y + 7, Paper.EDGE);
+        g.fill(Math.min(middle, middle + length), y + 2, Math.max(middle, middle + length), y + 6, opinion >= 0 ? 0xFF5FA046 : 0xFFB8443A);
+        g.fill(middle, y, middle + 1, y + 8, Paper.INK);
+        g.drawString(font, Component.translatable("gui.colonydynasty.opinion", String.format("%+d", opinion)), x + bar + 5, y, Paper.INK, false);
+    }
+
+    /** 연대기처럼 글만 있는 쪽. */
+    private void feed(GuiGraphics g) {
+        List<FormattedCharSequence> lines = new ArrayList<>();
+        for (Component line : ClientViews.lines(view, "lines")) {
+            lines.addAll(font.split(line, WIDTH - 36));
+        }
+        int visible = (HEIGHT - LIST_TOP - 12) / 11;
+        scroll = Math.max(0, Math.min(scroll, lines.size() - visible));
+        // 글을 읽기 좋게 양피지보다 밝은 바탕을 깐다
+        g.fill(left + 8, top + LIST_TOP - 4, left + WIDTH - 8, top + HEIGHT - 8, Paper.EDGE);
+        g.fill(left + 9, top + LIST_TOP - 3, left + WIDTH - 9, top + HEIGHT - 9, 0xFFF7EDD0);
+        for (int i = 0; i < Math.min(visible, lines.size()); i++) {
+            g.drawString(font, lines.get(i + scroll), left + 16, top + LIST_TOP + 2 + i * 11, Paper.INK, false);
+        }
+    }
+
+    private void row(GuiGraphics g, CompoundTag row, int x, int y, boolean hovered) {
+        boolean chosen = row.getString("id").equals(view.getString("selected"));
+        g.fill(x, y, x + LIST, y + ROW - 2, chosen ? 0xFFB28019 : hovered ? Paper.INK : Paper.EDGE);
+        g.fill(x + 1, y + 1, x + LIST - 1, y + ROW - 3, chosen ? 0xFFF7EDD0 : 0xFFDDCDA4);
+        g.fill(x + 4, y + 4, x + 8, y + 8, row.getInt("dot"));
+        g.drawString(font, font.plainSubstrByWidth(row.getString("name"), LIST - 22), x + 11, y + 2, Paper.INK, false);
+        List<FormattedCharSequence> sub = font.split(Net.read(row.getString("sub")), LIST - 14);
+        if (!sub.isEmpty()) {
+            g.drawString(font, sub.get(0), x + 11, y + 12, Paper.SOFT_INK, false);
+        }
+        if (row.getBoolean("mark")) {
+            g.drawString(font, "!", x + LIST - 7, y + 3, 0xFFB8443A, false);
+        }
+    }
+
+    // ---- 조작 ----
+
+    /** 마우스가 놓인 줄의 번호. 없으면 -1. */
+    private int hovered(double mouseX, double mouseY) {
+        int row = (int) Math.floor((mouseY - top - LIST_TOP) / ROW);
+        return !feed() && mouseX >= left + 8 && mouseX < left + 8 + LIST && row >= 0 && row < ROWS && row + scroll < rows().size() ? row + scroll : -1;
+    }
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        int row = hovered(mouseX, mouseY);
+        if (row >= 0) {
+            select(row);
+            return true;
+        }
+        return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    /** 목록의 줄을 고른다. */
+    public void select(int row) {
+        ask(view.getString("tab"), rows().getCompound(row).getString("id"), null);
+    }
+
+    @Override
+    public boolean scrolled(double amount) {
+        int step = (int) Math.signum(amount) * (feed() ? 3 : 1);
+        scroll = Math.max(0, feed() ? scroll - step : Math.min(Math.max(0, rows().size() - ROWS), scroll - step));
+        return true;
+    }
+}

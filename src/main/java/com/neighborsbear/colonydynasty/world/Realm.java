@@ -147,6 +147,14 @@ public final class Realm {
     }
 
     /** 왕, 대신, 시민, 손님 가운데 하나. */
+    /** 어느 정착지와도 상관없이 플레이어를 부를 이름. */
+    static String nameOfPlayer(MinecraftServer server, UUID player) {
+        DynastyData data = DynastyData.get(server);
+        Person person = data.played(player);
+        List<IColony> own = Nations.colonies(server, player);
+        return person != null ? person.name : own.isEmpty() ? "?" : account(server, own.get(0), player);
+    }
+
     static String station(DynastyData data, IColony colony, UUID player) {
         return player.equals(king(colony)) ? "king" : minister(colony, player) ? "minister" : member(data, player, colony) ? "citizen" : "guest";
     }
@@ -409,6 +417,8 @@ public final class Realm {
         permissions.setOwner(rising);
         rank(colony, old, oldName, violent ? permissions.getRankFriend() : permissions.getRankOfficer());
         data.setDirty();
+        Nations.inherit(rising.server, old, rising.getUUID());
+        Stories.tell(rising.server, violent ? "coup" : "new_king", colony.getName(), nameOf(data, rising.server, colony, rising.getUUID()), oldName);
         Body.title(rising, Component.translatable("message.colonydynasty.new_king"), Component.literal(colony.getName()));
         DynastyService.fillThrone(colony, data, now);
         return now;

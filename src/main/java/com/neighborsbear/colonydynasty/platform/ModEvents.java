@@ -2,9 +2,12 @@ package com.neighborsbear.colonydynasty.platform;
 
 import com.neighborsbear.colonydynasty.client.ClientViews;
 import com.neighborsbear.colonydynasty.world.CourtService;
-import com.neighborsbear.colonydynasty.world.Followers;
+import com.neighborsbear.colonydynasty.world.Lands;
 import com.neighborsbear.colonydynasty.world.PlayerService;
+import com.neighborsbear.colonydynasty.world.Residents;
+import com.neighborsbear.colonydynasty.world.Villages;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
 import net.neoforged.api.distmarker.Dist;
@@ -14,6 +17,8 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
+import net.neoforged.neoforge.event.level.BlockEvent;
+import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
@@ -34,7 +39,8 @@ public final class ModEvents {
         IEventBus bus = NeoForge.EVENT_BUS;
         bus.addListener((RegisterCommandsEvent event) -> DynastyCommand.register(event.getDispatcher()));
         bus.addListener(ModEvents::onInteract);
-        bus.addListener((ServerStoppedEvent event) -> Followers.clear());
+        bus.addListener((ServerStoppedEvent event) -> PlayerService.clear());
+        world(bus);
         // 다른 모드가 죽음을 취소할 수 있으므로 마지막에 듣는다
         bus.addListener(EventPriority.LOWEST, (LivingDeathEvent event) -> {
             if (event.getEntity() instanceof ServerPlayer player) {
@@ -70,13 +76,35 @@ public final class ModEvents {
             }
         });
         bus.addListener((ServerTickEvent.Post event) -> {
-            if (event.getServer().getTickCount() % PlayerService.INTERVAL == 0) {
-                PlayerService.tick(event.getServer());
-            }
+            PlayerService.everyTick(event.getServer());
         });
         if (FMLEnvironment.dist == Dist.CLIENT) {
-            ClientEvents.register(container);
+            ClientEvents.register(modBus, container);
         }
+    }
+
+    /** 이웃 마을을 찾고, 플레이어가 한 일을 알아챈다. */
+    private static void world(IEventBus bus) {
+        bus.addListener((ChunkEvent.Load event) -> {
+            if (event.getLevel() instanceof ServerLevel level) {
+                Lands.onChunk(level, event.getChunk());
+            }
+        });
+        bus.addListener((BlockEvent.EntityPlaceEvent event) -> {
+            if (event.getLevel() instanceof ServerLevel level && event.getEntity() instanceof ServerPlayer) {
+                Villages.onEdit(level, event.getPos(), true);
+            }
+        });
+        bus.addListener((BlockEvent.BreakEvent event) -> {
+            if (event.getLevel() instanceof ServerLevel level && event.getPlayer() instanceof ServerPlayer) {
+                Villages.onEdit(level, event.getPos(), false);
+            }
+        });
+        bus.addListener(EventPriority.LOWEST, (LivingDeathEvent event) -> {
+            if (event.getSource().getEntity() instanceof ServerPlayer player) {
+                Residents.onKill(player, event.getEntity());
+            }
+        });
     }
 
     /** 시민은 우클릭하면 자기 화면을 연다. 그보다 먼저 가로챈다. */

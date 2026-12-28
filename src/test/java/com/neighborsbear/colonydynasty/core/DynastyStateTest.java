@@ -170,12 +170,13 @@ class DynastyStateTest {
     void strongerPeopleLearnFasterAndRankHelps() {
         Person weak = wild("weak", 20), strong = wild("strong", 100);
         House house = state.found(UUID.randomUUID(), "c", strong, "H");
-        assertTrue(state.learning(weak, Aptitude.MIGHT, null, Rules.DEFAULT) < 1);
-        double before = state.learning(strong, Aptitude.MIGHT, house, Rules.DEFAULT);
+        assertTrue(state.learning(weak, Aptitude.MIGHT, null, 0, Rules.DEFAULT) < 1);
+        double before = state.learning(strong, Aptitude.MIGHT, house, 0, Rules.DEFAULT);
         assertEquals(12, state.birthLevels(strong, Aptitude.MIGHT, house, Rules.DEFAULT));
         assertEquals(Rank.COUNTY, state.addPrestige(house, 150));
         assertNull(state.addPrestige(house, 1));
-        assertTrue(state.learning(strong, Aptitude.MIGHT, house, Rules.DEFAULT) > before);
+        assertTrue(state.learning(strong, Aptitude.MIGHT, house, 0, Rules.DEFAULT) > before);
+        assertTrue(state.learning(strong, Aptitude.MIGHT, house, 0.1, Rules.DEFAULT) > state.learning(strong, Aptitude.MIGHT, house, 0, Rules.DEFAULT));
         assertEquals(13, state.birthLevels(strong, Aptitude.MIGHT, house, Rules.DEFAULT));
     }
 

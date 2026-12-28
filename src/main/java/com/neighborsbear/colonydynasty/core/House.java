@@ -1,7 +1,9 @@
 package com.neighborsbear.colonydynasty.core;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /** 가문. 정착지마다 다스리는 왕조가 하나 있고, 시민 플레이어가 이끄는 귀족 가문이 여럿 있을 수 있다. */
@@ -33,6 +35,10 @@ public final class House {
     public UUID successor;
     /** 왕의 답을 기다리는 청원. 한 사람에 하나씩이다. */
     public final List<Petition> petitions = new ArrayList<>();
+    /** 조정의 자리를 맡은 시민의 사람 id. */
+    public final Map<Office, UUID> offices = new EnumMap<>(Office.class);
+    /** 왕관을 쓰고 옥좌에 오른 왕의 사람 id. 아직 대관식을 하지 않았으면 null. */
+    public UUID anointed;
     /** 지금 벌어진 반란. 없으면 null. */
     public Rebellion rebellion;
 

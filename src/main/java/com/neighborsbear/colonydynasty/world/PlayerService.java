@@ -83,6 +83,7 @@ public final class PlayerService {
                 : data.state.foundNoble(UUID.randomUUID(), key, person, name, mortal, player.getUUID());
         data.setDirty();
         refresh(player);
+        Stories.tell(player.server, king ? "founded" : "founded_noble", colony.getName(), person.name, house.name);
         DynastyService.announce(colony, Component.translatable("message.colonydynasty." + (king ? "founded" : "founded_noble"), person.name, house.name).withStyle(ChatFormatting.LIGHT_PURPLE));
         return Result.ok(!king ? "founded_noble_self" : mortal ? "founded_mortal" : "founded_immortal", house.name);
     }
@@ -126,6 +127,12 @@ public final class PlayerService {
         Views.sendRole(player);
         // 머리 위 이름은 각자의 클라이언트가 그리므로 모두에게 알린다
         player.server.getPlayerList().getPlayers().forEach(p -> Views.sendName(p, player));
+    }
+
+    /** 이야기에 적을 이름. */
+    static String nameOf(ServerPlayer player) {
+        String name = displayName(player);
+        return name == null ? player.getGameProfile().getName() : name;
     }
 
     /** 이어받은 사람의 이름. 자기 이름 그대로면 null. */
@@ -251,7 +258,44 @@ public final class PlayerService {
         }
     }
 
+    // ---- 불로초 ----
+
+    public static Result rejuvenate(ServerPlayer player) {
+        DynastyData data = DynastyData.get(player.server);
+        return rejuvenate(SocialService.personOf(data, player), data);
+    }
+
+    /** 평균 수명의 4분의 1만큼 젊어진다. 여러 번 먹어도 되지만 갓 어른이 된 나이보다 어려지지는 않는다. */
+    public static Result rejuvenate(Person person, DynastyData data) {
+        long years = Math.max(1, ModConfig.citizenDays()) * Life.DAY / 4;
+        if (!person.adult || person.age < Life.DAY) {
+            return Result.fail("too_young", person.name);
+        }
+        long gained = Math.min(person.age, years);
+        person.age -= gained;
+        data.setDirty();
+        return Result.ok("rejuvenated", person.name, gained / Life.DAY);
+    }
+
     // ---- 시간 ----
+
+    /** 틱마다 부른다. */
+    public static void everyTick(MinecraftServer server) {
+        Lands.discover();
+        Villages.build();
+        if (server.getTickCount() % INTERVAL == 0) {
+            tick(server);
+        }
+    }
+
+    /** 서버가 꺼졌다. 싱글플레이에서는 다음에 다른 월드를 열 수 있다. */
+    public static void clear() {
+        Followers.clear();
+        Lands.clear();
+        Villages.clear();
+        Market.clear();
+        Nations.clear();
+    }
 
     /** INTERVAL마다 부른다. */
     public static void tick(MinecraftServer server) {
@@ -277,9 +321,16 @@ public final class PlayerService {
                 Realm.tick(data, colony);
             }
         }
+        Villages.tick(server);
+        Nations.tick(server);
+        Wars.tick(server);
+        Trade.tick(server);
+        Omens.tick(server);
         long now = server.overworld().getGameTime();
         if (now % Life.DAY < INTERVAL) {
             Archive.run(data, now, ModConfig.archiveDays());
+            Lands.newDay(server);
+            Wars.newDay(server);
         }
         for (Pregnancy pregnancy : List.copyOf(data.pregnancies)) {
             if (now >= pregnancy.due()) {

@@ -1,0 +1,344 @@
+package com.neighborsbear.colonydynasty.world;
+
+import com.neighborsbear.colonydynasty.core.Errand;
+import com.neighborsbear.colonydynasty.core.Land;
+import com.neighborsbear.colonydynasty.core.Nation;
+import com.neighborsbear.colonydynasty.core.Omen;
+import com.neighborsbear.colonydynasty.core.Relation;
+import com.neighborsbear.colonydynasty.core.Residence;
+import com.neighborsbear.colonydynasty.core.Route;
+import com.neighborsbear.colonydynasty.core.Scale;
+import com.neighborsbear.colonydynasty.core.Story;
+import com.neighborsbear.colonydynasty.core.Voyage;
+import com.neighborsbear.colonydynasty.core.War;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.level.saveddata.SavedData;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.BiFunction;
+import java.util.function.Consumer;
+
+/** 정착지 바깥의 세계: 이웃, 국가, 주민 생활, 원정, 교역로, 연대기. */
+public class WorldData extends SavedData {
+    private static final String FILE = "colonydynasty_world";
+    /** 연대기에 남기는 최대 줄 수. */
+    private static final int STORIES = 500;
+
+    public final Map<UUID, Land> lands = new LinkedHashMap<>();
+    /** 국가를 세운 플레이어 계정마다 하나. */
+    public final Map<UUID, Nation> nations = new HashMap<>();
+    /** 이웃에서 주민으로 사는 플레이어. */
+    public final Map<UUID, Residence> homes = new HashMap<>();
+    public final List<Voyage> voyages = new ArrayList<>();
+    public final List<Route> routes = new ArrayList<>();
+    public final List<Story> stories = new ArrayList<>();
+    public final List<Omen> omens = new ArrayList<>();
+    /** 플레이어마다의 여행. */
+    public final Map<UUID, CompoundTag> journeys = new HashMap<>();
+
+    public static WorldData get(MinecraftServer server) {
+        return server.overworld().getDataStorage().computeIfAbsent(new Factory<>(WorldData::new, WorldData::load), FILE);
+    }
+
+    public void tell(Story story) {
+        stories.add(story);
+        if (stories.size() > STORIES) {
+            stories.remove(0);
+        }
+        setDirty();
+    }
+
+    // ---- 읽기 ----
+
+    public static WorldData load(CompoundTag tag, HolderLookup.Provider registries) {
+        WorldData data = new WorldData();
+        each(tag, "lands", t -> {
+            Land land = readLand(t);
+            data.lands.put(land.id, land);
+        });
+        each(tag, "nations", t -> {
+            Nation nation = new Nation(t.getUUID("owner"), t.getString("name"), t.getLong("founded"));
+            strings(t, "vassals", nation.vassals::add);
+            data.nations.put(nation.owner, nation);
+        });
+        each(tag, "homes", t -> {
+            Residence home = new Residence(t.getUUID("land"), t.getLong("since"));
+            home.standing = t.getInt("standing");
+            home.worked = t.getLong("worked");
+            home.progress = t.getInt("progress");
+            Errand.Kind kind = Errand.Kind.byKey(t.getString("errand"));
+            if (kind != null) {
+                home.errand = new Errand(kind, t.getString("item"), t.getInt("count"), t.hasUUID("target") ? t.getUUID("target") : null, t.getLong("day"));
+            }
+            data.homes.put(t.getUUID("player"), home);
+        });
+        each(tag, "voyages", t -> data.voyages.add(new Voyage(t.getUUID("id"), t.getUUID("player"), t.getString("colony"), Voyage.Kind.byKey(t.getString("kind")),
+                t.getInt("reach"), ids(t, "people"), t.getLong("start"), t.getLong("end"), t.getLong("seed"))));
+        each(tag, "routes", t -> {
+            Route route = new Route(t.getUUID("id"), t.getUUID("player"), t.getString("home"), ids(t, "stops"));
+            route.due = t.getLong("due");
+            route.trips = t.getInt("trips");
+            data.routes.add(route);
+        });
+        each(tag, "stories", t -> {
+            List<String> args = new ArrayList<>();
+            strings(t, "args", args::add);
+            data.stories.add(new Story(t.getLong("day"), t.getString("key"), t.getString("place"), args));
+        });
+        each(tag, "omens", t -> {
+            Omen.Kind kind = Omen.Kind.byKey(t.getString("kind"));
+            if (kind != null) {
+                data.omens.add(new Omen(kind, t.getLong("day"), t.getUUID("player"), t.getUUID("land"), t.getLong("seed")));
+            }
+        });
+        CompoundTag journeys = tag.getCompound("journeys");
+        journeys.getAllKeys().forEach(key -> data.journeys.put(UUID.fromString(key), journeys.getCompound(key)));
+        return data;
+    }
+
+    private static Land readLand(CompoundTag t) {
+        Land land = new Land(t.getUUID("id"), t.getString("dimension"), t.getInt("x"), t.getInt("z"), t.getLong("seed"), Scale.byKey(t.getString("scale")));
+        land.name = t.getString("name");
+        land.style = t.getString("style");
+        land.y = t.getInt("y");
+        land.people = t.getDouble("people");
+        land.growth = t.getDouble("growth");
+        land.army = t.getDouble("army");
+        land.wealth = t.getDouble("wealth");
+        land.day = t.getLong("day");
+        land.reign = t.getInt("reign");
+        land.owner = t.hasUUID("owner") ? t.getUUID("owner") : null;
+        land.taxed = t.getLong("taxed");
+        land.tributary = t.getBoolean("tributary");
+        land.liege = t.hasUUID("liege") ? t.getUUID("liege") : null;
+        land.ruined = t.getBoolean("ruined");
+        land.razed = t.getBoolean("razed");
+        land.known = t.getBoolean("known");
+        land.searched = t.getInt("searched");
+        each(t, "relations", r -> {
+            Relation relation = new Relation(r.getInt("opinion"));
+            relation.allied = r.getBoolean("allied");
+            relation.kin = r.getBoolean("kin");
+            relation.truce = r.getLong("truce");
+            relation.envoy = r.getLong("envoy");
+            strings(r, "memories", key -> {
+                Relation.Memory memory = Relation.Memory.byKey(key);
+                if (memory != null) {
+                    relation.remember(memory);
+                }
+            });
+            if (r.contains("cause")) {
+                relation.war = new War(War.Cause.byKey(r.getString("cause")), r.getBoolean("defending"));
+                relation.war.score = r.getInt("score");
+                relation.war.battles = r.getInt("battles");
+                relation.war.ticks = r.getLong("ticks");
+                relation.war.fallen = r.getBoolean("fallen");
+            }
+            land.relations.put(r.getUUID("player"), relation);
+        });
+        each(t, "plots", p -> {
+            Land.Plot plot = new Land.Plot(p.getString("kind"), p.getInt("x"), p.getInt("y"), p.getInt("z"), p.getInt("width"), p.getInt("depth"), p.getInt("rotation"));
+            plot.level = p.getInt("level");
+            plot.touched = p.getBoolean("touched");
+            land.plots.add(plot);
+        });
+        each(t, "met", m -> land.met.put(m.getUUID("person"), m.getInt("slot")));
+        for (long chunk : t.getLongArray("claimed")) {
+            land.claimed.add(chunk);
+        }
+        int[] turns = t.getIntArray("turns");
+        for (int i = 0; i + 1 < turns.length; i += 2) {
+            land.turns.put(turns[i], turns[i + 1]);
+        }
+        return land;
+    }
+
+    // ---- 쓰기 ----
+
+    @Override
+    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+        tag.put("lands", list(lands.values(), WorldData::writeLand));
+        tag.put("nations", list(nations.values(), (nation, t) -> {
+            t.putUUID("owner", nation.owner);
+            t.putString("name", nation.name);
+            t.putLong("founded", nation.founded);
+            t.put("vassals", strings(nation.vassals));
+            return t;
+        }));
+        tag.put("homes", list(homes.entrySet(), (entry, t) -> {
+            Residence home = entry.getValue();
+            t.putUUID("player", entry.getKey());
+            t.putUUID("land", home.land);
+            t.putLong("since", home.since);
+            t.putInt("standing", home.standing);
+            t.putLong("worked", home.worked);
+            t.putInt("progress", home.progress);
+            if (home.errand != null) {
+                t.putString("errand", home.errand.kind().key());
+                t.putString("item", home.errand.item());
+                t.putInt("count", home.errand.count());
+                t.putLong("day", home.errand.day());
+                if (home.errand.target() != null) {
+                    t.putUUID("target", home.errand.target());
+                }
+            }
+            return t;
+        }));
+        tag.put("voyages", list(voyages, (v, t) -> {
+            t.putUUID("id", v.id());
+            t.putUUID("player", v.player());
+            t.putString("colony", v.colony());
+            t.putString("kind", v.kind().key());
+            t.putInt("reach", v.reach());
+            t.put("people", ids(v.people()));
+            t.putLong("start", v.start());
+            t.putLong("end", v.end());
+            t.putLong("seed", v.seed());
+            return t;
+        }));
+        tag.put("routes", list(routes, (r, t) -> {
+            t.putUUID("id", r.id);
+            t.putUUID("player", r.player);
+            t.putString("home", r.home);
+            t.put("stops", ids(r.stops));
+            t.putLong("due", r.due);
+            t.putInt("trips", r.trips);
+            return t;
+        }));
+        tag.put("stories", list(stories, (s, t) -> {
+            t.putLong("day", s.day());
+            t.putString("key", s.key());
+            t.putString("place", s.place());
+            t.put("args", strings(s.args()));
+            return t;
+        }));
+        tag.put("omens", list(omens, (o, t) -> {
+            t.putString("kind", o.kind().key());
+            t.putLong("day", o.day());
+            t.putUUID("player", o.player());
+            t.putUUID("land", o.land());
+            t.putLong("seed", o.seed());
+            return t;
+        }));
+        CompoundTag saved = new CompoundTag();
+        journeys.forEach((player, journey) -> saved.put(player.toString(), journey));
+        tag.put("journeys", saved);
+        return tag;
+    }
+
+    private static CompoundTag writeLand(Land land, CompoundTag t) {
+        t.putUUID("id", land.id);
+        t.putString("dimension", land.dimension);
+        t.putInt("x", land.x);
+        t.putInt("z", land.z);
+        t.putLong("seed", land.seed);
+        t.putString("scale", land.scale.key());
+        t.putString("name", land.name);
+        t.putString("style", land.style);
+        t.putInt("y", land.y);
+        t.putDouble("people", land.people);
+        t.putDouble("growth", land.growth);
+        t.putDouble("army", land.army);
+        t.putDouble("wealth", land.wealth);
+        t.putLong("day", land.day);
+        t.putInt("reign", land.reign);
+        if (land.owner != null) {
+            t.putUUID("owner", land.owner);
+        }
+        t.putLong("taxed", land.taxed);
+        t.putBoolean("tributary", land.tributary);
+        if (land.liege != null) {
+            t.putUUID("liege", land.liege);
+        }
+        t.putBoolean("ruined", land.ruined);
+        t.putBoolean("razed", land.razed);
+        t.putBoolean("known", land.known);
+        t.putInt("searched", land.searched);
+        t.put("relations", list(land.relations.entrySet(), (entry, r) -> {
+            Relation relation = entry.getValue();
+            r.putUUID("player", entry.getKey());
+            r.putInt("opinion", relation.opinion);
+            r.putBoolean("allied", relation.allied);
+            r.putBoolean("kin", relation.kin);
+            r.putLong("truce", relation.truce);
+            r.putLong("envoy", relation.envoy);
+            r.put("memories", strings(relation.memories.stream().map(Relation.Memory::key).toList()));
+            if (relation.war != null) {
+                r.putString("cause", relation.war.cause.key());
+                r.putBoolean("defending", relation.war.defending);
+                r.putInt("score", relation.war.score);
+                r.putInt("battles", relation.war.battles);
+                r.putLong("ticks", relation.war.ticks);
+                r.putBoolean("fallen", relation.war.fallen);
+            }
+            return r;
+        }));
+        t.put("plots", list(land.plots, (plot, p) -> {
+            p.putString("kind", plot.kind);
+            p.putInt("x", plot.x);
+            p.putInt("y", plot.y);
+            p.putInt("z", plot.z);
+            p.putInt("width", plot.width);
+            p.putInt("depth", plot.depth);
+            p.putInt("rotation", plot.rotation);
+            p.putInt("level", plot.level);
+            p.putBoolean("touched", plot.touched);
+            return p;
+        }));
+        t.put("met", list(land.met.entrySet(), (entry, m) -> {
+            m.putUUID("person", entry.getKey());
+            m.putInt("slot", entry.getValue());
+            return m;
+        }));
+        t.putLongArray("claimed", land.claimed.stream().mapToLong(Long::longValue).toArray());
+        t.putIntArray("turns", land.turns.entrySet().stream().flatMapToInt(e -> java.util.stream.IntStream.of(e.getKey(), e.getValue())).toArray());
+        return t;
+    }
+
+    // ---- 도우미 ----
+
+    private static void each(CompoundTag tag, String key, Consumer<CompoundTag> reader) {
+        for (Tag entry : tag.getList(key, Tag.TAG_COMPOUND)) {
+            reader.accept((CompoundTag) entry);
+        }
+    }
+
+    private static <T> ListTag list(Collection<T> values, BiFunction<T, CompoundTag, CompoundTag> writer) {
+        ListTag list = new ListTag();
+        values.forEach(value -> list.add(writer.apply(value, new CompoundTag())));
+        return list;
+    }
+
+    private static void strings(CompoundTag tag, String key, Consumer<String> reader) {
+        for (Tag entry : tag.getList(key, Tag.TAG_STRING)) {
+            reader.accept(entry.getAsString());
+        }
+    }
+
+    private static ListTag strings(Collection<String> values) {
+        ListTag list = new ListTag();
+        values.forEach(value -> list.add(StringTag.valueOf(value)));
+        return list;
+    }
+
+    private static List<UUID> ids(CompoundTag tag, String key) {
+        List<UUID> ids = new ArrayList<>();
+        strings(tag, key, id -> ids.add(UUID.fromString(id)));
+        return ids;
+    }
+
+    private static ListTag ids(Collection<UUID> ids) {
+        return strings(ids.stream().map(UUID::toString).toList());
+    }
+}

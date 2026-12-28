@@ -77,6 +77,7 @@ public final class DynastyService {
     /** 새로 태어난 시민을 가계도에 넣는다. 부모 중 하나는 null이어도 된다. */
     static Person born(ICitizenData child, Person a, double[] trainingA, Person b, double[] trainingB) {
         IColony colony = child.getColony();
+        ServerLevel level = level(colony);
         DynastyData data = data(colony);
         DynastyState state = data.state;
         Rules rules = ModConfig.rules();
@@ -107,6 +108,7 @@ public final class DynastyService {
                     person.houseGeneration, Texts.traits(person)).withStyle(ChatFormatting.GOLD));
             addPrestige(colony, data, own, rules.prestigeBirth());
             if (person.genome.hasTopGrade()) {
+                Stories.tell(level.getServer(), "prodigy", colony.getName(), person.name, own.name);
                 addPrestige(colony, data, own, rules.prestigeTopGrade());
             }
             fillThrone(colony, data, own);
@@ -134,7 +136,7 @@ public final class DynastyService {
             return 1;
         }
         return data.state.learning(Citizens.person(data, citizen), Aptitude.ofSkill(skill.name()),
-                data.state.houseOf(Citizens.key(colony)), ModConfig.rules());
+                data.state.houseOf(Citizens.key(colony)), Nations.bonus(colony), ModConfig.rules());
     }
 
     public static void onAdult(ICitizenData citizen) {
@@ -173,6 +175,13 @@ public final class DynastyService {
         Person person = succession.oldRuler();
         String house = succession.house().name;
         String rank = succession.house().noble ? "_noble" : "";
+        if (!succession.house().noble && level(colony) != null) {
+            if (succession.newRuler() != null) {
+                Stories.tell(level(colony).getServer(), "succession", colony.getName(), person.name, succession.newRuler().name, house);
+            } else {
+                Stories.tell(level(colony).getServer(), "throne_empty", colony.getName(), person.name, house);
+            }
+        }
         if (succession.newRuler() != null) {
             announce(colony, Component.translatable("message.colonydynasty.succession" + rank, person.name, house,
                     Texts.person(succession.newRuler()), succession.house().reigns).withStyle(ChatFormatting.LIGHT_PURPLE));
@@ -220,6 +229,7 @@ public final class DynastyService {
         Rank risen = data.state.addPrestige(house, amount);
         data.setDirty();
         if (risen != null && !house.noble) {
+            Stories.tell(level(colony).getServer(), "rank_up", colony.getName(), house.name, Texts.rank(risen));
             announce(colony, Component.translatable("message.colonydynasty.rank_up", house.name, Texts.rank(risen)).withStyle(ChatFormatting.LIGHT_PURPLE));
         }
     }
@@ -250,6 +260,7 @@ public final class DynastyService {
         String name = customName != null && !customName.isBlank() ? customName.trim() : words[words.length - 1];
         House house = data.state.found(UUID.randomUUID(), key, ruler, name);
         data.setDirty();
+        Stories.tell(level(colony).getServer(), "founded", colony.getName(), ruler.name, house.name);
         announce(colony, Component.translatable("message.colonydynasty.founded", ruler.name, house.name).withStyle(ChatFormatting.LIGHT_PURPLE));
         return Result.ok("founded_self", house.name);
     }

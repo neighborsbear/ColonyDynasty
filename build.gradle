@@ -72,7 +72,7 @@ neoForge {
         tour {
             client()
             gameDirectory = project.file('run-tour')
-            systemProperty 'colonydynasty.tour', 'true'
+            systemProperty 'colonydynasty.tour', project.findProperty('tour') ?: 'true'
             programArguments.addAll '--width', '1600', '--height', '900', '--mixin.config', 'colonydynasty.tour.mixins.json'
         }
 
@@ -125,7 +125,7 @@ tasks.matching { it.name == 'runGameTestServer' }.configureEach {
 }
 
 tasks.matching { it.name == 'runTour' }.configureEach {
-    timeout = java.time.Duration.ofMinutes(4)
+    timeout = java.time.Duration.ofMinutes(9)
     // 설정 캐시 때문에 실행 중에는 file()을 쓸 수 없다
     var tourDir = file('run-tour')
     var hiderScript = file('../tools/hide_window.py').path
