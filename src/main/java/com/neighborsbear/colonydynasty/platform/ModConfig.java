@@ -59,6 +59,13 @@ public final class ModConfig {
     private static final ModConfigSpec.IntValue START_BORDER = BUILDER.comment("Width of the world border in blocks, centered on the starting kingdom. 0 leaves the world border alone.").defineInRange("start.border", 0, 0, 59_999_968);
     private static final ModConfigSpec.BooleanValue START_PROTECTION = BUILDER.comment("Protect the starting kingdom. Nothing can be broken or built there. Blocks and items that may still be used are listed in the tags colonydynasty:kingdom_usable and colonydynasty:kingdom_placeable.").define("start.protection", true);
 
+    private static final ModConfigSpec.BooleanValue START_ADVENTURER = BUILDER.comment("Players who join for the first time start as adventurers, as if they had signed up at a guild. Off: anyone can still sign up at a guild for free.").define("adventurers.start", false);
+
+    private static final ModConfigSpec.BooleanValue PHOTO_REACTIONS = BUILDER.comment("With Caught on Camera: people notice when they are photographed up close, answer according to their opinion of the player, and sometimes ask for a photo.").define("photos.reactions", true);
+    private static final ModConfigSpec.IntValue PHOTO_DISTANCE = BUILDER.comment("Blocks within which people notice that they are photographed. They must also be able to see the photographer.").defineInRange("photos.noticeDistance", 12, 1, 64);
+    private static final ModConfigSpec.IntValue PHOTO_OFTEN = BUILDER.comment("Photos of one person a player can take before that person gets tired of it.").defineInRange("photos.often", 3, 1, 1000);
+    private static final ModConfigSpec.IntValue PHOTO_DAYS = BUILDER.comment("Days after which that count starts again.").defineInRange("photos.days", 3, 1, 1000);
+
     private static final ModConfigSpec.IntValue NATION = whole("nation.holdings", "Colonies and conquered neighbors needed to found a nation.", 3);
     private static final ModConfigSpec.IntValue VOYAGES = whole("voyages.max", "Citizens of one colony that may be away on expeditions at the same time.", 3);
 
@@ -187,6 +194,30 @@ public final class ModConfig {
 
     public static void setPlayerKings(boolean value) {
         PLAYER_KINGS.set(value);
+    }
+
+    public static boolean startAdventurer() {
+        return START_ADVENTURER.get();
+    }
+
+    public static void setStartAdventurer(boolean value) {
+        START_ADVENTURER.set(value);
+    }
+
+    public static boolean photoReactions() {
+        return PHOTO_REACTIONS.get();
+    }
+
+    public static int photoDistance() {
+        return PHOTO_DISTANCE.get();
+    }
+
+    public static int photoOften() {
+        return PHOTO_OFTEN.get();
+    }
+
+    public static int photoDays() {
+        return PHOTO_DAYS.get();
     }
 
     public static boolean travelers() {

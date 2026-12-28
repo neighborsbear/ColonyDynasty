@@ -37,6 +37,8 @@ public class VillagePlan extends StructurePiece implements PieceBeardifierModifi
     final String style;
     final int searched;
     final List<Land.Plot> plots;
+    /** 모험가 길드. 없으면 null. */
+    final Land.Plot guild;
     /** 다른 모드의 무역소가 선 자리. 없으면 null. */
     final BoundingBox market;
     /** 시작 왕국의 부두. 없으면 null. */
@@ -57,6 +59,7 @@ public class VillagePlan extends StructurePiece implements PieceBeardifierModifi
         style = land.style;
         searched = land.searched;
         plots = List.copyOf(land.plots);
+        guild = land.guild;
     }
 
     public VillagePlan(CompoundTag tag) {
@@ -73,6 +76,7 @@ public class VillagePlan extends StructurePiece implements PieceBeardifierModifi
         start = tag.getBoolean("start");
         plots = new ArrayList<>();
         WorldData.each(tag, "plots", p -> plots.add(WorldData.readPlot(p)));
+        guild = tag.contains("guild") ? WorldData.readPlot(tag.getCompound("guild")) : null;
     }
 
     /** 터를 정하지 못한 자리. 번호를 맞추려고 남겨 둔 것이라 세상에는 없다. */
@@ -82,7 +86,7 @@ public class VillagePlan extends StructurePiece implements PieceBeardifierModifi
 
     private static BoundingBox bounds(Land land) {
         BoundingBox box = new BoundingBox(land.x, land.y, land.z, land.x, land.y + 1, land.z);
-        for (Land.Plot plot : land.plots) {
+        for (Land.Plot plot : land.built()) {
             if (!missing(plot)) {
                 box = BoundingBox.encapsulatingBoxes(List.of(box, new BoundingBox(plot.x, plot.y, plot.z, plot.x + plot.width - 1, plot.y + 1, plot.z + plot.depth - 1))).orElse(box);
             }
@@ -100,6 +104,9 @@ public class VillagePlan extends StructurePiece implements PieceBeardifierModifi
         tag.putString("style", style);
         tag.putInt("searched", searched);
         tag.put("plots", WorldData.list(plots, WorldData::writePlot));
+        if (guild != null) {
+            tag.put("guild", WorldData.writePlot(guild, new CompoundTag()));
+        }
         writeBox(tag, "market", market);
         writeBox(tag, "harbor", harbor);
         tag.putBoolean("start", start);
@@ -136,6 +143,10 @@ public class VillagePlan extends StructurePiece implements PieceBeardifierModifi
                 road(level, middleX(from), middleZ(from), middleX(to), middleZ(to), box);
             }
         }
+        if (guild != null) {
+            plots.stream().filter(p -> !missing(p)).min(Comparator.comparingDouble(p -> apart(guild, p)))
+                    .ifPresent(p -> road(level, middleX(guild), middleZ(guild), middleX(p), middleZ(p), box));
+        }
         for (BoundingBox spot : spots()) {
             double mx = (spot.minX() + spot.maxX()) / 2.0;
             double mz = (spot.minZ() + spot.maxZ()) / 2.0;
@@ -167,7 +178,7 @@ public class VillagePlan extends StructurePiece implements PieceBeardifierModifi
                 int x = px;
                 int z = pz;
                 if (Math.hypot(px - ax - along * (bx - ax), pz - az - along * (bz - az)) > width || spots().stream().anyMatch(s -> s.intersects(x, z, x, z))
-                        || plots.stream().anyMatch(p -> p.overlaps(x, z, 1, 1, 0))) {
+                        || guild != null && guild.overlaps(x, z, 1, 1, 0) || plots.stream().anyMatch(p -> p.overlaps(x, z, 1, 1, 0))) {
                     continue;
                 }
                 pos.set(px, level.getHeight(Heightmap.Types.WORLD_SURFACE_WG, px, pz) - 1, pz);

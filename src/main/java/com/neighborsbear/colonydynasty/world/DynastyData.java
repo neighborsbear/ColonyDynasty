@@ -97,6 +97,12 @@ public class DynastyData extends SavedData {
             bond.talks = saved.getInt("talks");
             bond.gifted = saved.getBoolean("gifted");
             bond.blessed = saved.getBoolean("blessed");
+            if (saved.contains("photoDay")) {
+                bond.photos = saved.getInt("photos");
+                bond.photoDay = saved.getLong("photoDay");
+                bond.photoLeave = saved.getLong("photoLeave");
+                bond.photoTurn = saved.getLong("photoTurn");
+            }
             data.bonds.computeIfAbsent(saved.getUUID("player"), k -> new HashMap<>()).put(saved.getUUID("person"), bond);
         }
         for (Tag entry : tag.getList("pregnancies", Tag.TAG_COMPOUND)) {
@@ -144,6 +150,12 @@ public class DynastyData extends SavedData {
             saved.putInt("talks", bond.talks);
             saved.putBoolean("gifted", bond.gifted);
             saved.putBoolean("blessed", bond.blessed);
+            if (bond.photoDay >= 0 || bond.photoLeave >= 0) {
+                saved.putInt("photos", bond.photos);
+                saved.putLong("photoDay", bond.photoDay);
+                saved.putLong("photoLeave", bond.photoLeave);
+                saved.putLong("photoTurn", bond.photoTurn);
+            }
             savedBonds.add(saved);
         }));
         tag.put("bonds", savedBonds);

@@ -1,5 +1,7 @@
 package com.neighborsbear.colonydynasty.core;
 
+import java.util.Locale;
+import java.util.UUID;
 import java.util.random.RandomGenerator;
 
 /** 한 시민이 한 플레이어에게 품은 마음. */
@@ -21,6 +23,70 @@ public final class Bond {
     public boolean gifted;
     /** 왕이 이 혼인을 허락했는지. 왕가 사람과 결혼하려는 시민 플레이어에게만 쓴다. */
     public boolean blessed;
+
+    /** 사진에 찍힌 수와, 세기 시작한 날. */
+    public int photos;
+    public long photoDay = -1;
+    /** 사진을 찍어도 좋다고 한 날. */
+    public long photoLeave = -1;
+    /** 마지막으로 찍어 달라는 부탁을 들어준 차례. */
+    public long photoTurn = -1;
+
+    /** 사진에 찍힌 사람의 마음. */
+    public enum Snap {
+        /** 찍어 달라고 했다. */
+        WISHED(6),
+        /** 미리 물어보았다. */
+        ALLOWED(1),
+        /** 친한 사이라 반긴다. */
+        PLEASED(1),
+        /** 친하지만 너무 자주 찍는다. */
+        TIRED(-3),
+        /** 물어보지 않고 찍었다. */
+        SURPRISED(-1),
+        /** 싫어하는 사람이 찍었다. */
+        ANGRY(-3);
+
+        public final int change;
+
+        Snap(int change) {
+            this.change = change;
+        }
+
+        public String key() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+    }
+
+    /** 이만큼 친하면 묻지 않고 찍어도 반긴다. */
+    public static final int PHOTO = 20;
+    private static final int PHOTO_DAYS = 3;
+
+    /** 이 사람이 그날 사진을 찍어 달라고 하는지. 사흘마다 여섯에 하나꼴이다. */
+    public boolean wishesPhoto(UUID person, long now) {
+        long turn = Math.floorDiv(now, PHOTO_DAYS);
+        return opinion >= 0 && turn > photoTurn && Math.floorMod((person.getLeastSignificantBits() ^ turn * 0x9E3779B97F4A7C15L) * 0xBF58476D1CE4E5B9L >>> 32, 6) == 0;
+    }
+
+    /**
+     * 사진에 찍힌 것을 알아챘다.
+     *
+     * @param often 이 날수 동안 이보다 많이 찍으면 싫어한다
+     */
+    public Snap snap(UUID person, long now, int often, int days) {
+        if (photoDay < 0 || now - photoDay >= days) {
+            photoDay = now;
+            photos = 0;
+        }
+        photos++;
+        Snap snap = wishesPhoto(person, now) ? Snap.WISHED : photos > often ? Snap.TIRED : photoLeave == now ? Snap.ALLOWED
+                : opinion >= PHOTO ? Snap.PLEASED : opinion > -10 ? Snap.SURPRISED : Snap.ANGRY;
+        if (snap == Snap.WISHED) {
+            photoTurn = Math.floorDiv(now, PHOTO_DAYS);
+        }
+        change(snap.change);
+        return snap;
+    }
 
     public Bond(int opinion) {
         this.opinion = opinion;

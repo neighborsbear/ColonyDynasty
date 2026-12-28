@@ -100,6 +100,9 @@ public final class Land {
     public final List<Plot> plots = new ArrayList<>();
     /** 다음에 살펴볼 건물 자리의 번호. */
     public int searched;
+    /** 모험가 길드 건물. 큰 도시와 시작 왕국에만 있고 다른 건물의 차례에는 들지 않는다. 없으면 null. */
+    public Plot guild;
+    public int guildSearched;
     /** 플레이어가 블록을 놓은 청크. 여기에는 새 건물을 짓지 않는다. */
     public final Set<Long> claimed = new HashSet<>();
     /** 플레이어와 얽혀 고정된 사람과 그 자리. 이들만 가계도의 진짜 사람이다. */
@@ -118,6 +121,15 @@ public final class Land {
         good = Good.values()[random.nextInt(Good.values().length)];
         lack = Good.values()[(good.ordinal() + 1 + random.nextInt(Good.values().length - 1)) % Good.values().length];
         name = Names.place(seed);
+    }
+
+    /** 길드까지 든 모든 건물의 자리. */
+    public List<Plot> built() {
+        List<Plot> all = new ArrayList<>(plots);
+        if (guild != null) {
+            all.add(guild);
+        }
+        return all;
     }
 
     public String key() {

@@ -27,6 +27,7 @@ import net.minecraft.world.entity.ai.navigation.GroundPathNavigation;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.ai.goal.RandomStrollGoal;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 
@@ -41,7 +42,7 @@ public class Townsman extends PathfinderMob {
     /** 이야기하고 있는 플레이어. 그동안 걷지 않는다. */
     private Player talking;
     private int talk;
-    /** 길을 가는 사람의 정체. 이웃 마을의 사람이면 null. */
+    /** 길을 가거나 길드에 머무는 사람의 정체. 이웃 마을의 사람이면 null. */
     UUID guise;
     /** 길을 가는 사람이 말을 걸면 하는 말. */
     Component words;
@@ -71,6 +72,9 @@ public class Townsman extends PathfinderMob {
         this.land = land;
         this.slot = slot;
         this.job = job;
+        if (job == Folk.CLERK) {
+            goalSelector.removeAllGoals(goal -> goal instanceof RandomStrollGoal);
+        }
         if (job == Folk.GUARD) {
             goalSelector.addGoal(1, new MeleeAttackGoal(this, 0.8, true));
             targetSelector.addGoal(1, new HurtByTargetGoal(this));
@@ -88,6 +92,13 @@ public class Townsman extends PathfinderMob {
         this.job = job;
         this.words = words;
         goalSelector.removeAllGoals(goal -> !(goal instanceof FloatGoal) && !(goal instanceof OpenDoorGoal));
+        setInvulnerable(true);
+    }
+
+    /** 길드에 며칠 머무는 모험가가 된다. */
+    void lodge(UUID land, UUID guise) {
+        employ(land, -1, Folk.ADVENTURER);
+        this.guise = guise;
         setInvulnerable(true);
     }
 

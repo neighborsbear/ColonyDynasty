@@ -97,6 +97,7 @@ public final class Lands {
                     land.searched = plan.searched;
                     land.plots.addAll(plan.plots);
                     land.start = plan.start;
+                    land.guild = plan.guild;
                     land.known = plan.start;
                     for (BoundingBox spot : plan.spots()) {
                         // 마을이 자라도 무역소와 부두 위에는 짓지 않는다
@@ -248,6 +249,11 @@ public final class Lands {
         }
         data.setDirty();
         return house;
+    }
+
+    /** 눈앞에 있는 이 사람을 가계도의 진짜 사람으로 만든다. */
+    static Person meet(MinecraftServer server, Land land, Townsman townsman) {
+        return townsman.guise != null ? Wanderers.meet(server, townsman.guise) : meet(server, land, townsman.slot);
     }
 
     /** 자리를 비우게 한다. dead면 죽은 것으로 적는다. */

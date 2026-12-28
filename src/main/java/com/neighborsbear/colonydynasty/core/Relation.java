@@ -44,6 +44,8 @@ public final class Relation {
     public boolean wishSeen;
     /** 마지막으로 들어주었거나 그만둔 차례. */
     public long wished = -1;
+    /** 지금까지 들어준 부탁의 수. */
+    public int helped;
     public final List<Memory> memories = new ArrayList<>();
 
     public Relation(int opinion) {

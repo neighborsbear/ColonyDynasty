@@ -348,13 +348,16 @@ public class DynastyGameTests {
                 s.check(entity.distanceTo(s.player) < 7, "The citizen did not follow: " + entity.distanceTo(s.player));
                 SocialService.act(s.player, friend, Deed.STAY);
                 s.player.setPos(s.center.getX() + 2, s.center.getY(), s.center.getZ() + 2);
-                BlockPos before = entity.blockPosition();
-                helper.runAfterDelay(80, () -> {
-                    s.check(entity.blockPosition().closerThan(before, 3), "The citizen did not wait");
-                    s.player.setPos(entity.getX(), entity.getY(), entity.getZ());
-                    SocialService.act(s.player, friend, Deed.RELEASE);
-                    s.check(SocialService.obstacle(s.data, s.player, friend, Deed.FOLLOW) == null, "Not released");
-                    s.done();
+                // 걷던 시민은 다음에 할 일을 고를 때 멈춘다
+                helper.runAfterDelay(30, () -> {
+                    BlockPos before = entity.blockPosition();
+                    helper.runAfterDelay(60, () -> {
+                        s.check(entity.blockPosition().closerThan(before, 2), "The citizen did not wait");
+                        s.player.setPos(entity.getX(), entity.getY(), entity.getZ());
+                        SocialService.act(s.player, friend, Deed.RELEASE);
+                        s.check(SocialService.obstacle(s.data, s.player, friend, Deed.FOLLOW) == null, "Not released");
+                        s.done();
+                    });
                 });
             });
         });
