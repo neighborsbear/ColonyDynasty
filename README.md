@@ -146,6 +146,13 @@ Structurize, BlockUI, Domum Ornamentum은 MineColonies가 요구하는 모드입
 
 서버 설정 `adventurers.start`를 켜면 처음 들어온 플레이어가 모험가로 시작합니다.
 
+### 말 상인과 마구간
+
+[Icy's Better Horses](https://modrinth.com/mod/icys-better-horses)를 함께 넣으면 켜집니다. 그 모드가 없어도 설정을 `ALWAYS`로 바꾸면 바닐라 말로 쓸 수 있습니다.
+
+- **말 상인**(`lands.horseTraders`): 마을 이상의 이웃에 마구간이 서고 말을 두세 마리 팝니다. 말을 누르면 능력과 값이 나오고, 산 말은 바로 길든 내 말이 됩니다.
+- **정착지의 마구간**(`colony.stableCare`): MineColonies의 마구간지기가 군마뿐 아니라 다친 말과 새끼도 돌보고, 남는 말을 하루에 한 마리 팝니다. 주인이 있는 말은 군마로 바꾸지 않습니다.
+
 ### 왕국 화면
 
 K 키로 왕국 화면을 엽니다. 이미 만들어진 땅의 마을은 바닐라 건물이 남은 채 이웃으로 바뀌고, 새로 만들어지는 땅에는 처음부터 콜로니 마을이 생깁니다. 원하지 않으면 설정에서 `lands.enabled`를 끄세요. 이름을 붙였거나 거래한 적이 있는 주민과, 플레이어가 1시간 이상 머문 마을은 바뀌지 않습니다.

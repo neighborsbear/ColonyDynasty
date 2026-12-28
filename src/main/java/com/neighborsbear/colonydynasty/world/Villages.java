@@ -111,12 +111,13 @@ public final class Villages {
             load();
         }
 
-        boolean guild() {
-            return kind.equals(GuildHouse.KIND);
+        /** 도면 파일이 아니라 코드로 짓고 다른 건물의 차례에 들지 않는 건물인지. */
+        boolean landmark() {
+            return Villages.landmark(kind);
         }
 
         private void load() {
-            if (guild()) {
+            if (landmark()) {
                 return;
             }
             String[] paths = PATHS.getOrDefault(kind, PATHS.get("house"));
@@ -168,6 +169,7 @@ public final class Villages {
                 List<Townsman> folk = AWAKE.remove(land.id);
                 if (folk != null) {
                     folk.forEach(Townsman::discard);
+                    Horses.sleep(land);
                 }
             }
         }
@@ -236,11 +238,24 @@ public final class Villages {
                 job = new Job(land, level, GuildHouse.KIND, land.guild, 1);
                 return;
             }
+        } else if (Horses.trades(land)) {
+            if (land.stable == null ? land.stableSearched < SITES && land.plots.size() > ENOUGH : land.stable.level < 1 && !land.stable.touched && free(level, land.stable)) {
+                job = new Job(land, level, Stable.KIND, land.stable, 1);
+                return;
+            }
         }
         if (land.plots.size() < land.buildings() && land.searched < SITES) {
             String kind = kind(land.plots.size());
             job = new Job(land, level, kind, null, limit(kind, land.level(land.plots.size())));
         }
+    }
+
+    static boolean landmark(String kind) {
+        return kind.equals(GuildHouse.KIND) || kind.equals(Stable.KIND);
+    }
+
+    private static Design landmark(String kind, String style, int rotation) {
+        return kind.equals(Stable.KIND) ? Stable.design(style, rotation) : GuildHouse.design(style, rotation);
     }
 
     static String kind(int index) {
@@ -300,10 +315,8 @@ public final class Villages {
             ColonyDynasty.LOGGER.error("Could not build {} in {}", job.kind, job.land.name, error);
             if (job.plot != null) {
                 job.plot.touched = true;
-            } else if (job.guild()) {
-                job.land.guildSearched = SITES;
             } else {
-                job.land.searched = SITES;
+                skip(job.land, job.kind, SITES);
             }
             job = null;
         }
@@ -311,12 +324,12 @@ public final class Villages {
 
     /** 도면을 읽고 터를 정한다. 계속할 일이 있으면 true. */
     private static boolean prepare() {
-        if (job.guild()) {
-            Size size = GuildHouse.design(job.land.style, job.rotation).size();
+        if (job.landmark()) {
+            Size size = landmark(job.kind, job.land.style, job.rotation).size();
             if (job.plot == null && !site(size.width(), size.depth())) {
                 return false;
             }
-            Design design = GuildHouse.design(job.land.style, job.plot.rotation);
+            Design design = landmark(job.kind, job.land.style, job.plot.rotation);
             job.ground = design.ground();
             job.height = size.height();
             job.blocks = design.blocks();
@@ -383,8 +396,8 @@ public final class Villages {
     static Design design(ServerLevel level, String style, String kind, int stage, int rotation) {
         try {
             return DESIGNS.get(style + "/" + kind + stage + "/" + rotation, () -> {
-                if (kind.equals(GuildHouse.KIND)) {
-                    return Optional.of(GuildHouse.design(style, rotation));
+                if (landmark(kind)) {
+                    return Optional.of(landmark(kind, style, rotation));
                 }
                 for (String path : PATHS.getOrDefault(kind, PATHS.get("house"))) {
                     Blueprint blueprint = Blueprints.read(level, style, path + stage + ".blueprint");
@@ -404,15 +417,14 @@ public final class Villages {
     /** 새 터를 찾는다. 가운데에서 나선으로 돌며 고른 땅을 고른다. */
     private static boolean site(int width, int depth) {
         Land land = job.land;
-        boolean guild = job.guild();
-        for (int tries = 0; tries < 12 && (guild ? land.guildSearched : land.searched) < SITES; tries++) {
-            int[] corner = corner(land, guild ? land.guildSearched : land.searched, width, depth);
+        for (int tries = 0; tries < 12 && searched(land, job.kind) < SITES; tries++) {
+            int[] corner = corner(land, searched(land, job.kind), width, depth);
             int x = corner[0];
             int z = corner[1];
             if (!loaded(job.level, x, z, width, depth)) {
                 return false; // 플레이어가 더 가까이 오면 다시 본다
             }
-            skip(land, guild, 1);
+            skip(land, job.kind, 1);
             if (land.built().stream().anyMatch(p -> p.overlaps(x, z, width, depth, 3)) || taken(land, x, z, width, depth)) {
                 continue;
             }
@@ -421,15 +433,20 @@ public final class Villages {
             if (y != null && Math.abs(y - land.y) <= 14) {
                 job.plot = new Land.Plot(job.kind, x, y, z, width, depth, job.rotation);
                 if (free(job.level, job.plot)) {
-                    if (guild) {
-                        job.plot = land.guild = GuildHouse.facing(job.plot, land.x, land.z);
+                    if (job.landmark()) {
+                        job.plot = GuildHouse.facing(job.plot, land.x, land.z);
+                        if (job.kind.equals(Stable.KIND)) {
+                            land.stable = job.plot;
+                        } else {
+                            land.guild = job.plot;
+                        }
                     } else {
                         land.plots.add(job.plot);
                     }
                     return true;
                 }
                 job.plot = null;
-                skip(land, guild, -1);
+                skip(land, job.kind, -1);
                 return false;
             }
         }
@@ -437,11 +454,15 @@ public final class Villages {
         return false;
     }
 
-    private static void skip(Land land, boolean guild, int step) {
-        if (guild) {
-            land.guildSearched += step;
-        } else {
-            land.searched += step;
+    private static int searched(Land land, String kind) {
+        return kind.equals(GuildHouse.KIND) ? land.guildSearched : kind.equals(Stable.KIND) ? land.stableSearched : land.searched;
+    }
+
+    private static void skip(Land land, String kind, int step) {
+        switch (kind) {
+            case GuildHouse.KIND -> land.guildSearched += step;
+            case Stable.KIND -> land.stableSearched += step;
+            default -> land.searched += step;
         }
     }
 
@@ -551,6 +572,12 @@ public final class Villages {
         return true;
     }
 
+    /** 도면의 이 블록이 마을에 그대로 놓이는지. */
+    static boolean placed(BlockState state) {
+        String owner = state == null ? "" : BuiltInRegistries.BLOCK.getKey(state.getBlock()).getNamespace();
+        return state != null && !state.isAir() && !owner.equals("minecolonies") && !owner.equals("structurize") && !owner.equals("multipiston");
+    }
+
     /** 도면의 블록 하나를 놓는다. level은 이미 있는 월드이거나 만들고 있는 땅이다. */
     static void put(WorldGenLevel level, BlockInfo info, BlockPos pos, int y) {
         BlockState state = info.getState();
@@ -563,7 +590,7 @@ public final class Villages {
             return;
         }
         // 정착지의 일터와 도면용 표시는 이웃 마을에 놓지 않는다
-        boolean empty = state == null || state.isAir() || owner.equals("minecolonies") || owner.equals("structurize") || owner.equals("multipiston");
+        boolean empty = !placed(state);
         if (empty) {
             boolean marker = owner.equals("structurize");
             if ((y > 0 || !marker && state != null) && !level.getBlockState(pos).isAir()) {
@@ -608,7 +635,7 @@ public final class Villages {
         // 지붕 위나 벽 속에 갇힌 사람은 다시 내보낸다
         AABB box = new AABB(plot.x, plot.y - 8, plot.z, plot.x + plot.width, plot.y + job.height, plot.z + plot.depth);
         job.level.getEntitiesOfClass(Townsman.class, box).forEach(Townsman::discard);
-        if (job.guild() || job.kind.equals("tavern")) {
+        if (job.kind.equals(GuildHouse.KIND) || job.kind.equals("tavern")) {
             // 접수원이 새 접수대로 옮겨 간다
             forget(job.land, Folk.DESK);
         }
@@ -635,6 +662,7 @@ public final class Villages {
         folk.removeIf(t -> t.isRemoved() || !t.isAlive());
         if (land.ruined) {
             folk.forEach(Townsman::discard);
+            Horses.sleep(land);
             return;
         }
         int all = AWAKE.values().stream().mapToInt(List::size).sum();
@@ -642,6 +670,7 @@ public final class Villages {
         Random random = new Random();
         guild(level, land, folk, random);
         watch(level, land, folk, random);
+        wrangler(level, land, folk);
         for (int slot = 0, added = 0; slot < wanted && all + added < CROWD && added < 3; slot++) {
             int index = slot;
             if (folk.stream().noneMatch(t -> t.slot == index) && !Secrets.hidden(level.getServer(), land.slot(index))) {
@@ -668,6 +697,19 @@ public final class Villages {
             Townsman guard = pos == null ? null : ModEntities.TOWNSMAN.get().create(level);
             if (guard != null) {
                 folk.add(enter(level, land, Folk.WATCH, pos, guard));
+            }
+        }
+    }
+
+    /** 마구간의 말과 말 상인. */
+    private static void wrangler(ServerLevel level, Land land, List<Townsman> folk) {
+        Horses.tick(level, land);
+        if (folk.stream().noneMatch(t -> t.slot == Folk.YARD) && !Secrets.hidden(level.getServer(), land.slot(Folk.YARD))) {
+            BlockPos pos = Horses.desk(level, land);
+            Townsman trader = pos == null ? null : ModEntities.TOWNSMAN.get().create(level);
+            if (trader != null) {
+                folk.add(enter(level, land, Folk.YARD, pos, trader));
+                trader.settleAt(pos, 1);
             }
         }
     }

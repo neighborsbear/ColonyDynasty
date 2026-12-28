@@ -6,6 +6,7 @@ import com.neighborsbear.colonydynasty.core.House;
 import com.neighborsbear.colonydynasty.core.Law;
 import com.neighborsbear.colonydynasty.core.Person;
 import com.neighborsbear.colonydynasty.core.RealmDeed;
+import com.neighborsbear.colonydynasty.world.Horses;
 import com.neighborsbear.colonydynasty.world.Portraits;
 import com.neighborsbear.colonydynasty.world.Board;
 import com.neighborsbear.colonydynasty.world.CourtService;
@@ -90,6 +91,7 @@ public final class DynastyCommand {
                 .then(law)
                 .then(court)
                 .then(Commands.literal("excuse").executes(c -> Portraits.excuse(c.getSource().getPlayerOrException(), new java.util.Random()) ? 1 : 0))
+                .then(Commands.literal("horse").executes(c -> Horses.buy(c.getSource().getPlayerOrException()) ? 1 : 0))
                 .then(realm())
                 .then(goods())
                 .then(tab(Board.Tab.COURT, "offices")).then(tab(Board.Tab.WORLD, "world")).then(tab(Board.Tab.NATION, "nation"))

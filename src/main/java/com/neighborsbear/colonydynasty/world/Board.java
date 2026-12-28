@@ -140,6 +140,7 @@ public final class Board {
         Relation relation = land.relation(player.getUUID());
         Component said = relation.war != null ? SocialService.say("folk.war", new Random(), 0)
                 : relation.hostile() ? SocialService.say("folk.hate", new Random(), 0) : townsman.job == Folk.ADVENTURER ? SocialService.say("folk.adventurer", new Random(), 0)
+                : townsman.job == Folk.WRANGLER ? SocialService.say("folk.wrangler", new Random(), 0)
                 : Secrets.hushed(player.server, land) ? SocialService.say("folk.hush", new Random(), 0) : SocialService.say(Guilds.famous(player) && new Random().nextInt(3) == 0 ? "folk.renown" : "folk.hello", new Random(), 0);
         if (townsman.job == Folk.CLERK && Guilds.at(player) != null) {
             send(player, Tab.GUILD, "guild", said, townsman);

@@ -2,6 +2,7 @@ package com.neighborsbear.colonydynasty.platform;
 
 import com.neighborsbear.colonydynasty.core.Rules;
 import com.neighborsbear.colonydynasty.core.Scale;
+import com.neighborsbear.colonydynasty.world.Horses;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
 import java.util.List;
@@ -56,6 +57,8 @@ public final class ModConfig {
     private static final ModConfigSpec.IntValue LAND_CROWD = whole("lands.crowd", "Most people of one neighbor that walk around at the same time.", 24);
     private static final ModConfigSpec.BooleanValue LAND_WARS = BUILDER.comment("Let neighbors conquer each other.").define("lands.wars", true);
     private static final ModConfigSpec.BooleanValue RAIDS = BUILDER.comment("Let hostile neighbors declare war on players and send soldiers to their colonies. Only while the player is online.").define("lands.raids", true);
+    private static final ModConfigSpec.EnumValue<Horses.Trade> HORSE_TRADE = BUILDER.comment("When towns and larger neighbors have a stable with a horse trader. MOD: only with Icy's Better Horses. ALWAYS: also without it, selling vanilla horses.").defineEnum("lands.horseTraders", Horses.Trade.MOD);
+    private static final ModConfigSpec.EnumValue<Horses.Trade> STABLE_CARE = BUILDER.comment("When the stablemaster of a colony looks after every horse in the stable: feeds hurt horses and foals, never turns a horse with an owner into a cavalry mount, and sells one horse without an owner a day when it is not needed. MOD: only with Icy's Better Horses. ALWAYS: also without it.").defineEnum("colony.stableCare", Horses.Trade.MOD);
     private static final ModConfigSpec.BooleanValue SECRETS = BUILDER.comment("Let someone ask well-known players for a secret favor now and then. It is never listed anywhere and can be ignored.").define("lands.secrets", true);
     private static final ModConfigSpec.BooleanValue SECRET_KILLINGS = BUILDER.comment("Let some of these favors be about killing a person of a neighbor. Players, their citizens and their family are never the target.").define("lands.secretKillings", true);
     private static final ModConfigSpec.BooleanValue START_KINGDOM = BUILDER.comment("When a new world is created, build a kingdom ruled by an NPC on a flat coast near the center of the world and start players on its pier. Needs lands.enabled and lands.buildings. Existing worlds do not change.").define("start.kingdom", false);
@@ -268,6 +271,22 @@ public final class ModConfig {
 
     public static int startBorder() {
         return START_BORDER.get();
+    }
+
+    public static Horses.Trade horseTrade() {
+        return HORSE_TRADE.get();
+    }
+
+    public static Horses.Trade stableCare() {
+        return STABLE_CARE.get();
+    }
+
+    public static void setStableCare(Horses.Trade value) {
+        STABLE_CARE.set(value);
+    }
+
+    public static void setHorseTrade(Horses.Trade value) {
+        HORSE_TRADE.set(value);
     }
 
     public static boolean secrets() {

@@ -65,6 +65,8 @@ public class WorldData extends SavedData {
     /** 명령어로 더한 특산품과, 이 세계에서 뺀 특산품. */
     public final List<CompoundTag> goods = new ArrayList<>();
     public final Set<String> goodsOff = new HashSet<>();
+    /** 마구간의 칸마다 서 있는 말, 팔렸으면 다시 차는 날. */
+    public final Map<String, CompoundTag> stalls = new HashMap<>();
     /** 시작 왕국의 자리. 없으면 비어 있다. */
     public CompoundTag kingdom = new CompoundTag();
 
@@ -132,6 +134,11 @@ public class WorldData extends SavedData {
             rivalry.until = t.getLong("until");
             rivalry.peace = t.hasUUID("peace") ? t.getUUID("peace") : null;
             data.rivalries.add(rivalry);
+        });
+        each(tag, "stalls", t -> {
+            String key = t.getString("key");
+            t.remove("key");
+            data.stalls.put(key, t);
         });
         each(tag, "adventurers", t -> {
             Adventurer one = new Adventurer();
@@ -211,6 +218,8 @@ public class WorldData extends SavedData {
         land.searched = t.getInt("searched");
         land.guild = t.contains("guild") ? readPlot(t.getCompound("guild")) : null;
         land.guildSearched = t.getInt("guildSearched");
+        land.stable = t.contains("stable") ? readPlot(t.getCompound("stable")) : null;
+        land.stableSearched = t.getInt("stableSearched");
         each(t, "relations", r -> {
             Relation relation = new Relation(r.getInt("opinion"));
             relation.allied = r.getBoolean("allied");
@@ -331,6 +340,11 @@ public class WorldData extends SavedData {
             }
             return t;
         }));
+        tag.put("stalls", list(stalls.entrySet(), (entry, t) -> {
+            t.merge(entry.getValue().copy());
+            t.putString("key", entry.getKey());
+            return t;
+        }));
         tag.put("adventurers", list(adventurers.entrySet(), (entry, t) -> {
             Adventurer one = entry.getValue();
             t.putUUID("player", entry.getKey());
@@ -407,6 +421,10 @@ public class WorldData extends SavedData {
             t.put("guild", writePlot(land.guild, new CompoundTag()));
         }
         t.putInt("guildSearched", land.guildSearched);
+        if (land.stable != null) {
+            t.put("stable", writePlot(land.stable, new CompoundTag()));
+        }
+        t.putInt("stableSearched", land.stableSearched);
         t.put("relations", list(land.relations.entrySet(), (entry, r) -> {
             Relation relation = entry.getValue();
             r.putUUID("player", entry.getKey());

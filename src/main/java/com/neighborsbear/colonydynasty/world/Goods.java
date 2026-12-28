@@ -255,6 +255,8 @@ public final class Goods {
             if (land.settledGoods && all.containsKey(old)) {
                 land.goods.add(old);
                 pool.remove(all.get(old));
+                // 사들이던 것이 이 마을에서 나게 되지 않게 한다
+                pool.remove(all.get(ColonyDynasty.MOD_ID + ":" + land.lack.key()));
             }
             pick(pool, land.goods, 1 + Math.min(3, land.scale.ordinal()), random, s -> true);
         }

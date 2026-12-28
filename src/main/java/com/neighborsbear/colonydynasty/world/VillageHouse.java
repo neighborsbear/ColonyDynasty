@@ -5,6 +5,7 @@ import com.neighborsbear.colonydynasty.core.Land;
 import com.neighborsbear.colonydynasty.platform.ModPieces;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.StructureManager;
@@ -54,6 +55,12 @@ public class VillageHouse extends StructurePiece implements PieceBeardifierModif
                 Villages.put(level, info, pos.immutable(), y);
             }
         }
+    }
+
+    /** 도면에서 바닥보다 두 칸 위부터 놓이는 블록의 수. 고장마다 건물이 달라 시험에서 이 수와 견준다. */
+    public long walls(ServerLevel level) {
+        Villages.Design design = Villages.design(level, style, plot.kind, plot.level, plot.rotation);
+        return design == null ? 0 : design.blocks().stream().filter(info -> info.getPos().getY() - design.ground() >= 2 && Villages.placed(info.getState())).count();
     }
 
     // ---- 집터 둘레의 땅을 고르게 한다 ----

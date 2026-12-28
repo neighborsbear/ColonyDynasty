@@ -13,6 +13,8 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CandleBlock;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.EnderChestBlock;
+import net.minecraft.world.level.block.FenceBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.IronBarsBlock;
 import net.minecraft.world.level.block.LanternBlock;
@@ -50,18 +52,18 @@ final class GuildHouse {
     /** 2층 바닥의 높이. */
     private static final int LOFT = 5;
 
-    private record Wood(Block post, Block wall, Block floor, Block roof, Block slab, Block chair, Block base, Block door, Block sign) {
+    record Wood(Block post, Block wall, Block floor, Block roof, Block slab, Block chair, Block base, Block door, Block fence, Block gate, Block sign) {
     }
 
-    private static final Wood OAK = new Wood(Blocks.OAK_LOG, Blocks.WHITE_TERRACOTTA, Blocks.OAK_PLANKS, Blocks.DARK_OAK_STAIRS, Blocks.DARK_OAK_SLAB, Blocks.OAK_STAIRS, Blocks.STONE_BRICKS, Blocks.OAK_DOOR, Blocks.OAK_WALL_SIGN);
-    private static final Map<String, Wood> WOODS = Map.of(
+    static final Wood OAK = new Wood(Blocks.OAK_LOG, Blocks.WHITE_TERRACOTTA, Blocks.OAK_PLANKS, Blocks.DARK_OAK_STAIRS, Blocks.DARK_OAK_SLAB, Blocks.OAK_STAIRS, Blocks.STONE_BRICKS, Blocks.OAK_DOOR, Blocks.OAK_FENCE, Blocks.OAK_FENCE_GATE, Blocks.OAK_WALL_SIGN);
+    static final Map<String, Wood> WOODS = Map.of(
             "Medieval Oak", OAK,
-            "Medieval Birch", new Wood(Blocks.STRIPPED_SPRUCE_LOG, Blocks.BIRCH_PLANKS, Blocks.SPRUCE_PLANKS, Blocks.SPRUCE_STAIRS, Blocks.SPRUCE_SLAB, Blocks.BIRCH_STAIRS, Blocks.STONE_BRICKS, Blocks.BIRCH_DOOR, Blocks.BIRCH_WALL_SIGN),
-            "Medieval Dark Oak", new Wood(Blocks.DARK_OAK_LOG, Blocks.WHITE_TERRACOTTA, Blocks.SPRUCE_PLANKS, Blocks.DARK_OAK_STAIRS, Blocks.DARK_OAK_SLAB, Blocks.SPRUCE_STAIRS, Blocks.COBBLESTONE, Blocks.DARK_OAK_DOOR, Blocks.DARK_OAK_WALL_SIGN),
-            "Medieval Spruce", new Wood(Blocks.SPRUCE_LOG, Blocks.WHITE_TERRACOTTA, Blocks.SPRUCE_PLANKS, Blocks.DARK_OAK_STAIRS, Blocks.DARK_OAK_SLAB, Blocks.SPRUCE_STAIRS, Blocks.COBBLESTONE, Blocks.SPRUCE_DOOR, Blocks.SPRUCE_WALL_SIGN),
-            "Nordic Spruce", new Wood(Blocks.STRIPPED_SPRUCE_LOG, Blocks.SPRUCE_PLANKS, Blocks.SPRUCE_PLANKS, Blocks.DARK_OAK_STAIRS, Blocks.DARK_OAK_SLAB, Blocks.SPRUCE_STAIRS, Blocks.COBBLESTONE, Blocks.SPRUCE_DOOR, Blocks.SPRUCE_WALL_SIGN),
-            "Urban Savanna", new Wood(Blocks.ACACIA_LOG, Blocks.SMOOTH_SANDSTONE, Blocks.ACACIA_PLANKS, Blocks.ACACIA_STAIRS, Blocks.ACACIA_SLAB, Blocks.DARK_OAK_STAIRS, Blocks.STONE_BRICKS, Blocks.ACACIA_DOOR, Blocks.ACACIA_WALL_SIGN),
-            "Desert Oasis", new Wood(Blocks.STRIPPED_ACACIA_LOG, Blocks.SMOOTH_SANDSTONE, Blocks.BIRCH_PLANKS, Blocks.SANDSTONE_STAIRS, Blocks.SMOOTH_SANDSTONE_SLAB, Blocks.ACACIA_STAIRS, Blocks.CUT_SANDSTONE, Blocks.ACACIA_DOOR, Blocks.ACACIA_WALL_SIGN));
+            "Medieval Birch", new Wood(Blocks.STRIPPED_SPRUCE_LOG, Blocks.BIRCH_PLANKS, Blocks.SPRUCE_PLANKS, Blocks.SPRUCE_STAIRS, Blocks.SPRUCE_SLAB, Blocks.BIRCH_STAIRS, Blocks.STONE_BRICKS, Blocks.BIRCH_DOOR, Blocks.BIRCH_FENCE, Blocks.BIRCH_FENCE_GATE, Blocks.BIRCH_WALL_SIGN),
+            "Medieval Dark Oak", new Wood(Blocks.DARK_OAK_LOG, Blocks.WHITE_TERRACOTTA, Blocks.SPRUCE_PLANKS, Blocks.DARK_OAK_STAIRS, Blocks.DARK_OAK_SLAB, Blocks.SPRUCE_STAIRS, Blocks.COBBLESTONE, Blocks.DARK_OAK_DOOR, Blocks.DARK_OAK_FENCE, Blocks.DARK_OAK_FENCE_GATE, Blocks.DARK_OAK_WALL_SIGN),
+            "Medieval Spruce", new Wood(Blocks.SPRUCE_LOG, Blocks.WHITE_TERRACOTTA, Blocks.SPRUCE_PLANKS, Blocks.DARK_OAK_STAIRS, Blocks.DARK_OAK_SLAB, Blocks.SPRUCE_STAIRS, Blocks.COBBLESTONE, Blocks.SPRUCE_DOOR, Blocks.SPRUCE_FENCE, Blocks.SPRUCE_FENCE_GATE, Blocks.SPRUCE_WALL_SIGN),
+            "Nordic Spruce", new Wood(Blocks.STRIPPED_SPRUCE_LOG, Blocks.SPRUCE_PLANKS, Blocks.SPRUCE_PLANKS, Blocks.DARK_OAK_STAIRS, Blocks.DARK_OAK_SLAB, Blocks.SPRUCE_STAIRS, Blocks.COBBLESTONE, Blocks.SPRUCE_DOOR, Blocks.SPRUCE_FENCE, Blocks.SPRUCE_FENCE_GATE, Blocks.SPRUCE_WALL_SIGN),
+            "Urban Savanna", new Wood(Blocks.ACACIA_LOG, Blocks.SMOOTH_SANDSTONE, Blocks.ACACIA_PLANKS, Blocks.ACACIA_STAIRS, Blocks.ACACIA_SLAB, Blocks.DARK_OAK_STAIRS, Blocks.STONE_BRICKS, Blocks.ACACIA_DOOR, Blocks.ACACIA_FENCE, Blocks.ACACIA_FENCE_GATE, Blocks.ACACIA_WALL_SIGN),
+            "Desert Oasis", new Wood(Blocks.STRIPPED_ACACIA_LOG, Blocks.SMOOTH_SANDSTONE, Blocks.BIRCH_PLANKS, Blocks.SANDSTONE_STAIRS, Blocks.SMOOTH_SANDSTONE_SLAB, Blocks.ACACIA_STAIRS, Blocks.CUT_SANDSTONE, Blocks.ACACIA_DOOR, Blocks.ACACIA_FENCE, Blocks.ACACIA_FENCE_GATE, Blocks.ACACIA_WALL_SIGN));
 
     private final Wood wood;
     /** 아래층부터 차례로 놓도록 높이가 앞에 온다. */
@@ -79,10 +81,10 @@ final class GuildHouse {
 
     static Villages.Design design(String style, int rotation) {
         GuildHouse house = new GuildHouse(WOODS.getOrDefault(style, OAK));
-        house.connect();
+        connect(house.blocks);
         Rotation turn = Rotation.values()[rotation];
         List<BlockInfo> list = new ArrayList<>();
-        house.blocks.forEach((pos, state) -> list.add(new BlockInfo(turn(pos, turn), state.rotate(turn), house.texts.get(pos))));
+        house.blocks.forEach((pos, state) -> list.add(new BlockInfo(turn(pos, turn, WIDTH, DEPTH), state.rotate(turn), house.texts.get(pos))));
         boolean side = rotation % 2 == 1;
         return new Villages.Design(new Villages.Size(side ? DEPTH : WIDTH, side ? WIDTH : DEPTH, HEIGHT), 0, list);
     }
@@ -102,15 +104,16 @@ final class GuildHouse {
 
     /** 접수원이 서는 자리. */
     static BlockPos desk(Land.Plot plot) {
-        return turn(new BlockPos(8, 1, 11), Rotation.values()[plot.rotation]).offset(plot.x, plot.y, plot.z);
+        return turn(new BlockPos(8, 1, 11), Rotation.values()[plot.rotation], WIDTH, DEPTH).offset(plot.x, plot.y, plot.z);
     }
 
-    private static BlockPos turn(BlockPos pos, Rotation turn) {
+    /** 가로 width, 세로 depth인 도면을 돌렸을 때 이 칸이 가는 곳. */
+    static BlockPos turn(BlockPos pos, Rotation turn, int width, int depth) {
         return switch (turn) {
             case NONE -> pos;
-            case CLOCKWISE_90 -> new BlockPos(DEPTH - 1 - pos.getZ(), pos.getY(), pos.getX());
-            case CLOCKWISE_180 -> new BlockPos(WIDTH - 1 - pos.getX(), pos.getY(), DEPTH - 1 - pos.getZ());
-            case COUNTERCLOCKWISE_90 -> new BlockPos(pos.getZ(), pos.getY(), WIDTH - 1 - pos.getX());
+            case CLOCKWISE_90 -> new BlockPos(depth - 1 - pos.getZ(), pos.getY(), pos.getX());
+            case CLOCKWISE_180 -> new BlockPos(width - 1 - pos.getX(), pos.getY(), depth - 1 - pos.getZ());
+            case COUNTERCLOCKWISE_90 -> new BlockPos(pos.getZ(), pos.getY(), width - 1 - pos.getX());
         };
     }
 
@@ -305,9 +308,13 @@ final class GuildHouse {
         }
     }
 
-    /** 벽에 거는 간판. 고쳐 쓰지 못하게 왁스를 바른다. */
     private void sign(int x, int y, int z, Direction facing, String key) {
         set(x, y, z, wood.sign.defaultBlockState().setValue(WallSignBlock.FACING, facing));
+        texts.put(new BlockPos(x, y, z), writing(key));
+    }
+
+    /** 벽에 거는 간판의 글. 고쳐 쓰지 못하게 왁스를 바른다. key가 null이면 빈 간판이다. */
+    static CompoundTag writing(String key) {
         CompoundTag tag = new CompoundTag();
         tag.putString("id", "minecraft:sign");
         tag.putBoolean("is_waxed", true);
@@ -322,18 +329,18 @@ final class GuildHouse {
             text.putBoolean("has_glowing_text", false);
             tag.put(side, text);
         }
-        texts.put(new BlockPos(x, y, z), tag);
+        return tag;
     }
 
     /** 유리판과 울타리는 땅과 함께 만들어질 때 스스로 이어지지 않으므로 미리 잇는다. */
-    private void connect() {
+    static void connect(Map<BlockPos, BlockState> blocks) {
         blocks.replaceAll((pos, state) -> {
-            if (!(state.getBlock() instanceof IronBarsBlock) && state.getBlock() != Blocks.OAK_FENCE) {
+            if (!(state.getBlock() instanceof IronBarsBlock) && !(state.getBlock() instanceof FenceBlock)) {
                 return state;
             }
             for (Direction side : Direction.Plane.HORIZONTAL) {
                 BlockState next = blocks.getOrDefault(pos.relative(side), Blocks.AIR.defaultBlockState());
-                state = state.setValue(net.minecraft.world.level.block.PipeBlock.PROPERTY_BY_DIRECTION.get(side), next.getBlock() == state.getBlock() || next.canOcclude());
+                state = state.setValue(net.minecraft.world.level.block.PipeBlock.PROPERTY_BY_DIRECTION.get(side), next.getBlock() == state.getBlock() || next.canOcclude() || state.getBlock() instanceof FenceBlock && next.getBlock() instanceof FenceGateBlock);
             }
             return state;
         });

@@ -1,9 +1,14 @@
 package com.neighborsbear.colonydynasty.gametest;
 
 import com.evandev.fieldguide.server.progress.FieldGuideProgressManager;
+import com.minecolonies.api.blocks.ModBlocks;
 import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.colony.IColony;
 import com.minecolonies.api.colony.IColonyManager;
+import com.minecolonies.api.colony.buildings.IBuilding;
+import com.minecolonies.core.colony.buildings.modules.BuildingModules;
+import com.minecolonies.core.colony.buildings.workerbuildings.BuildingStable;
+import com.minecolonies.core.entity.other.cavalry.CavalryHorseEntity;
 import com.mojang.authlib.GameProfile;
 import com.neighborsbear.colonydynasty.world.Diplomacy;
 import com.neighborsbear.colonydynasty.world.Act;
@@ -42,6 +47,7 @@ import com.neighborsbear.colonydynasty.world.Ceremonies;
 import com.neighborsbear.colonydynasty.world.CourtService;
 import com.neighborsbear.colonydynasty.world.Goods;
 import com.neighborsbear.colonydynasty.world.Guilds;
+import com.neighborsbear.colonydynasty.world.Horses;
 import com.neighborsbear.colonydynasty.world.Lands;
 import com.neighborsbear.colonydynasty.world.Nations;
 import com.neighborsbear.colonydynasty.world.Offices;
@@ -53,8 +59,10 @@ import com.neighborsbear.colonydynasty.world.Rumors;
 import com.neighborsbear.colonydynasty.world.Settlements;
 import com.neighborsbear.colonydynasty.world.Secrets;
 import com.neighborsbear.colonydynasty.world.SocialService;
+import com.neighborsbear.colonydynasty.world.StableCare;
 import com.neighborsbear.colonydynasty.world.Trade;
 import com.neighborsbear.colonydynasty.world.Views;
+import com.neighborsbear.colonydynasty.world.VillageHouse;
 import com.neighborsbear.colonydynasty.world.VillagePlan;
 import com.neighborsbear.colonydynasty.world.Wanderers;
 import com.neighborsbear.colonydynasty.world.Wants;
@@ -74,7 +82,10 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.animal.horse.AbstractHorse;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -90,12 +101,14 @@ import net.minecraft.world.level.levelgen.structure.StructurePiece;
 import net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
 import net.minecraft.world.level.levelgen.structure.pools.StructurePoolElement;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Random;
 import java.util.UUID;
@@ -150,6 +163,7 @@ public class WorldGameTests {
         data.goods.clear();
         data.goodsOff.clear();
         data.hiding.clear();
+        data.stalls.clear();
         Nations.clear();
         s.done();
     }
@@ -373,7 +387,8 @@ public class WorldGameTests {
         build(s, generator, loaded.get(1));
         BoundingBox house = loaded.get(1).getBoundingBox();
         long solid = BlockPos.betweenClosedStream(house.minX(), house.minY() + 2, house.minZ(), house.maxX(), house.maxY(), house.maxZ()).filter(p -> !level.getBlockState(p).isAir()).count();
-        s.check(solid > 200, "The hall was not built: " + solid);
+        long walls = ((VillageHouse) loaded.get(1)).walls(level);
+        s.check(walls > 50 && solid >= walls * 9 / 10, "The hall was not built: " + solid + " of " + walls);
         if (market != null) {
             tradePost(s, generator, loaded.get(loaded.size() - 1));
         }
@@ -686,6 +701,158 @@ public class WorldGameTests {
         s.check(saved.told == 2 && saved.quest.target.equals(quest.target) && saved.quest.x == 7 && saved.quest.taken && saved.quest.grave && saved.quest.motive == Secret.Motive.HEIR
                 && saved.shut.equals(secret.shut) && saved.later.equals(secret.later) && copy.hiding.equals(world(s).hiding) && copy.lands.get(land.id).hush == 5, "The secret was forgotten");
         done(s);
+    }
+
+    /** 말 상인의 마구간: 말은 다시 와도 같은 말이고, 상인이 없으면 살 수 없다. */
+    @GameTest(template = EMPTY, batch = "worldHorses")
+    public static void horsesForSale(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        Horses.Trade before = ModConfig.horseTrade();
+        ModConfig.setHorseTrade(Horses.Trade.ALWAYS);
+        BlockPos at = s.player().blockPosition();
+        Land land = land(s, 10, Scale.TOWN);
+        s.check(Horses.trades(land) && !Horses.trades(land(s, 700, Scale.HAMLET)), "The wrong places have a horse trader");
+        land.stable = new Land.Plot("stable", at.getX() - 9, at.getY() - 1, at.getZ() - 5, 19, 11, 0);
+        Horses.tick(s.level(), land);
+        s.check(horses(s).isEmpty(), "Horses came before the stable was built");
+        land.stable.level = 1;
+        Horses.tick(s.level(), land);
+        Horses.tick(s.level(), land);
+        List<AbstractHorse> first = horses(s);
+        s.check(first.size() == 2 && first.stream().allMatch(h -> Horses.forSale(h) && !h.isBaby() && h.isInvulnerable() && Horses.price(h) >= 6 && Horses.price(h) <= 60), "The stalls are wrong: " + first);
+
+        // 상인이 없으면 팔지 않고 금괴도 그대로다
+        AbstractHorse one = first.get(0);
+        s.player().getInventory().clearContent();
+        s.player().getInventory().add(new ItemStack(Items.GOLD_INGOT, 64));
+        s.player().moveTo(one.position());
+        s.check(!Horses.buy(s.player()), "Bought a horse without looking at one");
+        Horses.look(s.player(), one);
+        s.check(!Horses.buy(s.player()) && count(s, Items.GOLD_INGOT) == 64 && !one.isTamed() && Horses.forSale(one), "Bought a horse from nobody");
+
+        // 마을이 잠들었다 깨어도, 저장했다 불러와도 같은 말이다
+        Horses.sleep(land);
+        s.check(horses(s).isEmpty(), "Horses stayed when the town went to sleep");
+        s.check(WorldData.load(world(s).save(new CompoundTag(), s.level().registryAccess()), s.level().registryAccess()).stalls.equals(world(s).stalls) && WorldData.load(world(s).save(new CompoundTag(), s.level().registryAccess()), s.level().registryAccess()).lands.get(land.id).stable.level == 1, "The stable was not saved");
+        Horses.tick(s.level(), land);
+        s.check(horses(s).stream().map(h -> h.getUUID() + "/" + Horses.price(h)).sorted().toList().equals(first.stream().map(h -> h.getUUID() + "/" + Horses.price(h)).sorted().toList()), "Other horses came back");
+
+        // 팔린 칸은 그날까지 비어 있다
+        CompoundTag sold = new CompoundTag();
+        sold.putLong("back", Long.MAX_VALUE);
+        world(s).stalls.put(land.id + "/0", sold);
+        Horses.sleep(land);
+        Horses.tick(s.level(), land);
+        s.check(horses(s).size() == 1, "A sold horse came back at once");
+        ModConfig.setHorseTrade(Horses.Trade.NEVER);
+        Horses.tick(s.level(), land);
+        s.check(horses(s).isEmpty(), "Horses stayed after the trade was turned off");
+        ModConfig.setHorseTrade(before);
+        done(s);
+    }
+
+    /** 마구간지기의 AI에서 이름으로 부른다. */
+    private static Object ask(Object ai, String name) {
+        try {
+            for (Class<?> type = ai.getClass(); type != null; type = type.getSuperclass()) {
+                for (Method method : type.getDeclaredMethods()) {
+                    if ((method.getName().equals(name) || method.getName().endsWith("colonydynasty$" + name)) && method.getParameterCount() == 0 && !method.isBridge()) {
+                        method.setAccessible(true);
+                        return method.invoke(ai);
+                    }
+                }
+            }
+        } catch (ReflectiveOperationException error) {
+            throw new IllegalStateException(name, error);
+        }
+        throw new IllegalStateException("No " + name);
+    }
+
+    /** 마구간지기가 그 일을 하겠다고 할 때까지 묻고, 끝날 때까지 시킨다. */
+    private static boolean work(Object ai, StableCare.State wanted, String doing) {
+        for (int i = 0; i < 200; i++) {
+            if (ask(ai, "decideWhatToDo") == wanted) {
+                for (int j = 0; j < 20; j++) {
+                    if (ask(ai, doing) != wanted) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+        }
+        return false;
+    }
+
+    /** 정착지의 마구간지기: 주인 있는 말은 돌보기만 하고, 새끼를 먹이고, 남는 말을 하루에 한 마리 판다. */
+    @GameTest(template = EMPTY, batch = "worldStable")
+    public static void stablemasterCares(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        Horses.Trade before = ModConfig.stableCare();
+        ModConfig.setStableCare(Horses.Trade.ALWAYS);
+        BlockPos at = s.center().offset(6, 0, 6);
+        IBuilding stable = DynastyGameTests.hut(s, at, ModBlocks.blockHutStable.defaultBlockState());
+        stable.setCorners(at.offset(-5, -1, -5), at.offset(5, 4, 5));
+        ICitizenData keeper = s.citizen("Mara Reed", true);
+        stable.getModule(BuildingModules.STABLEMASTER_WORK).assignCitizen(keeper);
+        var body = keeper.getEntity().orElseThrow();
+        body.moveTo(at.getX() + 1.5, at.getY(), at.getZ() + 0.5);
+        Object ai = keeper.getJob().generateAI();
+
+        AbstractHorse ours = horse(s, at, 2);
+        ours.tameWithName(s.player());
+        AbstractHorse wild = horse(s, at, 3);
+        s.check(StableCare.kept(ours) && !StableCare.kept(wild), "The wrong horse is kept");
+
+        // 다친 말과 새끼
+        ours.setHealth(1);
+        s.check(!work(ai, StableCare.State.TEND, "tend"), "Fed a horse without feed");
+        body.getInventoryCitizen().insertItem(5, new ItemStack(Items.WHEAT, 32), false);
+        s.check(work(ai, StableCare.State.TEND, "tend") && ours.getHealth() > 1, "A hurt horse was not fed");
+        ours.setHealth(ours.getMaxHealth());
+        wild.setBaby(true);
+        int age = wild.getAge();
+        s.check(work(ai, StableCare.State.TEND, "tend") && wild.getAge() > age, "A foal was not fed");
+        wild.setAge(0);
+
+        // 군마로는 주인 없는 말만 고른다
+        body.moveTo(wild.getX(), wild.getY(), wild.getZ());
+        for (int i = 0; i < 5 && !wild.isRemoved(); i++) {
+            ask(ai, "convertMount");
+        }
+        s.check(ours.isAlive() && !ours.isRemoved() && !(ours instanceof CavalryHorseEntity), "A horse with an owner became a cavalry mount");
+        s.check(wild.isRemoved(), "A wild horse was not trained");
+
+        // 군마가 될 자리가 남았으면 말을 팔지 않고, 없으면 하루에 한 마리만 판다
+        AbstractHorse spare = horse(s, at, 3);
+        AbstractHorse other = horse(s, at, 2);
+        BuildingStable house = (BuildingStable) stable;
+        s.check(StableCare.surplus(house, List.of(ours, spare), false) == null && StableCare.surplus(house, List.of(ours, spare), true) == spare, "The wrong horse is for sale");
+        spare.setCustomName(Component.literal("Star"));
+        s.check(StableCare.surplus(house, List.of(ours, spare), true) == null, "A horse with a name is for sale");
+        StableCare.sell(house, body.getInventoryCitizen(), other);
+        int gold = 0;
+        for (int i = 0; i < body.getInventoryCitizen().getSlots(); i++) {
+            gold += body.getInventoryCitizen().getStackInSlot(i).is(Items.GOLD_INGOT) ? body.getInventoryCitizen().getStackInSlot(i).getCount() : 0;
+        }
+        s.check(other.isRemoved() && gold == Math.max(1, Horses.price(other) / 2), "The horse was not sold: " + gold);
+        spare.setCustomName(null);
+        s.check(StableCare.surplus(house, List.of(ours, spare), true) == null, "Sold two horses in one day");
+        ModConfig.setStableCare(Horses.Trade.NEVER);
+        s.check(!StableCare.kept(ours), "The stablemaster still cares");
+        ModConfig.setStableCare(before);
+        horses(s).forEach(Entity::discard);
+        done(s);
+    }
+
+    private static AbstractHorse horse(Scene s, BlockPos at, int dx) {
+        AbstractHorse horse = EntityType.HORSE.create(s.level());
+        horse.moveTo(at.getX() + dx + 0.5, at.getY(), at.getZ() + 0.5);
+        s.level().addFreshEntity(horse);
+        return horse;
+    }
+
+    private static List<AbstractHorse> horses(Scene s) {
+        return s.level().getEntitiesOfClass(AbstractHorse.class, new AABB(s.player().blockPosition()).inflate(24), h -> h.isAlive() && !h.isRemoved());
     }
 
     /** 사진에 찍힌 시민: 누구인지 사진에 남고, 앞에서 찍은 것만 알아챈다. */
