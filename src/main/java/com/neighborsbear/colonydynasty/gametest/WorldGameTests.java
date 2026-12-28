@@ -1,9 +1,13 @@
 package com.neighborsbear.colonydynasty.gametest;
 
+import com.evandev.fieldguide.server.progress.FieldGuideProgressManager;
 import com.minecolonies.api.colony.ICitizenData;
+import com.minecolonies.api.colony.IColony;
+import com.minecolonies.api.colony.IColonyManager;
 import com.mojang.authlib.GameProfile;
 import com.neighborsbear.colonydynasty.ColonyDynasty;
 import com.neighborsbear.colonydynasty.compat.Citizens;
+import com.neighborsbear.colonydynasty.compat.FieldGuide;
 import com.neighborsbear.colonydynasty.core.Bond;
 import com.neighborsbear.colonydynasty.core.CourtEvent;
 import com.neighborsbear.colonydynasty.core.Errand;
@@ -13,12 +17,17 @@ import com.neighborsbear.colonydynasty.core.Land;
 import com.neighborsbear.colonydynasty.core.Life;
 import com.neighborsbear.colonydynasty.core.Office;
 import com.neighborsbear.colonydynasty.core.Person;
+import com.neighborsbear.colonydynasty.core.RealmDeed;
 import com.neighborsbear.colonydynasty.core.Relation;
 import com.neighborsbear.colonydynasty.core.Residence;
+import com.neighborsbear.colonydynasty.core.Rivalry;
 import com.neighborsbear.colonydynasty.core.Scale;
 import com.neighborsbear.colonydynasty.core.Voyage;
+import com.neighborsbear.colonydynasty.core.Want;
 import com.neighborsbear.colonydynasty.core.War;
 import com.neighborsbear.colonydynasty.gametest.DynastyGameTests.Scene;
+import com.neighborsbear.colonydynasty.platform.Ids;
+import com.neighborsbear.colonydynasty.platform.ModConfig;
 import com.neighborsbear.colonydynasty.platform.ModItems;
 import com.neighborsbear.colonydynasty.world.Ceremonies;
 import com.neighborsbear.colonydynasty.world.CourtService;
@@ -26,24 +35,57 @@ import com.neighborsbear.colonydynasty.world.Lands;
 import com.neighborsbear.colonydynasty.world.Nations;
 import com.neighborsbear.colonydynasty.world.Offices;
 import com.neighborsbear.colonydynasty.world.PlayerService;
+import com.neighborsbear.colonydynasty.world.Realm;
+import com.neighborsbear.colonydynasty.world.Rivals;
+import com.neighborsbear.colonydynasty.world.Rumors;
+import com.neighborsbear.colonydynasty.world.Settlements;
 import com.neighborsbear.colonydynasty.world.SocialService;
 import com.neighborsbear.colonydynasty.world.Trade;
 import com.neighborsbear.colonydynasty.world.Views;
+import com.neighborsbear.colonydynasty.world.VillagePlan;
+import com.neighborsbear.colonydynasty.world.Wants;
 import com.neighborsbear.colonydynasty.world.Wars;
 import com.neighborsbear.colonydynasty.world.WorldData;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.levelgen.RandomState;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.BuiltinStructures;
+import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
+import net.minecraft.world.level.levelgen.structure.StructurePiece;
+import net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer;
+import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
+import net.minecraft.world.level.levelgen.structure.pools.StructurePoolElement;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.common.util.FakePlayerFactory;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
 import java.util.List;
+import java.util.Random;
 import java.util.UUID;
+import java.util.function.Predicate;
+import java.util.stream.LongStream;
 
 /** 이웃 나라, 전쟁, 국가, 주민 생활, 조정, 원정의 자동 테스트. 버튼을 누르는 것과 같은 요청을 보낸다. */
 @GameTestHolder(ColonyDynasty.MOD_ID)
@@ -85,6 +127,7 @@ public class WorldGameTests {
         data.voyages.clear();
         data.routes.clear();
         data.omens.clear();
+        data.rivalries.clear();
         Nations.clear();
         s.done();
     }
@@ -262,6 +305,227 @@ public class WorldGameTests {
             }
         }
         throw new IllegalArgumentException(key);
+    }
+
+    /** 땅과 함께 만들어지는 마을: 배치가 저장되고, 청크마다 나눠 놓아도 건물이 선다. */
+    @GameTest(template = EMPTY, batch = "worldSettlement", timeoutTicks = 400)
+    public static void villagesAreBornAsColonies(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        ServerLevel level = s.level();
+        ChunkGenerator generator = level.getChunkSource().getGenerator();
+        RandomState random = level.getChunkSource().randomState();
+        // 시험 월드도 진짜 지형이다. 바다를 피해 터가 넉넉한 곳을 찾는다
+        ChunkPos chunk = null;
+        List<StructurePiece> pieces = List.of();
+        // Rural Routes가 함께 있으면 그 무역소도 세운다
+        StructurePoolElement market = Settlements.market(level.registryAccess(), level.registryAccess().registryOrThrow(Registries.STRUCTURE).get(BuiltinStructures.VILLAGE_PLAINS), 42);
+        for (int i = 0; i < 12 && (pieces == null || pieces.size() <= 3); i++) {
+            chunk = new ChunkPos(s.center().offset(2000 + 400 * i, 0, 2000));
+            pieces = Settlements.plan(level, generator, random, 42, chunk, level, Scale.TOWN, market);
+        }
+        s.check(pieces != null && pieces.size() > 3 && pieces.get(0) instanceof VillagePlan, "No settlement was laid out");
+        List<StructurePiece> again = Settlements.plan(level, generator, random, 42, chunk, level, Scale.TOWN, market);
+        s.check(pieces.stream().map(p -> p.getBoundingBox().toString()).toList().equals(again.stream().map(p -> p.getBoundingBox().toString()).toList()), "The layout is not the same twice");
+        StructurePieceSerializationContext context = StructurePieceSerializationContext.fromLevel(level);
+        List<StructurePiece> loaded = PiecesContainer.load((ListTag) new PiecesContainer(pieces).save(context), context).pieces();
+        s.check(loaded.size() == pieces.size() && loaded.get(1).getBoundingBox().equals(pieces.get(1).getBoundingBox()), "The settlement was not saved");
+        build(s, generator, loaded.get(1));
+        BoundingBox house = loaded.get(1).getBoundingBox();
+        long solid = BlockPos.betweenClosedStream(house.minX(), house.minY() + 2, house.minZ(), house.maxX(), house.maxY(), house.maxZ()).filter(p -> !level.getBlockState(p).isAir()).count();
+        s.check(solid > 200, "The hall was not built: " + solid);
+        if (market != null) {
+            tradePost(s, generator, loaded.get(loaded.size() - 1));
+        }
+        done(s);
+    }
+
+    /** 청크마다 자기 몫만 놓는다. */
+    private static void build(Scene s, ChunkGenerator generator, StructurePiece piece) {
+        ServerLevel level = s.level();
+        BoundingBox all = piece.getBoundingBox();
+        for (int x = all.minX() >> 4; x <= all.maxX() >> 4; x++) {
+            for (int z = all.minZ() >> 4; z <= all.maxZ() >> 4; z++) {
+                BoundingBox box = new BoundingBox(x * 16, level.getMinBuildHeight(), z * 16, x * 16 + 15, level.getMaxBuildHeight() - 1, z * 16 + 15);
+                piece.postProcess(level, level.structureManager(), generator, level.random, box, new ChunkPos(x, z), all.getCenter());
+            }
+        }
+    }
+
+    /** Rural Routes의 무역소가 콜로니 마을에서 열리고, 미움받는 사람에게는 열리지 않는다. */
+    private static void tradePost(Scene s, ChunkGenerator generator, StructurePiece piece) {
+        s.check(piece instanceof PoolElementStructurePiece, "No trade post was laid out");
+        build(s, generator, piece);
+        BoundingBox box = piece.getBoundingBox();
+        Block block = BuiltInRegistries.BLOCK.get(Ids.of("ruralroutes", "trade_station"));
+        BlockPos pos = BlockPos.betweenClosedStream(box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ()).filter(p -> s.level().getBlockState(p).is(block))
+                .map(BlockPos::immutable).findFirst().orElse(null);
+        s.check(pos != null, "The trade post has no station");
+        Land land = Lands.register(s.level(), pos.getX() + 20, pos.getZ(), Scale.TOWN);
+        Relation relation = land.relation(s.player().getUUID());
+        s.player().setPos(pos.getX() + 0.5, pos.getY() + 1, pos.getZ() + 1.5);
+        BlockHitResult hit = new BlockHitResult(pos.getCenter(), Direction.UP, pos, false);
+        for (int opinion : new int[]{-80, 20}) {
+            relation.opinion = opinion;
+            s.player().gameMode.useItemOn(s.player(), s.level(), ItemStack.EMPTY, InteractionHand.MAIN_HAND, hit);
+            try {
+                BlockEntity station = s.level().getBlockEntity(pos);
+                boolean open = station.getClass().getMethod("getTradeNodeId").invoke(station) != null;
+                s.check(open == opinion > 0, "Opinion " + opinion + " but the trade post is " + (open ? "open" : "closed"));
+            } catch (ReflectiveOperationException error) {
+                throw new IllegalStateException(error);
+            }
+        }
+    }
+
+    /** 이웃이 바라는 물품, 정보, 장소. */
+    @GameTest(template = EMPTY, batch = "worldWants")
+    public static void neighborsWantThings(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        UUID me = s.player().getUUID();
+        Land land = land(s, 10, Scale.TOWN);
+        String id = land.id.toString();
+        Relation relation = land.relation(me);
+        relation.opinion = 0;
+        s.player().getInventory().clearContent();
+
+        // 물품: 다 모아야 끝나고, 끝내면 이번 차례에는 새로 바라지 않는다
+        relation.wish = turn(land, w -> w.kind() == Want.Kind.GOODS);
+        Want want = Want.of(land.seed, relation.wish);
+        press(s, "world", id, "wish_grant", "");
+        s.check(relation.wish >= 0 && relation.opinion == 0, "Granted without the goods");
+        Item item = BuiltInRegistries.ITEM.get(Ids.of("minecraft", want.name()));
+        for (int i = 0; i < want.count(); i++) {
+            s.player().getInventory().add(new ItemStack(item));
+        }
+        Relation saved = WorldData.load(world(s).save(new CompoundTag())).lands.get(land.id).relation(me);
+        s.check(saved.wish == relation.wish, "The wish was not saved");
+        press(s, "world", id, "wish_grant", "");
+        s.check(relation.wish < 0 && count(s, item) == 0 && count(s, Items.EMERALD) == Want.Kind.GOODS.emeralds && relation.opinion == Want.Kind.GOODS.opinion, "The goods were not taken or paid");
+        press(s, "world", id, "wish", "");
+        s.check(relation.wish < 0, "They want something again at once");
+        relation.wished = -1;
+        press(s, "world", id, "wish", "");
+        s.check(relation.wish >= 0, "The wish was not accepted");
+        press(s, "world", id, "wish_drop", "");
+        s.check(relation.wish < 0 && relation.opinion == Want.Kind.GOODS.opinion, "Giving up had a price");
+
+        // 장소: 그 땅에 서야 하고, 마을 바로 옆은 치지 않는다
+        String biome = s.level().getBiome(s.player().blockPosition()).unwrapKey().orElseThrow().location().getPath();
+        relation.wish = turn(land, w -> w.kind() == Want.Kind.PLACE && !w.name().equals(biome));
+        Wants.look(s.player(), land, relation);
+        s.check(!relation.wishSeen, "Been there without going");
+        relation.wishSeen = true;
+        press(s, "world", id, "wish_grant", "");
+        s.check(relation.wish < 0 && !relation.wishSeen && relation.memories.contains(Relation.Memory.HELPED), "The journey was not thanked");
+
+        // 정보: 망원경 없이는 모른다. Field Guide에 적혀 있으면 안다
+        relation.wish = turn(land, w -> w.kind() == Want.Kind.LORE);
+        press(s, "world", id, "wish_grant", "");
+        s.check(relation.wish >= 0, "Told of an animal never seen");
+        if (FieldGuide.loaded()) {
+            GuideTest.write(s.player(), Ids.of("minecraft", Want.of(land.seed, relation.wish).name()));
+        } else {
+            relation.wishSeen = true;
+        }
+        press(s, "world", id, "wish_grant", "");
+        s.check(relation.wish < 0, "The story was not told");
+        done(s);
+    }
+
+    /** Field Guide가 있을 때만 쓴다. */
+    private static final class GuideTest {
+        static void write(ServerPlayer player, ResourceLocation creature) {
+            FieldGuideProgressManager.getInstance().onPlayerJoin(player);
+            FieldGuideProgressManager.getInstance().getProgress(player).unlock(player, creature, null, false);
+        }
+    }
+
+    /** 이 이웃이 그런 것을 바라는 첫 차례. */
+    private static long turn(Land land, Predicate<Want> kind) {
+        return LongStream.range(0, 2000).filter(i -> kind.test(Want.of(land.seed, i))).findFirst().orElseThrow();
+    }
+
+    @GameTest(template = EMPTY, batch = "worldRivals")
+    public static void rivalKingsAndMurder(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        UUID me = s.player().getUUID();
+        FakePlayer rival = FakePlayerFactory.get(s.level(), new GameProfile(UUID.randomUUID(), "Rival"));
+        rival.setPos(s.center().getX() + 900, s.center().getY(), s.center().getZ());
+        s.level().getChunk(rival.blockPosition());
+        IColony other = IColonyManager.getInstance().createColony(s.level(), rival.blockPosition(), rival, "Rivalton", "Medieval Oak");
+        s.check(other != null, "No second colony");
+        UUID foe = rival.getUUID();
+        String row = "player:" + foe;
+
+        // 걸 것이 없으면 신청할 수 없고, 신청만으로는 전쟁이 되지 않는다
+        press(s, "world", row, "challenge_land", "");
+        s.check(world(s).rivalries.isEmpty(), "Staked land without any");
+        press(s, "world", row, "challenge_gold", "");
+        Rivalry rivalry = world(s).rivalries.get(0);
+        s.check(rivalry.state == Rivalry.State.ASKED && rivalry.attacker.equals(me) && rivalry.defender.equals(foe), "The challenge was not sent");
+        press(s, "world", row, "challenge_accept", "");
+        s.check(rivalry.state == Rivalry.State.ASKED, "The challenger accepted the own challenge");
+        press(s, "world", row, "challenge_withdraw", "");
+        s.check(world(s).rivalries.isEmpty(), "The challenge was not withdrawn");
+
+        // 받아들이면 양쪽이 금괴를 내고 싸운다
+        press(s, "world", row, "challenge_gold", "");
+        rivalry = world(s).rivalries.get(0);
+        s.player().getInventory().add(new ItemStack(Items.GOLD_INGOT, 40));
+        rival.getInventory().add(new ItemStack(Items.GOLD_INGOT, 40));
+        Rivals.begin(rival, s.player(), rivalry);
+        s.check(rivalry.state == Rivalry.State.WAR && count(s, Items.GOLD_INGOT) == 8 && rival.getInventory().countItem(Items.GOLD_INGOT) == 8, "The stakes were not paid");
+        rivalry.war.score = 50;
+        rivalry.peace = foe;
+        Rivalry copy = WorldData.load(world(s).save(new CompoundTag())).rivalries.get(0);
+        s.check(copy.score(foe) == -50 && copy.state == Rivalry.State.WAR && copy.stake == Rivalry.Stake.GOLD && foe.equals(copy.peace), "The war was not saved");
+        for (int i = 0; i < 60 && rivalry.state == Rivalry.State.WAR; i++) {
+            rivalry.war.score = Math.max(rivalry.war.score, 80);
+            Rivals.battle(s.level().getServer(), rivalry);
+        }
+        s.check(rivalry.state == Rivalry.State.TRUCE, "The war did not end");
+        press(s, "world", row, "challenge_gold", "");
+        s.check(world(s).rivalries.size() == 1 && rivalry.state == Rivalry.State.TRUCE, "Challenged during the truce");
+
+        // 땅을 걸면 진 쪽이 다스리던 이웃이 넘어온다
+        world(s).rivalries.clear();
+        Land mine = land(s, 3000, Scale.HAMLET);
+        mine.owner = me;
+        Land theirs = land(s, 3600, Scale.TOWN);
+        theirs.owner = foe;
+        press(s, "world", row, "challenge_land", "");
+        int prestige = s.house().prestige;
+        Rivals.award(s.level().getServer(), world(s).rivalries.get(0), me);
+        s.check(me.equals(theirs.owner) && me.equals(mine.owner) && s.house().prestige == prestige + 40, "The land did not change hands");
+
+        // 암살: 들키면 쫓겨나고, 성공하면 노려진 사람의 삶이 끝난다
+        FakePlayer guest = FakePlayerFactory.get(s.level(), new GameProfile(UUID.randomUUID(), "Snake"));
+        guest.setPos(s.center().getX(), s.center().getY(), s.center().getZ());
+        Person snake = SocialService.personOf(s.data(), guest);
+        snake.colony = Citizens.key(s.colony());
+        s.data().roles.get(guest.getUUID()).mortal = true;
+        s.refused(Realm.act(guest, s.colony(), me, RealmDeed.ASSASSINATE));
+        ModConfig.setAssassination(true);
+        Component undying = Realm.obstacle(s.data(), s.colony(), guest, me, RealmDeed.ASSASSINATE);
+        ModConfig.setAssassination(false);
+        s.check(undying != null && !undying.getString().isEmpty(), "An undying king can be assassinated");
+        Realm.murder(s.data(), s.colony(), guest, s.player(), false);
+        s.check(snake.colony == null && s.data().roles.get(guest.getUUID()).truce > 0, "The caught murderer stayed");
+        snake.colony = Citizens.key(s.colony());
+        Realm.murder(s.data(), s.colony(), s.player(), guest, true);
+        s.check(!snake.alive && s.data().played(guest.getUUID()) != snake, "The victim lives on");
+
+        // 소문은 모르던 이웃을 알려 준다
+        Land hidden = land(s, 2000, Scale.TOWN);
+        hidden.known = false;
+        Random random = new Random(7);
+        for (int i = 0; i < 60 && !hidden.known; i++) {
+            s.check(!Rumors.pick(s.player(), random).getString().isEmpty(), "An empty rumor");
+        }
+        s.check(hidden.known, "No rumor told of the hidden neighbor");
+        IColonyManager.getInstance().deleteColonyByWorld(other.getID(), false, s.level());
+        done(s);
     }
 
     @GameTest(template = EMPTY, batch = "worldVoyage")

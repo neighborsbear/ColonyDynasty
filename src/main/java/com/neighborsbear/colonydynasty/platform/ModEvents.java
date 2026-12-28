@@ -5,10 +5,15 @@ import com.neighborsbear.colonydynasty.world.CourtService;
 import com.neighborsbear.colonydynasty.world.Lands;
 import com.neighborsbear.colonydynasty.world.PlayerService;
 import com.neighborsbear.colonydynasty.world.Residents;
+import com.neighborsbear.colonydynasty.world.Rivals;
+import com.neighborsbear.colonydynasty.world.Rumors;
 import com.neighborsbear.colonydynasty.world.Villages;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.common.MinecraftForge;
@@ -27,6 +32,8 @@ import net.minecraftforge.fml.loading.FMLEnvironment;
 
 /** 로더 이벤트. */
 public final class ModEvents {
+    private static final ResourceLocation TRADE_POST = Ids.of("ruralroutes", "trade_station");
+
     private ModEvents() {
     }
 
@@ -50,6 +57,7 @@ public final class ModEvents {
             if (event.getEntity() instanceof ServerPlayer player) {
                 PlayerService.onRespawn(player);
                 CourtService.remind(player);
+                Rivals.remind(player);
             }
         });
         bus.addListener((PlayerEvent.PlayerRespawnEvent event) -> {
@@ -91,6 +99,17 @@ public final class ModEvents {
                 Lands.onChunk(level, event.getChunk());
             }
         });
+        // Rural Routes의 무역소. 그 마을이 당신을 미워하면 열어 주지 않는다
+        bus.addListener((PlayerInteractEvent.RightClickBlock event) -> {
+            if (event.getEntity() instanceof ServerPlayer player && TRADE_POST.equals(BuiltInRegistries.BLOCK.getKey(event.getLevel().getBlockState(event.getPos()).getBlock()))
+                    && !Lands.serves(player, event.getPos())) {
+                event.setCanceled(true);
+                event.setCancellationResult(InteractionResult.FAIL);
+                if (event.getHand() == InteractionHand.MAIN_HAND) {
+                    player.displayClientMessage(Component.translatable("why.colonydynasty.land_hates"), true);
+                }
+            }
+        });
         bus.addListener((BlockEvent.EntityPlaceEvent event) -> {
             if (event.getLevel() instanceof ServerLevel level && event.getEntity() instanceof ServerPlayer) {
                 Villages.onEdit(level, event.getPos(), true);
@@ -104,12 +123,18 @@ public final class ModEvents {
         bus.addListener(EventPriority.LOWEST, (LivingDeathEvent event) -> {
             if (event.getSource().getEntity() instanceof ServerPlayer player) {
                 Residents.onKill(player, event.getEntity());
+                if (event.getEntity() instanceof ServerPlayer victim) {
+                    Rivals.onKill(player, victim);
+                }
             }
         });
     }
 
     /** 시민은 우클릭하면 자기 화면을 연다. 그보다 먼저 가로챈다. */
     private static void onInteract(PlayerInteractEvent.EntityInteractSpecific event) {
+        if (event.getHand() == InteractionHand.MAIN_HAND && event.getEntity() instanceof ServerPlayer player) {
+            Rumors.onTalk(player, event.getTarget());
+        }
         if (!ItemActions.accepts(event.getItemStack(), event.getTarget())) {
             return;
         }

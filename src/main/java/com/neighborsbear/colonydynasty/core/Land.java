@@ -211,7 +211,7 @@ public final class Land {
 
     /** 지금 서 있어야 할 건물의 수. */
     public int buildings() {
-        return ruined ? 0 : Math.max(2, (int) Math.round(scale.buildings * (0.35 + 0.65 * growth / 100)));
+        return ruined ? 0 : Math.max(4, (int) Math.round(scale.buildings * (0.35 + 0.65 * growth / 100)));
     }
 
     /** 건물의 단계. 발전할수록 높고, 자리마다 조금씩 다르다. */

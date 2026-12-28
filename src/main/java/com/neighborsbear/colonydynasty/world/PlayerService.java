@@ -283,6 +283,12 @@ public final class PlayerService {
     public static void everyTick(MinecraftServer server) {
         Lands.discover();
         Villages.build();
+        if (server.getTickCount() % Travelers.INTERVAL == 0) {
+            Travelers.tick(server);
+        }
+        if (server.getTickCount() % Wants.INTERVAL == 0) {
+            Wants.tick(server);
+        }
         if (server.getTickCount() % INTERVAL == 0) {
             tick(server);
         }
@@ -295,6 +301,8 @@ public final class PlayerService {
         Villages.clear();
         Market.clear();
         Nations.clear();
+        Travelers.clear();
+        Rumors.clear();
     }
 
     /** INTERVAL마다 부른다. */
@@ -323,7 +331,9 @@ public final class PlayerService {
         }
         Villages.tick(server);
         Nations.tick(server);
+        Lands.mark();
         Wars.tick(server);
+        Rivals.tick(server);
         Trade.tick(server);
         Omens.tick(server);
         long now = server.overworld().getGameTime();

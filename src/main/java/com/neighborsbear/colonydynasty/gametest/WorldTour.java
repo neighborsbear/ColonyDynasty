@@ -3,21 +3,34 @@ package com.neighborsbear.colonydynasty.gametest;
 import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.colony.IColony;
 import com.minecolonies.api.colony.IColonyManager;
+import com.minecolonies.api.colony.IVisitorData;
+import com.minecolonies.api.entity.ModEntities;
+import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
+import com.minecolonies.core.entity.visitor.VisitorCitizen;
+import com.mojang.authlib.GameProfile;
 import com.neighborsbear.colonydynasty.ColonyDynasty;
 import com.neighborsbear.colonydynasty.client.BoardScreen;
 import com.neighborsbear.colonydynasty.compat.Citizens;
 import com.neighborsbear.colonydynasty.core.Land;
+import com.neighborsbear.colonydynasty.core.Life;
 import com.neighborsbear.colonydynasty.core.Omen;
 import com.neighborsbear.colonydynasty.core.Person;
+import com.neighborsbear.colonydynasty.core.Route;
 import com.neighborsbear.colonydynasty.core.Scale;
+import com.neighborsbear.colonydynasty.core.Voyage;
+import com.neighborsbear.colonydynasty.core.Want;
 import com.neighborsbear.colonydynasty.core.War;
+import com.neighborsbear.colonydynasty.platform.Ids;
 import com.neighborsbear.colonydynasty.platform.ModItems;
 import com.neighborsbear.colonydynasty.world.Board;
 import com.neighborsbear.colonydynasty.world.Lands;
+import com.neighborsbear.colonydynasty.world.PackLlama;
 import com.neighborsbear.colonydynasty.world.PlayerService;
 import com.neighborsbear.colonydynasty.world.SocialService;
 import com.neighborsbear.colonydynasty.world.Soldier;
 import com.neighborsbear.colonydynasty.world.Townsman;
+import com.neighborsbear.colonydynasty.world.Trade;
+import com.neighborsbear.colonydynasty.world.TradeShip;
 import com.neighborsbear.colonydynasty.world.Wars;
 import com.neighborsbear.colonydynasty.world.WorldData;
 import net.minecraft.client.CameraType;
@@ -27,8 +40,14 @@ import net.minecraft.client.gui.screens.inventory.MerchantScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderSet;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.tags.StructureTags;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.animal.axolotl.Axolotl;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
@@ -36,12 +55,16 @@ import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.structure.BuiltinStructures;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.common.util.FakePlayerFactory;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.UUID;
+import java.util.stream.LongStream;
 
 import static com.neighborsbear.colonydynasty.gametest.ClientTour.aim;
 import static com.neighborsbear.colonydynasty.gametest.ClientTour.aimAt;
@@ -64,6 +87,8 @@ import static com.neighborsbear.colonydynasty.gametest.ClientTour.type;
 final class WorldTour {
     static final long SEED = 20240512L;
 
+    /** Rural Routes의 무역소가 있는 자리. */
+    private static BlockPos post;
     private static BlockPos village;
     private static Land land;
     private static IColony colony;
@@ -111,6 +136,12 @@ final class WorldTour {
             // 앞이 트인 쪽에 선다
             BlockPos front = List.of(pos.south(2), pos.north(2), pos.east(2), pos.west(2)).stream()
                     .filter(p -> level().getBlockState(p).isAir() && level().getBlockState(p.above()).isAir()).findFirst().orElse(pos.south(2));
+            // 긴 풀이 클릭을 가로채지 않게 베어 둔다
+            for (BlockPos each : BlockPos.betweenClosed(pos.offset(-3, 0, -3), pos.offset(3, 2, 3))) {
+                if (level().getBlockState(each).canBeReplaced()) {
+                    level().setBlock(each, Blocks.AIR.defaultBlockState(), 2);
+                }
+            }
             player().teleportTo(level(), front.getX() + 0.5, townsman.getY(), front.getZ() + 0.5, 0, 0);
         });
         aim(() -> folk(slot));
@@ -162,12 +193,18 @@ final class WorldTour {
             ColonyDynasty.LOGGER.info("TOUR lands {}", world().lands.values().stream().map(l -> l.name + " " + l.scale + " " + l.x + "," + l.y + "," + l.z).toList());
             return land != null && land.distance(village.getX(), village.getZ()) < 120;
         });
+        check("it was generated with colony buildings", () -> land.plots.stream().anyMatch(p -> p.level > 0));
         client(1, () -> Minecraft.getInstance().options.renderDistance().set(12));
         // 가까운 곳에는 작은 마을만 있다. 큰 마을의 모습을 보기 위해 도시로 바꾸고 발전도를 올려 둔다
         server(1, () -> {
             boolean small = land.scale.ordinal() <= Scale.TOWN.ordinal();
             ColonyDynasty.LOGGER.info("TOUR {} the nearest village is small: {}", small ? "PASS" : "FAIL", land.scale);
-            land = Lands.register(level(), land.x, land.z, Scale.CITY);
+            Land first = land;
+            world().lands.remove(first.id);
+            land = Lands.register(level(), first.x, first.z, Scale.CITY);
+            land.plots.addAll(first.plots);
+            land.searched = first.searched;
+            land.style = first.style;
             land.growth = 72;
             land.people = land.scale.people * 0.9;
         });
@@ -265,11 +302,102 @@ final class WorldTour {
         press(10, "act.colonydynasty.route_new");
         press(10, "act.colonydynasty.royal_marriage");
         shot(12, "43_diplomacy");
+        // 배가 뜰 물을 만든다
+        server(20, () -> {
+            BlockPos center = colony.getCenter();
+            for (BlockPos each : BlockPos.betweenClosed(center.offset(-32, -2, -32), center.offset(32, 14, 21))) {
+                level().setBlock(each, (each.getY() < center.getY() ? Blocks.GRASS_BLOCK : Blocks.AIR).defaultBlockState(), 2);
+            }
+            for (BlockPos each : BlockPos.betweenClosed(center.offset(-13, -3, 22), center.offset(13, 12, 80))) {
+                level().setBlock(each, (each.getY() < center.getY() - 2 ? Blocks.STONE : each.getY() < center.getY() ? Blocks.WATER : Blocks.AIR).defaultBlockState(), 2);
+            }
+        });
         board("voyage", "44_voyage");
         select(2);
         press(12, "act.colonydynasty.sail_1");
         shot(12, "45_voyage_out");
         closeScreen();
+
+        // 길 위의 상단과 배. 떠난 지 20초쯤 된 때로 맞춘다
+        clearChat();
+        server(5, () -> player().teleportTo(level(), colony.getCenter().getX() + 4, colony.getCenter().getY() + 1, colony.getCenter().getZ() + 4, 0, 0));
+        server(100, () -> {
+            Route route = world().routes.get(0);
+            level().getServer().getWorldData().overworldData().setGameTime((route.due - Route.days(Trade.length(world(), route))) * Life.DAY + 60);
+            Voyage v = world().voyages.get(0);
+            long now = level().getGameTime();
+            world().voyages.set(0, new Voyage(v.id(), v.player(), v.colony(), v.kind(), v.reach(), v.people(), now - 400, now + 40000, v.seed()));
+        });
+        client(100, () -> { });
+        check("a caravan is on the road", () -> !level().getEntitiesOfClass(PackLlama.class, player().getBoundingBox().inflate(90)).isEmpty());
+        server(5, () -> {
+            PackLlama llama = level().getEntitiesOfClass(PackLlama.class, player().getBoundingBox().inflate(90)).get(0);
+            player().teleportTo(level(), llama.getX() - 1, top(llama.getBlockX() - 1, llama.getBlockZ() + 5), llama.getZ() + 5, 0, 0);
+        });
+        aim(() -> level().getEntitiesOfClass(PackLlama.class, player().getBoundingBox().inflate(40)).stream().findFirst().orElse(null));
+        shot(30, "59_caravan");
+        server(60, () -> player().teleportTo(level(), colony.getCenter().getX() + 9, colony.getCenter().getY() + 1, colony.getCenter().getZ() + 58, 0, 0));
+        check("a ship is at sea", () -> !level().getEntitiesOfClass(TradeShip.class, new AABB(colony.getCenter()).inflate(130)).isEmpty());
+        server(5, () -> {
+            var ship = level().getEntitiesOfClass(TradeShip.class, new AABB(colony.getCenter()).inflate(130)).get(0);
+            player().getAbilities().flying = true;
+            player().onUpdateAbilities();
+            player().teleportTo(level(), ship.getX() + 7, ship.getY() + 3, ship.getZ() + 7, 0, 0);
+        });
+        aim(() -> level().getEntitiesOfClass(TradeShip.class, new AABB(colony.getCenter()).inflate(130)).stream().findFirst().orElse(null));
+        shot(12, "60_ship");
+        server(1, () -> {
+            var ship = level().getEntitiesOfClass(TradeShip.class, new AABB(colony.getCenter()).inflate(130)).get(0);
+            ColonyDynasty.LOGGER.info("TOUR ship {} crew {} center {}", ship.position(), ship.getPassengers().size(), colony.getCenter());
+        });
+        client(100, () -> { });
+        server(5, () -> {
+            var ship = level().getEntitiesOfClass(TradeShip.class, new AABB(colony.getCenter()).inflate(130)).get(0);
+            ColonyDynasty.LOGGER.info("TOUR ship {} five seconds later", ship.position());
+        });
+
+        // 선술집의 방문자
+        server(40, () -> {
+            player().teleportTo(level(), colony.getCenter().getX(), colony.getCenter().getY(), colony.getCenter().getZ(), 0, 0);
+            IVisitorData visitor = (IVisitorData) colony.getVisitorManager().createAndRegisterCivilianData();
+            visitor.setRecruitCosts(new ItemStack(Items.GOLD_INGOT, 4));
+            // 마을 회관이 없어 MineColonies가 세워 주지 않으므로 직접 세운다
+            VisitorCitizen body = (VisitorCitizen) ModEntities.VISITOR.create(level());
+            body.setUUID(visitor.getUUID());
+            BlockPos at = colony.getCenter().offset(0, 0, -3);
+            body.setPos(at.getX() + 0.5, top(at.getX(), at.getZ()), at.getZ() + 0.5);
+            body.setNoAi(true);
+            level().addFreshEntity(body);
+            body.setCitizenId(visitor.getId());
+            body.getCitizenColonyHandler().setColonyId(colony.getID());
+            body.getCitizenColonyHandler().registerWithColony(colony.getID(), visitor.getId());
+        });
+        aim(() -> level().getEntitiesOfClass(AbstractEntityCitizen.class, player().getBoundingBox().inflate(12)).stream().filter(c -> c.getCitizenData() instanceof IVisitorData).findFirst().orElse(null));
+        hold(() -> ItemStack.EMPTY);
+        rightClick();
+        shot(20, "61_rumor_window");
+        closeScreen();
+        shot(5, "62_rumor");
+
+        // 다른 플레이어의 나라에 전쟁을 신청한다
+        server(20, () -> {
+            var wolf = FakePlayerFactory.get(level(), new GameProfile(UUID.randomUUID(), "늑대"));
+            BlockPos pos = colony.getCenter().offset(0, 0, 420);
+            level().getChunk(pos);
+            wolf.setPos(pos.getX(), top(pos.getX(), pos.getZ()), pos.getZ());
+            IColonyManager.getInstance().createColony(level(), wolf.blockPosition(), wolf, "늑대 마을", "Medieval Oak");
+        });
+        board("world", "63_rivals");
+        client(5, () -> {
+            BoardScreen screen = (BoardScreen) Minecraft.getInstance().screen;
+            screen.select(world().lands.values().stream().filter(l -> l.known).toList().size());
+        });
+        shot(12, "64_rival");
+        press(3, "act.colonydynasty.challenge_gold");
+        shot(12, "65_challenge");
+        check("the challenge waits for an answer", () -> world().rivalries.size() == 1);
+        closeScreen();
+        server(5, () -> world().rivalries.clear());
 
         // 전쟁
         clearChat();
@@ -362,6 +490,92 @@ final class WorldTour {
         check("the avenger is on the way", () -> world().omens.stream().anyMatch(o -> o.kind() == Omen.Kind.AVENGER));
         board("life", "58_life");
         closeScreen();
+
+        // 먼 곳에서 땅과 함께 만들어진 큰 나라. 건물을 더 짓기 전의 모습이다
+        server(5, () -> {
+            var villages = level().registryAccess().registryOrThrow(Registries.STRUCTURE).getTag(StructureTags.VILLAGE).orElseThrow();
+            for (int i = 0; i < 12; i++) {
+                double angle = i * Math.PI / 6;
+                var found = level().getChunkSource().getGenerator().findNearestMapStructure(level(), villages, new BlockPos((int) (Math.cos(angle) * 9000), 64, (int) (Math.sin(angle) * 9000)), 20, false);
+                if (found == null) {
+                    continue;
+                }
+                level().getChunk(found.getFirst());
+                Lands.discoverNow();
+                land = world().lands.values().stream().min(Comparator.comparingDouble(l -> l.distance(found.getFirst().getX(), found.getFirst().getZ()))).orElseThrow();
+                ColonyDynasty.LOGGER.info("TOUR far {} {} {} buildings {} at {}", land.name, land.scale, land.style, land.plots.size(), found.getFirst());
+                if (land.scale.ordinal() >= Scale.CITY.ordinal()) {
+                    break;
+                }
+            }
+        });
+        stand(5, 0, 80, 60);
+        lookAt(0, 0, 0);
+        stand(200, 0, 80, 45);
+        lookAt(0, 0, 0);
+        shot(20, "66_far_nation");
+        stand(5, 0, 34, 12);
+        lookAt(0, 0, 4);
+        shot(20, "67_far_nation_close");
+
+        // 바라는 것: 망원경으로 보고 와서 이야기해 준다
+        server(5, () -> {
+            var relation = land.relation(player().getUUID());
+            relation.opinion = 10;
+            relation.wish = LongStream.range(0, 2000).filter(i -> Want.of(land.seed, i).what().equals("axolotl")).findFirst().orElseThrow();
+            land.known = true;
+        });
+        visit(1);
+        server(10, () -> Board.openFolk(player(), folk(1)));
+        select(1);
+        shot(15, "68_wish");
+        closeScreen();
+        stand(5, 0, 30, 6);
+        server(20, () -> {
+            Mob axolotl = EntityType.AXOLOTL.create(level());
+            axolotl.setPos(player().getX() + 6, player().getY(), player().getZ());
+            axolotl.setNoAi(true);
+            axolotl.setNoGravity(true);
+            level().addFreshEntity(axolotl);
+        });
+        hold(() -> new ItemStack(Items.SPYGLASS));
+        aim(() -> level().getEntitiesOfClass(Axolotl.class, player().getBoundingBox().inflate(16)).stream().findFirst().orElse(null));
+        server(10, () -> player().startUsingItem(InteractionHand.MAIN_HAND));
+        check("the spyglass found the animal", () -> land.relation(player().getUUID()).wishSeen);
+        server(5, () -> player().stopUsingItem());
+        visit(1);
+        server(10, () -> Board.openFolk(player(), folk(1)));
+        select(1);
+        press(10, "act.colonydynasty.wish_grant");
+        shot(15, "69_wish_granted");
+        check("the wish was granted", () -> land.relation(player().getUUID()).wish < 0);
+        closeScreen();
+
+        // Rural Routes가 함께 있으면 마을의 무역소에서 거래한다
+        if (BuiltInRegistries.BLOCK.containsKey(Ids.of("ruralroutes", "trade_station"))) {
+            server(5, () -> {
+                for (int cx = -7; cx <= 7; cx++) {
+                    for (int cz = -7; cz <= 7; cz++) {
+                        level().getChunk((land.x >> 4) + cx, (land.z >> 4) + cz).getBlockEntitiesPos().stream()
+                                .filter(p -> level().getBlockState(p).is(BuiltInRegistries.BLOCK.get(Ids.of("ruralroutes", "trade_station")))).findFirst().ifPresent(p -> post = p);
+                    }
+                }
+            });
+            check("the village has a trade post", () -> post != null);
+            server(60, () -> {
+                player().getAbilities().flying = true;
+                player().onUpdateAbilities();
+                player().teleportTo(level(), post.getX() + 14, post.getY() + 9, post.getZ() + 14, 0, 0);
+            });
+            client(2, () -> ClientTour.face(post.getCenter()));
+            hold(() -> ItemStack.EMPTY);
+            shot(60, "70_trade_post");
+            server(10, () -> player().teleportTo(level(), post.getX() + 0.5, post.getY() + 1.2, post.getZ() + 0.5, 0, 0));
+            server(20, () -> player().gameMode.useItemOn(player(), level(), ItemStack.EMPTY, InteractionHand.MAIN_HAND, new BlockHitResult(post.getCenter(), Direction.UP, post, false)));
+            check("the trade post opens", () -> Minecraft.getInstance().screen != null);
+            shot(20, "71_trade_post_open");
+            closeScreen();
+        }
         ClientTour.finish();
     }
 }

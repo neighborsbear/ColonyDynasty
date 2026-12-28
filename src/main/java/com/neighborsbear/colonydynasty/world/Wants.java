@@ -1,0 +1,176 @@
+package com.neighborsbear.colonydynasty.world;
+
+import com.neighborsbear.colonydynasty.compat.FieldGuide;
+import com.neighborsbear.colonydynasty.core.Land;
+import com.neighborsbear.colonydynasty.core.Relation;
+import com.neighborsbear.colonydynasty.core.Residence;
+import com.neighborsbear.colonydynasty.core.Want;
+import com.neighborsbear.colonydynasty.platform.Ids;
+import com.neighborsbear.colonydynasty.world.DynastyService.Result;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+
+/** 이웃 마을 사람들이 바라는 물품, 정보, 장소. 기한도 불이익도 없다. */
+public final class Wants {
+    /** 이 틱마다 알아 왔는지, 다녀왔는지 살핀다. */
+    public static final int INTERVAL = 20;
+    /** 마을에서 이보다 가까운 곳은 다녀온 것으로 치지 않는다. */
+    private static final int AWAY = 300;
+    /** 망원경으로 알아볼 수 있는 거리. */
+    private static final int SIGHT = 64;
+
+    private Wants() {
+    }
+
+    /** 이 이웃이 지금 바라는 것. 없으면 null. */
+    static Want of(ServerPlayer player, Land land) {
+        Relation relation = land.relation(player.getUUID());
+        long turn = land.ruined || relation.hostile() ? -1 : relation.wanting(Stories.day(player.server));
+        return turn < 0 ? null : Want.of(land.seed, turn);
+    }
+
+    static List<Act> acts(ServerPlayer player, Land land) {
+        List<Act> acts = new ArrayList<>();
+        Want want = of(player, land);
+        if (want != null) {
+            boolean near = Residents.near(player, land);
+            if (land.relation(player.getUUID()).wish < 0) {
+                acts.add(Act.of("wish", Act.need(near, "far"), want.kind().emeralds));
+            } else {
+                acts.add(Act.of("wish_grant", !near ? Act.why("far") : Act.need(done(player, land, want), "wish_" + want.kind().key()), want.kind().emeralds));
+                acts.add(Act.of("wish_drop", null));
+            }
+        }
+        return acts;
+    }
+
+    static Result act(ServerPlayer player, Land land, String act) {
+        Relation relation = land.relation(player.getUUID());
+        long today = Stories.day(player.server);
+        Want want = of(player, land);
+        WorldData.get(player.server).setDirty();
+        switch (act) {
+            case "wish" -> {
+                relation.wish = relation.wanting(today);
+                relation.wishSeen = false;
+                return Result.ok("wish");
+            }
+            case "wish_grant" -> {
+                if (want.kind() == Want.Kind.GOODS) {
+                    Residents.take(player, item(want), want.count());
+                }
+                relation.closeWish(today);
+                relation.change(want.kind().opinion);
+                relation.remember(Relation.Memory.HELPED);
+                player.getInventory().placeItemBackInInventory(new ItemStack(Items.EMERALD, want.kind().emeralds));
+                Residence home = Residents.home(player);
+                if (home != null && home.land.equals(land.id)) {
+                    home.standing += 4;
+                }
+                String asker = Villages.nameOf(player.server, land, want.asker());
+                if (want.kind() == Want.Kind.LORE) {
+                    // 이야기에는 이야기로 답한다
+                    player.sendSystemMessage(Component.translatable("rumor.colonydynasty.said", asker, Rumors.pick(player, new Random())).withStyle(ChatFormatting.AQUA));
+                }
+                return Result.ok("wish_granted", asker, want.kind().emeralds);
+            }
+            default -> {
+                relation.closeWish(today);
+                return Result.ok("wish_dropped");
+            }
+        }
+    }
+
+    private static boolean done(ServerPlayer player, Land land, Want want) {
+        return switch (want.kind()) {
+            case GOODS -> Residents.held(player, item(want)) >= want.count();
+            // 도감에 이미 적혀 있으면 그대로 이야기해 줄 수 있다
+            case LORE -> land.relation(player.getUUID()).wishSeen || FieldGuide.knows(player, creature(want));
+            case PLACE -> land.relation(player.getUUID()).wishSeen;
+        };
+    }
+
+    /** 바라는 것을 적은 글. */
+    static Component text(ServerPlayer player, Land land, Want want) {
+        String asker = Villages.nameOf(player.server, land, want.asker());
+        Component what = switch (want.kind()) {
+            case GOODS -> item(want).getDescription();
+            case LORE -> BuiltInRegistries.ENTITY_TYPE.get(creature(want)).getDescription();
+            case PLACE -> Component.translatable(want.biome() ? "biome.minecraft." + want.name() : "place_name.colonydynasty." + want.name());
+        };
+        boolean taken = land.relation(player.getUUID()).wish >= 0;
+        String key = "wish.colonydynasty." + want.kind().key() + (taken && want.kind() != Want.Kind.GOODS && done(player, land, want) ? "_done" : "");
+        return Component.translatable(key, asker, what, want.count(), Math.min(want.count(), want.kind() == Want.Kind.GOODS ? Residents.held(player, item(want)) : 0));
+    }
+
+    private static Item item(Want want) {
+        return BuiltInRegistries.ITEM.get(Ids.of("minecraft", want.name()));
+    }
+
+    private static ResourceLocation creature(Want want) {
+        return Ids.of("minecraft", want.name());
+    }
+
+    // ---- 보고 듣기 ----
+
+    /** INTERVAL마다 부른다. 들어주기로 한 것이 있는 플레이어만 살핀다. */
+    static void tick(MinecraftServer server) {
+        WorldData data = WorldData.get(server);
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            for (Land land : data.lands.values()) {
+                Relation relation = land.relations.get(player.getUUID());
+                if (relation != null && relation.wish >= 0 && !relation.wishSeen) {
+                    look(player, land, relation);
+                }
+            }
+        }
+    }
+
+    /** 지금 보고 있거나 서 있는 곳이 바라던 것인지. */
+    public static void look(ServerPlayer player, Land land, Relation relation) {
+        Want want = Want.of(land.seed, relation.wish);
+        boolean seen = want.kind() == Want.Kind.LORE ? player.isScoping() && creature(want).equals(watched(player))
+                : want.kind() == Want.Kind.PLACE && stands(player, want) && land.distance(player.getX(), player.getZ()) > AWAY;
+        if (seen) {
+            relation.wishSeen = true;
+            WorldData.get(player.server).setDirty();
+            player.sendSystemMessage(Component.translatable("message.colonydynasty.wish_seen", land.name).withStyle(ChatFormatting.GOLD));
+        }
+    }
+
+    /** 망원경 끝에 있는 동물. */
+    private static ResourceLocation watched(ServerPlayer player) {
+        Vec3 eye = player.getEyePosition();
+        Vec3 reach = player.getViewVector(1).scale(SIGHT);
+        EntityHitResult hit = ProjectileUtil.getEntityHitResult(player, eye, eye.add(reach), player.getBoundingBox().expandTowards(reach).inflate(1),
+                e -> e.isAlive() && !e.isSpectator() && player.hasLineOfSight(e), SIGHT * SIGHT);
+        return hit == null ? null : BuiltInRegistries.ENTITY_TYPE.getKey(hit.getEntity().getType());
+    }
+
+    private static boolean stands(ServerPlayer player, Want want) {
+        ServerLevel level = player.serverLevel();
+        if (want.biome()) {
+            return level.getBiome(player.blockPosition()).is(Ids.of("minecraft", want.name()));
+        }
+        var registry = level.registryAccess().registryOrThrow(Registries.STRUCTURE);
+        // 난파선이나 무너진 차원문은 지형마다 이름이 조금씩 다르다
+        return level.structureManager().getAllStructuresAt(player.blockPosition()).keySet().stream().map(registry::getKey)
+                .anyMatch(id -> id != null && id.getPath().startsWith(want.name()));
+    }
+}

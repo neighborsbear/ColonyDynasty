@@ -5,11 +5,11 @@ import java.util.random.RandomGenerator;
 
 /** 이웃의 규모. 가까운 곳에는 작은 마을만 있고, 제국은 멀리에만 있다. */
 public enum Scale {
-    HAMLET(20, 3, 7, 0.10),
-    TOWN(60, 6, 11, 0.13),
-    CITY(150, 9, 16, 0.16),
-    REALM(400, 13, 22, 0.18),
-    EMPIRE(1200, 18, 30, 0.20);
+    HAMLET(20, 5, 7, 0.10),
+    TOWN(60, 8, 11, 0.13),
+    CITY(150, 11, 16, 0.16),
+    REALM(400, 15, 22, 0.18),
+    EMPIRE(1200, 20, 30, 0.20);
 
     /** 살 수 있는 최대 인구. */
     public final int people;

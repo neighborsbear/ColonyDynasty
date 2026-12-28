@@ -1,5 +1,8 @@
 package com.neighborsbear.colonydynasty.world;
 
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
+import com.google.common.util.concurrent.UncheckedExecutionException;
 import com.ldtteam.structurize.blueprints.v1.Blueprint;
 import com.ldtteam.structurize.blueprints.v1.BlueprintTagUtils;
 import com.ldtteam.structurize.placement.handlers.placement.PlacementHandlers;
@@ -28,19 +31,24 @@ import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.phys.AABB;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 
 /** 눈에 보이는 이웃 마을. 플레이어가 가까이 있을 때만 건물을 짓고 사람을 내보낸다. */
 public final class Villages {
@@ -53,7 +61,7 @@ public final class Villages {
     private static final int CROWD = 80;
     private static final int FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
     /** 터를 찾아볼 자리의 수. */
-    private static final int SITES = 160;
+    static final int SITES = 160;
 
     /** 짓는 순서. 회관 다음에 집과 가게가 번갈아 선다. */
     private static final String[] ORDER = {"hall", "house", "tavern", "house", "smith", "house", "tower", "bakery", "house", "library",
@@ -97,7 +105,7 @@ public final class Villages {
             this.kind = kind;
             this.plot = plot;
             this.target = target;
-            rotation = plot != null ? plot.rotation : new Random(land.seed + land.plots.size() * 31L).nextInt(4);
+            rotation = plot != null ? plot.rotation : rotation(land);
             load();
         }
 
@@ -182,9 +190,13 @@ public final class Villages {
         BlockPos pos = new BlockPos(land.x, land.y, land.z);
         float warmth = level.getBiome(pos).value().getBaseTemperature();
         boolean sand = level.getBlockState(pos).is(BlockTags.SAND);
+        return style(warmth, sand, land.seed);
+    }
+
+    static String style(float warmth, boolean sand, long seed) {
         String[] choices = sand ? new String[]{"Desert Oasis"} : warmth > 1 ? new String[]{"Urban Savanna"} : warmth < 0.2 ? new String[]{"Nordic Spruce"}
                 : warmth < 0.4 ? new String[]{"Medieval Spruce", "Nordic Spruce"} : new String[]{"Medieval Oak", "Medieval Birch", "Medieval Dark Oak"};
-        return choices[Math.floorMod(land.seed, choices.length)];
+        return choices[Math.floorMod(seed, choices.length)];
     }
 
     // ---- 건물 ----
@@ -210,12 +222,34 @@ public final class Villages {
             }
         }
         if (land.plots.size() < land.buildings() && land.searched < SITES) {
-            String kind = ORDER[land.plots.size() % ORDER.length];
+            String kind = kind(land.plots.size());
             job = new Job(land, level, kind, null, limit(kind, land.level(land.plots.size())));
         }
     }
 
-    private static int limit(String kind, int level) {
+    static String kind(int index) {
+        return ORDER[index % ORDER.length];
+    }
+
+    static int rotation(Land land) {
+        return new Random(land.seed + land.plots.size() * 31L).nextInt(4);
+    }
+
+    /** 살펴볼 자리의 가장 작은 모서리. 가운데에서 나선으로 돈다. */
+    static int[] corner(Land land, int number, int width, int depth) {
+        double angle = number * 2.399963 + (land.seed & 7);
+        double radius = 7.2 * Math.sqrt(number);
+        return new int[]{land.x + (int) Math.round(Math.cos(angle) * radius) - width / 2, land.z + (int) Math.round(Math.sin(angle) * radius) - depth / 2};
+    }
+
+    /** 도면 묶음에 없는 건물의 자리. 다음 건물의 번호를 맞추려고 남긴다. */
+    static Land.Plot missing() {
+        Land.Plot plot = new Land.Plot("house", 0, -999, 0, 0, 0, 0);
+        plot.touched = true;
+        return plot;
+    }
+
+    static int limit(String kind, int level) {
         return kind.equals("tavern") ? Math.min(3, level) : level;
     }
 
@@ -264,8 +298,7 @@ public final class Villages {
                 job.plot.touched = true;
             } else {
                 // 이 묶음에는 없는 건물이다. 집으로 대신한다
-                job.land.plots.add(new Land.Plot("house", 0, -999, 0, 0, 0, 0));
-                job.land.plots.get(job.land.plots.size() - 1).touched = true;
+                job.land.plots.add(missing());
             }
             return false;
         }
@@ -282,21 +315,66 @@ public final class Villages {
         if (job.plot == null && !site(blueprint.getSizeX(), blueprint.getSizeZ())) {
             return false;
         }
-        job.ground = blueprint.getPrimaryBlockOffset().getY() - BlueprintTagUtils.getGroundAnchorOffset(blueprint, 1);
+        job.ground = ground(blueprint);
         job.height = blueprint.getSizeY();
         job.blocks = blueprint.getBlockInfoAsList();
         level(job);
         return true;
     }
 
+    /** 도면에서 땅의 높이인 층. */
+    private static int ground(Blueprint blueprint) {
+        return blueprint.getPrimaryBlockOffset().getY() - BlueprintTagUtils.getGroundAnchorOffset(blueprint, 1);
+    }
+
+    // ---- 땅과 함께 만들 때 쓰는 도면. 여러 스레드에서 부른다 ----
+
+    record Size(int width, int depth, int height) {
+    }
+
+    record Design(Size size, int ground, List<BlockInfo> blocks) {
+    }
+
+    /** 크기는 작아서 계속 기억하고, 블록까지 든 도면은 최근 것만 기억한다. */
+    private static final Map<String, Optional<Size>> SIZES = new ConcurrentHashMap<>();
+    private static final Cache<String, Optional<Design>> DESIGNS = CacheBuilder.newBuilder().maximumSize(48).softValues().build();
+
+    static Size size(ServerLevel level, String style, String kind, int stage, int rotation) {
+        String key = style + "/" + kind + stage + "/" + rotation;
+        Optional<Size> size = SIZES.get(key);
+        if (size == null) {
+            size = Optional.ofNullable(design(level, style, kind, stage, rotation)).map(Design::size);
+            SIZES.put(key, size);
+        }
+        return size.orElse(null);
+    }
+
+    /** 없는 도면이면 null. */
+    static Design design(ServerLevel level, String style, String kind, int stage, int rotation) {
+        try {
+            return DESIGNS.get(style + "/" + kind + stage + "/" + rotation, () -> {
+                for (String path : PATHS.getOrDefault(kind, PATHS.get("house"))) {
+                    Blueprint blueprint = Blueprints.read(level, style, path + stage + ".blueprint");
+                    if (blueprint != null) {
+                        blueprint.setRotationMirror(RotationMirror.NOT_MIRRORED[rotation], level);
+                        return Optional.of(new Design(new Size(blueprint.getSizeX(), blueprint.getSizeZ(), blueprint.getSizeY()), ground(blueprint), blueprint.getBlockInfoAsList()));
+                    }
+                }
+                return Optional.empty();
+            }).orElse(null);
+        } catch (ExecutionException | UncheckedExecutionException error) {
+            ColonyDynasty.LOGGER.error("Could not read the {} of {}", kind, style, error);
+            return null;
+        }
+    }
+
     /** 새 터를 찾는다. 가운데에서 나선으로 돌며 고른 땅을 고른다. */
     private static boolean site(int width, int depth) {
         Land land = job.land;
         for (int tries = 0; tries < 12 && land.searched < SITES; tries++) {
-            double angle = land.searched * 2.399963 + (land.seed & 7);
-            double radius = 7.2 * Math.sqrt(land.searched);
-            int x = land.x + (int) Math.round(Math.cos(angle) * radius) - width / 2;
-            int z = land.z + (int) Math.round(Math.sin(angle) * radius) - depth / 2;
+            int[] corner = corner(land, land.searched, width, depth);
+            int x = corner[0];
+            int z = corner[1];
             if (!loaded(job.level, x, z, width, depth)) {
                 return false; // 플레이어가 더 가까이 오면 다시 본다
             }
@@ -372,25 +450,27 @@ public final class Villages {
 
     /** 옛 건물과 나무를 치우고 터를 고른다. */
     private static void level(Job job) {
-        Land.Plot plot = job.plot;
-        if (job.target == 0) {
-            return;
+        if (job.target > 0) {
+            foundation(job.level, job.plot, new BoundingBox(job.plot.x, 0, job.plot.z, job.plot.x + job.plot.width - 1, 0, job.plot.z + job.plot.depth - 1));
         }
-        BlockState soil = ground(job.level, plot.x + plot.width / 2, plot.z + plot.depth / 2) == null ? Blocks.DIRT.defaultBlockState()
-                : job.level.getBlockState(new BlockPos(plot.x, plot.y - 1, plot.z));
-        if (!natural(soil)) {
-            soil = Blocks.DIRT.defaultBlockState();
-        }
+    }
+
+    /** 건물 밑이 비지 않게 흙으로 메운다. box 안의 칸만 다룬다. */
+    static void foundation(WorldGenLevel level, Land.Plot plot, BoundingBox box) {
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        for (int x = plot.x; x < plot.x + plot.width; x++) {
-            for (int z = plot.z; z < plot.z + plot.depth; z++) {
+        for (int x = Math.max(plot.x, box.minX()); x < plot.x + plot.width && x <= box.maxX(); x++) {
+            for (int z = Math.max(plot.z, box.minZ()); z < plot.z + plot.depth && z <= box.maxZ(); z++) {
+                BlockState soil = level.getBlockState(pos.set(x, plot.y - 1, z));
+                if (!natural(soil)) {
+                    soil = Blocks.DIRT.defaultBlockState();
+                }
                 for (int y = plot.y; y > plot.y - 8; y--) {
-                    BlockState state = job.level.getBlockState(pos.set(x, y, z));
+                    BlockState state = level.getBlockState(pos.set(x, y, z));
                     if (natural(state) && y < plot.y) {
                         break;
                     }
                     if (!state.isSolid() || !natural(state)) {
-                        job.level.setBlock(pos, soil, FLAGS);
+                        level.setBlock(pos, soil, FLAGS);
                     }
                 }
             }
@@ -419,14 +499,14 @@ public final class Villages {
             if (job.target == 0) {
                 ruin(pos, y, random);
             } else {
-                put(info, pos.immutable(), y);
+                put(job.level, info, pos.immutable(), y);
             }
         }
         return true;
     }
 
-    private static void put(BlockInfo info, BlockPos pos, int y) {
-        ServerLevel level = job.level;
+    /** 도면의 블록 하나를 놓는다. level은 이미 있는 월드이거나 만들고 있는 땅이다. */
+    static void put(WorldGenLevel level, BlockInfo info, BlockPos pos, int y) {
         BlockState state = info.getState();
         String owner = state == null ? "" : BuiltInRegistries.BLOCK.getKey(state.getBlock()).getNamespace();
         String name = state == null ? "" : BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
@@ -453,8 +533,12 @@ public final class Villages {
             tag.putInt("x", pos.getX());
             tag.putInt("y", pos.getY());
             tag.putInt("z", pos.getZ());
-            PlacementHandlers.handleTileEntityPlacement(tag, level, pos, RotationMirror.NONE);
-            level.sendBlockUpdated(pos, state, state, Block.UPDATE_CLIENTS);
+            if (level instanceof ServerLevel world) {
+                PlacementHandlers.handleTileEntityPlacement(tag, world, pos, RotationMirror.NONE);
+                world.sendBlockUpdated(pos, state, state, Block.UPDATE_CLIENTS);
+            } else if (level.getBlockEntity(pos) != null) {
+                Blueprints.fill(level.getBlockEntity(pos), tag, level.getLevel());
+            }
         }
     }
 
@@ -572,6 +656,11 @@ public final class Villages {
     /** 이웃 사람의 외형. 만난 사람은 가계도의 외형이고, 아니면 지금만 쓰는 외형이다. */
     static CompoundTag look(ServerLevel level, Townsman townsman) {
         MinecraftServer server = level.getServer();
+        if (townsman.guise != null) {
+            DynastyData data = DynastyData.get(server);
+            Person traveler = data.state.person(townsman.guise);
+            return traveler != null ? Looks.of(data, level, traveler) : look(level, townsman.guise, (townsman.guise.hashCode() & 1) == 0, townsman.job);
+        }
         Land land = WorldData.get(server).lands.get(townsman.land);
         if (land == null) {
             return null;

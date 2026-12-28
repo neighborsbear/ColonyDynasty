@@ -7,7 +7,9 @@ public enum RealmDeed {
     // 자기 자신에게
     SETTLE, GOLD, OFFICE, WITHDRAW, FOUND, REBEL, YIELD, LEAVE,
     // 왕이 다른 플레이어에게
-    ACCEPT, REFUSE, APPOINT, DISMISS, SUCCESSOR, UNNAME, ABDICATE, BANISH;
+    ACCEPT, REFUSE, APPOINT, DISMISS, SUCCESSOR, UNNAME, ABDICATE, BANISH,
+    // 왕과 시민 누구나 다른 플레이어에게
+    ASSASSINATE;
 
     public String key() {
         return name().toLowerCase(Locale.ROOT);
@@ -20,7 +22,7 @@ public enum RealmDeed {
 
     /** 되돌리기 어려워 한 번 더 묻는 일인지. */
     public boolean grave() {
-        return this == REBEL || this == LEAVE || this == YIELD || this == ABDICATE || this == BANISH;
+        return this == REBEL || this == LEAVE || this == YIELD || this == ABDICATE || this == BANISH || this == ASSASSINATE;
     }
 
     public static RealmDeed byKey(String key) {

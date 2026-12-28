@@ -108,6 +108,15 @@ dependencies {
     implementation fg.deobf(dependencies.create("com.ldtteam:domum_ornamentum:${domum_ornamentum_version}:universal") { transitive = false })
     runtimeOnly fg.deobf(dependencies.create("com.ldtteam:multipiston:${multipiston_version}") { transitive = false })
 
+    // 있으면 함께 동작하는 모드. -Pguests를 주면 개발 환경에서 함께 켠다
+    compileOnly fg.deobf("maven.modrinth:field-guide:${field_guide_file}")
+    if (project.hasProperty('guests')) {
+        runtimeOnly fg.deobf("maven.modrinth:field-guide:${field_guide_file}")
+        runtimeOnly fg.deobf("maven.modrinth:asphodel-api:${asphodel_api_file}")
+        runtimeOnly fg.deobf("maven.modrinth:immersive-overlays:${immersive_overlays_file}")
+        runtimeOnly fg.deobf("maven.modrinth:item-descriptions:${item_descriptions_file}")
+    }
+
     testImplementation platform('org.junit:junit-bom:5.10.2')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'

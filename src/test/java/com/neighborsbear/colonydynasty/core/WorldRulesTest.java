@@ -2,6 +2,8 @@ package com.neighborsbear.colonydynasty.core;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.Map;
+import java.util.EnumMap;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -9,6 +11,8 @@ import java.util.Random;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -125,6 +129,36 @@ class WorldRulesTest {
     }
 
     @Test
+    void caravansGoOutAndComeBack() {
+        // 가까운 길은 걸어가서 기다린다
+        assertEquals(30, Route.out(300, 48000, 600, 0.1), 1e-9);
+        assertEquals(600, Route.out(24000, 48000, 600, 0.1), 1e-9);
+        assertEquals(30, Route.out(47700, 48000, 600, 0.1), 1e-9);
+        // 먼 길은 때맞춰 돌아오도록 서두른다
+        assertEquals(12000, Route.out(24000, 48000, 12000, 0.1), 1e-9);
+        assertEquals(0, Route.out(-5, 48000, 600, 0.1), 1e-9);
+        List<double[]> points = List.of(new double[]{0, 0}, new double[]{100, 0}, new double[]{100, 50});
+        assertArrayEquals(new double[]{40, 0}, Route.along(points, 40), 1e-9);
+        assertArrayEquals(new double[]{100, 20}, Route.along(points, 120), 1e-9);
+        assertArrayEquals(new double[]{100, 50}, Route.along(points, 900), 1e-9);
+    }
+
+    @Test
+    void rivalsSeeOppositeScores() {
+        UUID a = new UUID(0, 1);
+        UUID b = new UUID(0, 2);
+        Rivalry rivalry = new Rivalry(a, b, Rivalry.Stake.GOLD);
+        rivalry.tilt(b, 30);
+        assertEquals(-30, rivalry.score(a));
+        assertEquals(30, rivalry.score(b));
+        assertNull(rivalry.winner());
+        rivalry.tilt(b, 90);
+        assertEquals(b, rivalry.winner());
+        assertTrue(Residence.murder(90, 40, 0) > Residence.murder(40, 90, 0));
+        assertTrue(Residence.murder(60, 60, 0.4) < Residence.murder(60, 60, 0));
+    }
+
+    @Test
     void factionsNeedUnhappyCitizens() {
         Random random = new Random(4);
         List<Person> adults = new ArrayList<>();
@@ -138,5 +172,28 @@ class WorldRulesTest {
         assertTrue(faction.share() >= Faction.DEMAND, "share " + faction.share());
         Faction calm = Faction.find(adults, happy, new HashSet<>(), 0.5);
         assertTrue(calm == null || calm.share() < Faction.DEMAND);
+    }
+
+    /** 바라는 것은 마을과 차례만으로 정해지고, 세 가지가 고루 나온다. */
+    @Test
+    void wantsAreVariedAndRepeatable() {
+        Map<Want.Kind, Integer> kinds = new EnumMap<>(Want.Kind.class);
+        for (long turn = 0; turn < 300; turn++) {
+            Want want = Want.of(77, turn);
+            assertEquals(want, Want.of(77, turn));
+            assertTrue(want.count() > 0 && want.asker() > 0 && !want.name().contains("/"));
+            kinds.merge(want.kind(), 1, Integer::sum);
+        }
+        for (Want.Kind kind : Want.Kind.values()) {
+            assertTrue(kinds.getOrDefault(kind, 0) > 60, kinds.toString());
+        }
+
+        Relation relation = new Relation(0);
+        assertEquals(2, relation.wanting(11));
+        relation.wish = 2;
+        assertEquals(2, relation.wanting(500));
+        relation.closeWish(500);
+        assertEquals(-1, relation.wanting(504));
+        assertEquals(101, relation.wanting(505));
     }
 }

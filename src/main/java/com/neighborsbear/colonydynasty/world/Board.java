@@ -17,10 +17,12 @@ import com.neighborsbear.colonydynasty.core.Petition;
 import com.neighborsbear.colonydynasty.core.Relation;
 import com.neighborsbear.colonydynasty.core.RealmDeed;
 import com.neighborsbear.colonydynasty.core.Residence;
+import com.neighborsbear.colonydynasty.core.Rivalry;
 import com.neighborsbear.colonydynasty.core.Route;
 import com.neighborsbear.colonydynasty.core.Story;
 import com.neighborsbear.colonydynasty.core.Tale;
 import com.neighborsbear.colonydynasty.core.Voyage;
+import com.neighborsbear.colonydynasty.core.Want;
 import com.neighborsbear.colonydynasty.core.War;
 import com.neighborsbear.colonydynasty.platform.ModConfig;
 import com.neighborsbear.colonydynasty.platform.ModItems;
@@ -231,7 +233,7 @@ public final class Board {
         return switch (tab) {
             case FOLK -> {
                 Land land = data.lands.get(townsman.land);
-                if (!id.equals("person")) {
+                if (!id.equals("person") || act.startsWith("wish")) {
                     yield land(player, land, act);
                 }
                 if (act.equals("trade")) {
@@ -259,7 +261,8 @@ public final class Board {
                 }
                 yield answer(courtAct(player, colony, id, act));
             }
-            case WORLD -> land(player, data.lands.get(UUID.fromString(id)), act);
+            case WORLD -> id.startsWith(Rivals.ROW) ? answer(Rivals.act(player, UUID.fromString(id.substring(Rivals.ROW.length())), act))
+                    : land(player, data.lands.get(UUID.fromString(id)), act);
             case NATION -> answer(nationAct(player, id, act, text));
             case VOYAGE -> {
                 if (act.equals("route_drop")) {
@@ -283,6 +286,9 @@ public final class Board {
     }
 
     private static Component land(ServerPlayer player, Land land, String act) {
+        if (act.startsWith("wish")) {
+            return answer(Wants.act(player, land, act));
+        }
         boolean home = Residents.homeActs(player, land).stream().anyMatch(a -> a.key().equals(act));
         return answer(home ? Residents.homeAct(player, land, act) : Diplomacy.act(player, land, act));
     }
@@ -311,6 +317,11 @@ public final class Board {
             page.line("age", other.age / Life.DAY, text(Life.elder(other, ModConfig.citizenDays(), ModConfig.lifeSpread()) ? "elder" : "adult"));
             List<Component> profile = Texts.profile(data.state, other);
             page.lines.addAll(profile.subList(1, profile.size()));
+            Want want = Wants.of(player, land);
+            if (want != null && want.asker() == townsman.slot) {
+                page.lines.add(1, Wants.text(player, land, want).copy().withStyle(ChatFormatting.DARK_GREEN));
+                Wants.acts(player, land).forEach(page::act);
+            }
             Residents.folkActs(player, land, townsman).forEach(page::act);
         }
         if (page.row("land", land.name, Component.translatable("scale.colonydynasty." + land.scale.key()), color(relation), alert(player, land))) {
@@ -377,7 +388,8 @@ public final class Board {
             Component obstacle = Realm.obstacle(data, colony, viewer, id, deed);
             if (obstacle == null || !obstacle.getString().isEmpty()) {
                 String name = "realm.colonydynasty." + deed.key();
-                page.button(deed.key(), Component.translatable(name), obstacle != null ? obstacle : Component.translatable(name + ".tip"), obstacle == null, deed.grave());
+                page.button(deed.key(), Component.translatable(name), obstacle != null ? obstacle
+                        : Component.translatable(name + ".tip", deed == RealmDeed.ASSASSINATE ? new Object[]{Texts.percent(Realm.odds(data, colony, viewer.getUUID(), id)), Realm.MURDER_GOLD} : new Object[0]), obstacle == null, deed.grave());
             }
         }
     }
@@ -481,6 +493,9 @@ public final class Board {
                         .thenComparingDouble(land -> Lands.distance(player, land))).limit(ROWS).toList();
         page.header.add(text("world", lands.size()));
         page.header.add(text(lands.isEmpty() ? "world_empty" : "world_power", Math.round(Wars.strength(player))));
+        // 답을 기다리거나 싸우고 있는 왕은 맨 위에, 다른 왕은 맨 아래에 둔다
+        List<UUID> kings = Rivals.kings(player);
+        kings.stream().filter(k -> Rivals.busy(data, player.getUUID(), k)).forEach(k -> rival(player, page, k));
         for (Land land : lands) {
             Relation relation = land.relation(player.getUUID());
             Component scale = Component.translatable("scale.colonydynasty." + land.scale.key());
@@ -490,6 +505,36 @@ public final class Board {
                 describe(player, page, land);
             }
         }
+        kings.stream().filter(k -> !Rivals.busy(data, player.getUUID(), k)).forEach(k -> rival(player, page, k));
+    }
+
+    /** 다른 플레이어의 나라와, 그 왕과 할 수 있는 일. */
+    private static void rival(ServerPlayer player, Page page, UUID king) {
+        WorldData data = WorldData.get(player.server);
+        DynastyData dynasty = DynastyData.get(player.server);
+        UUID me = player.getUUID();
+        Rivalry rivalry = Rivals.between(data, me, king);
+        String name = Realm.nameOfPlayer(player.server, king);
+        boolean war = rivalry != null && rivalry.state == Rivalry.State.WAR;
+        if (!page.row(Rivals.ROW + king, name, war ? text("at_war", String.format("%+d", rivalry.score(me))) : text("rival_king"),
+                war ? RED : Realm.online(player.server, king) != null ? GREEN : GRAY, Rivals.waiting(rivalry, me))) {
+            return;
+        }
+        Person person = dynasty.played(king);
+        if (person != null) {
+            page.tag.put("look", Looks.of(dynasty, player.serverLevel(), person));
+        }
+        page.lines.add(Component.literal(name));
+        page.line("rival", String.join(", ", Nations.colonies(player.server, king).stream().map(IColony::getName).toList()));
+        Nation nation = data.nations.get(king);
+        if (nation != null) {
+            page.lines.add(Nations.name(player.server, nation));
+        }
+        page.line("rival_power", Math.round(Wars.strength(player)), Math.round(Wars.strength(player.server, king)));
+        if (rivalry != null) {
+            page.lines.add(Rivals.news(player, rivalry).copy().withStyle(war ? ChatFormatting.DARK_RED : ChatFormatting.DARK_PURPLE));
+        }
+        Rivals.acts(player, king).forEach(page::act);
     }
 
     /** 이웃의 모습과 할 수 있는 일. */
@@ -509,6 +554,10 @@ public final class Board {
         Residence home = Residents.home(player);
         if (home != null && home.land.equals(land.id)) {
             page.lines.addAll(Residents.lines(player, land, home));
+        }
+        Want want = Wants.of(player, land);
+        if (want != null) {
+            page.lines.add(Wants.text(player, land, want).copy().withStyle(ChatFormatting.DARK_GREEN));
         }
         Person ruler = DynastyData.get(player.server).state.person(land.slot(0));
         String name = Villages.nameOf(player.server, land, 0);
@@ -535,12 +584,13 @@ public final class Board {
         for (Tale tale : land.tales(today - 200, today, 2)) {
             page.line("tale", today - tale.day(), Component.translatable("tale.colonydynasty." + tale.kind().key(), land.name));
         }
+        Wants.acts(player, land).forEach(page::act);
         Residents.homeActs(player, land).forEach(page::act);
         Diplomacy.acts(player, land).forEach(page::act);
     }
 
     /** 어느 쪽으로 얼마나 먼지. */
-    private static Component where(ServerPlayer player, Land land) {
+    static Component where(ServerPlayer player, Land land) {
         if (!player.level().dimension().location().toString().equals(land.dimension)) {
             return text("other_world");
         }

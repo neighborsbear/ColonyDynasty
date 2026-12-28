@@ -125,7 +125,7 @@ public final class Views {
         if (entity == null || entity.distanceToSqr(player) > LOOK_RANGE * LOOK_RANGE) {
             return;
         }
-        CompoundTag look = entity instanceof Townsman townsman && townsman.land != null ? Villages.look(player.serverLevel(), townsman)
+        CompoundTag look = entity instanceof Townsman townsman && (townsman.land != null || townsman.guise != null) ? Villages.look(player.serverLevel(), townsman)
                 : entity instanceof AbstractEntityCitizen citizen && citizen.getCitizenData() != null ? Looks.of(DynastyData.get(player.server), player.serverLevel(), citizen.getCitizenData()) : null;
         if (look == null) {
             return;

@@ -3,6 +3,7 @@ package com.neighborsbear.colonydynasty;
 import com.mojang.logging.LogUtils;
 import com.neighborsbear.colonydynasty.platform.ModEntities;
 import com.neighborsbear.colonydynasty.platform.ModEvents;
+import com.neighborsbear.colonydynasty.platform.ModPieces;
 import com.neighborsbear.colonydynasty.platform.ModItems;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.ModLoadingContext;
@@ -21,6 +22,7 @@ public class ColonyDynasty {
         IEventBus modBus = FMLJavaModLoadingContext.get().getModEventBus();
         ModItems.register(modBus);
         ModEntities.register(modBus);
+        ModPieces.register(modBus);
         ModEvents.register(modBus);
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, com.neighborsbear.colonydynasty.platform.ModConfig.SPEC);
     }

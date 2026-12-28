@@ -6,6 +6,7 @@ import com.neighborsbear.colonydynasty.core.Nation;
 import com.neighborsbear.colonydynasty.core.Omen;
 import com.neighborsbear.colonydynasty.core.Relation;
 import com.neighborsbear.colonydynasty.core.Residence;
+import com.neighborsbear.colonydynasty.core.Rivalry;
 import com.neighborsbear.colonydynasty.core.Route;
 import com.neighborsbear.colonydynasty.core.Scale;
 import com.neighborsbear.colonydynasty.core.Story;
@@ -43,6 +44,8 @@ public class WorldData extends SavedData {
     public final List<Route> routes = new ArrayList<>();
     public final List<Story> stories = new ArrayList<>();
     public final List<Omen> omens = new ArrayList<>();
+    /** 플레이어끼리의 전쟁과, 신청하거나 막 끝낸 것. */
+    public final List<Rivalry> rivalries = new ArrayList<>();
     /** 플레이어마다의 여행. */
     public final Map<UUID, CompoundTag> journeys = new HashMap<>();
 
@@ -101,9 +104,39 @@ public class WorldData extends SavedData {
                 data.omens.add(new Omen(kind, t.getLong("day"), t.getUUID("player"), t.getUUID("land"), t.getLong("seed")));
             }
         });
+        each(tag, "rivalries", t -> {
+            Rivalry rivalry = new Rivalry(t.getUUID("attacker"), t.getUUID("defender"), Rivalry.Stake.byKey(t.getString("stake")));
+            rivalry.state = Rivalry.State.valueOf(t.getString("state"));
+            rivalry.war.score = t.getInt("score");
+            rivalry.war.battles = t.getInt("battles");
+            rivalry.war.ticks = t.getLong("ticks");
+            rivalry.until = t.getLong("until");
+            rivalry.peace = t.hasUUID("peace") ? t.getUUID("peace") : null;
+            data.rivalries.add(rivalry);
+        });
         CompoundTag journeys = tag.getCompound("journeys");
         journeys.getAllKeys().forEach(key -> data.journeys.put(UUID.fromString(key), journeys.getCompound(key)));
         return data;
+    }
+
+    static Land.Plot readPlot(CompoundTag p) {
+        Land.Plot plot = new Land.Plot(p.getString("kind"), p.getInt("x"), p.getInt("y"), p.getInt("z"), p.getInt("width"), p.getInt("depth"), p.getInt("rotation"));
+        plot.level = p.getInt("level");
+        plot.touched = p.getBoolean("touched");
+        return plot;
+    }
+
+    static CompoundTag writePlot(Land.Plot plot, CompoundTag p) {
+        p.putString("kind", plot.kind);
+        p.putInt("x", plot.x);
+        p.putInt("y", plot.y);
+        p.putInt("z", plot.z);
+        p.putInt("width", plot.width);
+        p.putInt("depth", plot.depth);
+        p.putInt("rotation", plot.rotation);
+        p.putInt("level", plot.level);
+        p.putBoolean("touched", plot.touched);
+        return p;
     }
 
     private static Land readLand(CompoundTag t) {
@@ -131,6 +164,9 @@ public class WorldData extends SavedData {
             relation.kin = r.getBoolean("kin");
             relation.truce = r.getLong("truce");
             relation.envoy = r.getLong("envoy");
+            relation.wish = r.contains("wish") ? r.getLong("wish") : -1;
+            relation.wishSeen = r.getBoolean("wishSeen");
+            relation.wished = r.contains("wished") ? r.getLong("wished") : -1;
             strings(r, "memories", key -> {
                 Relation.Memory memory = Relation.Memory.byKey(key);
                 if (memory != null) {
@@ -147,10 +183,7 @@ public class WorldData extends SavedData {
             land.relations.put(r.getUUID("player"), relation);
         });
         each(t, "plots", p -> {
-            Land.Plot plot = new Land.Plot(p.getString("kind"), p.getInt("x"), p.getInt("y"), p.getInt("z"), p.getInt("width"), p.getInt("depth"), p.getInt("rotation"));
-            plot.level = p.getInt("level");
-            plot.touched = p.getBoolean("touched");
-            land.plots.add(plot);
+            land.plots.add(readPlot(p));
         });
         each(t, "met", m -> land.met.put(m.getUUID("person"), m.getInt("slot")));
         for (long chunk : t.getLongArray("claimed")) {
@@ -230,6 +263,20 @@ public class WorldData extends SavedData {
             t.putLong("seed", o.seed());
             return t;
         }));
+        tag.put("rivalries", list(rivalries, (r, t) -> {
+            t.putUUID("attacker", r.attacker);
+            t.putUUID("defender", r.defender);
+            t.putString("stake", r.stake.key());
+            t.putString("state", r.state.name());
+            t.putInt("score", r.war.score);
+            t.putInt("battles", r.war.battles);
+            t.putLong("ticks", r.war.ticks);
+            t.putLong("until", r.until);
+            if (r.peace != null) {
+                t.putUUID("peace", r.peace);
+            }
+            return t;
+        }));
         CompoundTag saved = new CompoundTag();
         journeys.forEach((player, journey) -> saved.put(player.toString(), journey));
         tag.put("journeys", saved);
@@ -272,6 +319,9 @@ public class WorldData extends SavedData {
             r.putBoolean("kin", relation.kin);
             r.putLong("truce", relation.truce);
             r.putLong("envoy", relation.envoy);
+            r.putLong("wish", relation.wish);
+            r.putBoolean("wishSeen", relation.wishSeen);
+            r.putLong("wished", relation.wished);
             r.put("memories", strings(relation.memories.stream().map(Relation.Memory::key).toList()));
             if (relation.war != null) {
                 r.putString("cause", relation.war.cause.key());
@@ -283,18 +333,7 @@ public class WorldData extends SavedData {
             }
             return r;
         }));
-        t.put("plots", list(land.plots, (plot, p) -> {
-            p.putString("kind", plot.kind);
-            p.putInt("x", plot.x);
-            p.putInt("y", plot.y);
-            p.putInt("z", plot.z);
-            p.putInt("width", plot.width);
-            p.putInt("depth", plot.depth);
-            p.putInt("rotation", plot.rotation);
-            p.putInt("level", plot.level);
-            p.putBoolean("touched", plot.touched);
-            return p;
-        }));
+        t.put("plots", list(land.plots, WorldData::writePlot));
         t.put("met", list(land.met.entrySet(), (entry, m) -> {
             m.putUUID("person", entry.getKey());
             m.putInt("slot", entry.getValue());
@@ -307,13 +346,13 @@ public class WorldData extends SavedData {
 
     // ---- 도우미 ----
 
-    private static void each(CompoundTag tag, String key, Consumer<CompoundTag> reader) {
+    static void each(CompoundTag tag, String key, Consumer<CompoundTag> reader) {
         for (Tag entry : tag.getList(key, Tag.TAG_COMPOUND)) {
             reader.accept((CompoundTag) entry);
         }
     }
 
-    private static <T> ListTag list(Collection<T> values, BiFunction<T, CompoundTag, CompoundTag> writer) {
+    static <T> ListTag list(Collection<T> values, BiFunction<T, CompoundTag, CompoundTag> writer) {
         ListTag list = new ListTag();
         values.forEach(value -> list.add(writer.apply(value, new CompoundTag())));
         return list;

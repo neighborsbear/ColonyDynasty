@@ -88,7 +88,7 @@ public final class Trade {
     }
 
     /** 정착지에서 마지막 이웃까지의 칸 수. */
-    static double length(WorldData data, Route route) {
+    public static double length(WorldData data, Route route) {
         IColony home = Citizens.byKey(route.home);
         double length = 0;
         double x = home == null ? 0 : home.getCenter().getX();

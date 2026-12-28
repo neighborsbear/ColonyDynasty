@@ -132,6 +132,14 @@ public final class Nations {
                 land.relations.put(next, land.relations.remove(old));
             }
         });
+        data.rivalries.stream().filter(r -> r.has(old) && !r.has(next)).forEach(r -> {
+            if (old.equals(r.attacker)) {
+                r.attacker = next;
+            } else {
+                r.defender = next;
+            }
+            r.peace = null;
+        });
         Nation nation = data.nations.remove(old);
         if (nation != null && !data.nations.containsKey(next)) {
             Nation moved = new Nation(next, nation.name, nation.founded);

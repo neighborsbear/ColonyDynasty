@@ -1,10 +1,13 @@
 package com.neighborsbear.colonydynasty.platform;
 
 import com.neighborsbear.colonydynasty.ColonyDynasty;
+import com.neighborsbear.colonydynasty.world.PackLlama;
 import com.neighborsbear.colonydynasty.world.Soldier;
 import com.neighborsbear.colonydynasty.world.Townsman;
+import com.neighborsbear.colonydynasty.world.TradeShip;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.entity.animal.horse.Llama;
 import net.minecraftforge.event.entity.EntityAttributeCreationEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.registries.DeferredRegister;
@@ -21,6 +24,13 @@ public final class ModEntities {
     public static final RegistryObject<EntityType<Soldier>> SOLDIER = ENTITIES.register("soldier",
             () -> EntityType.Builder.<Soldier>of(Soldier::new, MobCategory.MONSTER).sized(0.6F, 1.8F).noSave().clientTrackingRange(8).build("soldier"));
 
+    /** 상단의 짐을 지는 라마. */
+    public static final RegistryObject<EntityType<PackLlama>> PACK_LLAMA = ENTITIES.register("pack_llama",
+            () -> EntityType.Builder.<PackLlama>of(PackLlama::new, MobCategory.MISC).sized(0.9F, 1.87F).noSave().clientTrackingRange(8).build("pack_llama"));
+    /** 바다를 건너는 배. */
+    public static final RegistryObject<EntityType<TradeShip>> TRADE_SHIP = ENTITIES.register("trade_ship",
+            () -> EntityType.Builder.<TradeShip>of(TradeShip::new, MobCategory.MISC).sized(1.375F, 0.5625F).noSave().clientTrackingRange(8).build("trade_ship"));
+
     private ModEntities() {
     }
 
@@ -29,6 +39,7 @@ public final class ModEntities {
         modBus.addListener((EntityAttributeCreationEvent event) -> {
             event.put(TOWNSMAN.get(), Townsman.attributes().build());
             event.put(SOLDIER.get(), Townsman.attributes().build());
+            event.put(PACK_LLAMA.get(), Llama.createAttributes().build());
         });
     }
 }
