@@ -91,6 +91,8 @@ public final class Land {
     public boolean ruined;
     /** 건물이 불타 무너진 모습으로 바뀌었는지. */
     public boolean razed;
+    /** 시작 왕국인지. 누구도 빼앗거나 무너뜨리지 못한다. */
+    public boolean start;
     /** 플레이어가 한 번이라도 가 보았거나 소식을 들었는지. */
     public boolean known;
 

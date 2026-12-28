@@ -68,7 +68,7 @@ public final class Settlements {
 
     /** 바닐라 마을 대신 들어갈 콜로니 마을. 지을 수 없으면 바닐라 마을을 그대로 돌려준다. */
     public static StructureStart replace(RegistryAccess registries, StructureStart vanilla, ChunkGenerator generator, RandomState random, long seed, ChunkPos chunk, int references, LevelHeightAccessor heights) {
-        MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
+        MinecraftServer server = server();
         if (server == null || server.overworld() == null) {
             return vanilla;
         }
@@ -97,14 +97,14 @@ public final class Settlements {
     }
 
     /** 무역소를 마을 한가운데와 가까운 빈터에 세운다. 터가 없으면 null. */
-    private static StructurePiece post(ServerLevel level, Land land, Terrain terrain, StructurePoolElement element) {
+    private static StructurePiece post(ServerLevel level, Land land, BoundingBox harbor, Terrain terrain, StructurePoolElement element) {
         StructureTemplateManager templates = level.getStructureManager();
         Rotation rotation = Rotation.values()[(int) Math.floorMod(land.seed >> 7, 4L)];
         BoundingBox box = element.getBoundingBox(templates, BlockPos.ZERO, rotation);
         for (int slope = SLOPE; slope <= 2 * SLOPE; slope += SLOPE) {
             for (int number = 0; number < Villages.SITES; number++) {
                 int[] corner = Villages.corner(land, number, box.getXSpan(), box.getZSpan());
-                Integer y = free(land, corner, box.getXSpan(), box.getZSpan()) ? terrain.flat(corner[0], corner[1], box.getXSpan(), box.getZSpan(), slope) : null;
+                Integer y = free(land, harbor, corner, box.getXSpan(), box.getZSpan()) ? terrain.flat(corner[0], corner[1], box.getXSpan(), box.getZSpan(), slope) : null;
                 if (y != null && Math.abs(y - land.y) <= 2 * slope) {
                     BlockPos pos = new BlockPos(corner[0] - box.minX(), y - box.minY(), corner[1] - box.minZ());
                     return new PoolElementStructurePiece(templates, element, pos, element.getGroundLevelDelta(), rotation, box.moved(pos.getX(), pos.getY(), pos.getZ()), LiquidSettings.APPLY_WATERLOGGING);
@@ -114,10 +114,11 @@ public final class Settlements {
         return null;
     }
 
-    private static boolean free(Land land, int[] corner, int width, int depth) {
+    private static boolean free(Land land, BoundingBox harbor, int[] corner, int width, int depth) {
         int x = corner[0];
         int z = corner[1];
         return x >= land.x - REACH && z >= land.z - REACH && x + width <= land.x + REACH && z + depth <= land.z + REACH
+                && (harbor == null || !harbor.intersects(x - 2, z - 2, x + width + 2, z + depth + 2))
                 && land.plots.stream().noneMatch(p -> p.overlaps(x, z, width, depth, 3));
     }
 
@@ -129,6 +130,13 @@ public final class Settlements {
      */
     public static List<StructurePiece> plan(ServerLevel level, ChunkGenerator generator, RandomState random, long worldSeed, ChunkPos chunk, LevelHeightAccessor heights, Scale scale,
                                             StructurePoolElement market) {
+        return plan(level, generator, random, worldSeed, chunk, heights, scale, market, null);
+    }
+
+    /** @param kingdom 시작 왕국이면 그 자리, 보통 마을이면 null */
+    static List<StructurePiece> plan(ServerLevel level, ChunkGenerator generator, RandomState random, long worldSeed, ChunkPos chunk, LevelHeightAccessor heights, Scale scale,
+                                            StructurePoolElement market, Kingdom.Site kingdom) {
+        BoundingBox harbor = kingdom == null || kingdom.harbor() == null ? null : kingdom.harbor().box();
         int x = chunk.getMiddleBlockX();
         int z = chunk.getMiddleBlockZ();
         Terrain terrain = new Terrain(generator, random, heights, new HashMap<>());
@@ -140,6 +148,7 @@ public final class Settlements {
         }
         Land land = new Land(new UUID(seed, 0), "", x, z, seed, scale);
         land.settle(0);
+        land.start = kingdom != null;
         land.y = y;
         Holder<Biome> biome = generator.getBiomeSource().getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(y), QuartPos.fromBlock(z), random.sampler());
         land.style = Villages.style(biome.value().getBaseTemperature(), biome.is(BiomeTags.HAS_VILLAGE_DESERT), seed);
@@ -167,7 +176,12 @@ public final class Settlements {
                 land.plots.add(Villages.missing());
                 continue;
             }
-            Land.Plot plot = site(land, terrain, kind, size, rotation, slope);
+            // 시작 왕국의 선술집은 배에서 내린 사람들이 모이는 곳이므로 광장 옆에 둔다
+            Land.Plot plot = harbor != null && kind.equals("tavern") ? beside(land, harbor, kingdom.harbor().at(-Kingdom.INLAND, 0, 0), terrain, size, rotation)
+                    : site(land, harbor, terrain, kind, size, rotation, slope);
+            if (plot == null && kind.equals("tavern") && harbor != null) {
+                return List.of();
+            }
             if (plot != null) {
                 plot.level = stage;
                 land.plots.add(plot);
@@ -176,8 +190,11 @@ public final class Settlements {
         }
         ColonyDynasty.LOGGER.debug("Laid out a {} at {}: {}", land.scale, chunk, land.plots.stream().map(p -> p.kind + p.level + "@" + p.x + "," + p.y + "," + p.z + " " + p.width + "x" + p.depth).toList());
         if (!houses.isEmpty()) {
-            StructurePiece post = market == null ? null : post(level, land, terrain, market);
-            houses.add(0, new VillagePlan(land, post == null ? null : post.getBoundingBox()));
+            StructurePiece post = market == null ? null : post(level, land, harbor, terrain, market);
+            houses.add(0, new VillagePlan(land, post == null ? null : post.getBoundingBox(), harbor));
+            if (harbor != null) {
+                houses.add(new VillageHarbor(kingdom.harbor()));
+            }
             if (post != null) {
                 houses.add(post);
             }
@@ -185,17 +202,43 @@ public final class Settlements {
         return houses;
     }
 
-    private static Land.Plot site(Land land, Terrain terrain, String kind, Villages.Size size, int rotation, int slope) {
+    private static Land.Plot site(Land land, BoundingBox harbor, Terrain terrain, String kind, Villages.Size size, int rotation, int slope) {
         while (land.searched < Villages.SITES) {
             int[] corner = Villages.corner(land, land.searched++, size.width(), size.depth());
             int x = corner[0];
             int z = corner[1];
-            if (!free(land, corner, size.width(), size.depth())) {
+            if (!free(land, harbor, corner, size.width(), size.depth())) {
                 continue;
             }
             Integer y = terrain.flat(x, z, size.width(), size.depth(), slope);
             if (y != null && Math.abs(y - land.y) <= 2 * slope) {
                 return new Land.Plot(kind, x, y, z, size.width(), size.depth(), rotation);
+            }
+        }
+        return null;
+    }
+
+    /** 광장에서 가장 가까운 선술집 터. 없으면 null. */
+    private static Land.Plot beside(Land land, BoundingBox harbor, BlockPos plaza, Terrain terrain, Villages.Size size, int rotation) {
+        for (int slope = SLOPE; slope <= 2 * SLOPE; slope += SLOPE) {
+            Land.Plot best = null;
+            double near = Double.MAX_VALUE;
+            for (int x = plaza.getX() - 60; x <= plaza.getX() + 60; x += 4) {
+                for (int z = plaza.getZ() - 60; z <= plaza.getZ() + 60; z += 4) {
+                    int[] corner = {x - size.width() / 2, z - size.depth() / 2};
+                    double distance = Math.hypot(x - plaza.getX(), z - plaza.getZ());
+                    if (distance >= near || !free(land, harbor, corner, size.width(), size.depth())) {
+                        continue;
+                    }
+                    Integer y = terrain.flat(corner[0], corner[1], size.width(), size.depth(), slope);
+                    if (y != null && Math.abs(y - land.y) <= 2 * slope) {
+                        best = new Land.Plot("tavern", corner[0], y, corner[1], size.width(), size.depth(), rotation);
+                        near = distance;
+                    }
+                }
+            }
+            if (best != null) {
+                return best;
             }
         }
         return null;
@@ -217,8 +260,16 @@ public final class Settlements {
         return true;
     }
 
+    static Terrain terrain(ServerLevel level) {
+        return new Terrain(level.getChunkSource().getGenerator(), level.getChunkSource().randomState(), level, new HashMap<>());
+    }
+
+    static MinecraftServer server() {
+        return ServerLifecycleHooks.getCurrentServer();
+    }
+
     /** 아직 만들어지지 않은 땅의 높이. 계산이 무거워 4칸마다 한 번만 재고 기억한다. */
-    private record Terrain(ChunkGenerator generator, RandomState random, LevelHeightAccessor heights, Map<Long, Integer> known) {
+    record Terrain(ChunkGenerator generator, RandomState random, LevelHeightAccessor heights, Map<Long, Integer> known) {
         /** 맨 위 땅 블록의 높이. 물이면 null. */
         Integer ground(int x, int z) {
             int gx = x & ~3;

@@ -1,5 +1,6 @@
 package com.neighborsbear.colonydynasty.world;
 
+import com.neighborsbear.colonydynasty.core.Land;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -130,6 +131,18 @@ public class Townsman extends PathfinderMob {
         if (level().getServer() != null && land != null) {
             Villages.onDeath(this, source.getEntity() instanceof ServerPlayer player ? player : null);
         }
+    }
+
+    /** 시작 왕국의 사람은 플레이어가 해칠 수 없다. */
+    @Override
+    public boolean hurt(DamageSource source, float amount) {
+        if (source.getEntity() instanceof ServerPlayer player && land != null && !(this instanceof Enemy)) {
+            Land home = WorldData.get(player.server).lands.get(land);
+            if (home != null && home.start) {
+                return false;
+            }
+        }
+        return super.hurt(source, amount);
     }
 
     @Override

@@ -84,6 +84,9 @@ public final class Diplomacy {
         } else {
             acts.add(Act.of("ally", relation.opinion < Relation.ALLY && !(relation.kin && relation.opinion >= Relation.TRADE) ? Act.why("opinion", Relation.ALLY) : null));
         }
+        if (land.start) {
+            return acts; // 시작 왕국과는 싸울 수 없다
+        }
         War.Cause cause = Wars.cause(player, land);
         acts.add(Act.grave("war", relation.allied ? Act.why("allied") : relation.truce > today ? Act.why("truce", String.valueOf(relation.truce - today))
                 : Residents.home(player) != null ? Act.why("other_home") : null, Component.translatable("cause.colonydynasty." + cause.key())));

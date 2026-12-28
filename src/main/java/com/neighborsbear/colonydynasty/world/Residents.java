@@ -194,7 +194,7 @@ public final class Residents {
                 acts.add(Act.of("skip", null));
             }
         }
-        if (ModConfig.playerKings() && home.place().ordinal() >= Residence.Place.OFFICER.ordinal()) {
+        if (ModConfig.playerKings() && !land.start && home.place().ordinal() >= Residence.Place.OFFICER.ordinal()) {
             acts.add(Act.grave("inherit", home.standing < HEIR_STANDING ? Act.why("standing", HEIR_STANDING) : Act.need(relation.opinion >= HEIR_OPINION, "opinion", HEIR_OPINION)));
             acts.add(Act.grave("plot", Act.need(near(player, land), "far"), Texts.percent(chance(player, land, home))));
         }

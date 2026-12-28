@@ -24,6 +24,8 @@ import net.neoforged.neoforge.common.world.PieceBeardifierModifier;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
+import java.util.stream.Stream;
 
 /** 땅과 함께 만들어지는 마을의 배치. 건물 사이의 길을 내고, 마을을 장부에 올릴 때 처음 모습을 알려 준다. */
 public class VillagePlan extends StructurePiece implements PieceBeardifierModifier {
@@ -37,10 +39,16 @@ public class VillagePlan extends StructurePiece implements PieceBeardifierModifi
     final List<Land.Plot> plots;
     /** 다른 모드의 무역소가 선 자리. 없으면 null. */
     final BoundingBox market;
+    /** 시작 왕국의 부두. 없으면 null. */
+    final BoundingBox harbor;
+    /** 시작 왕국인지. */
+    final boolean start;
 
-    VillagePlan(Land land, BoundingBox market) {
-        super(ModPieces.PLAN.get(), 0, market == null ? bounds(land) : BoundingBox.encapsulatingBoxes(List.of(bounds(land), market)).orElseThrow());
+    VillagePlan(Land land, BoundingBox market, BoundingBox harbor) {
+        super(ModPieces.PLAN.get(), 0, BoundingBox.encapsulatingBoxes(Stream.of(bounds(land), market, harbor).filter(Objects::nonNull).toList()).orElseThrow());
         this.market = market;
+        this.harbor = harbor;
+        start = land.start;
         seed = land.seed;
         x = land.x;
         y = land.y;
@@ -60,8 +68,9 @@ public class VillagePlan extends StructurePiece implements PieceBeardifierModifi
         scale = Scale.byKey(tag.getString("scale"));
         style = tag.getString("style");
         searched = tag.getInt("searched");
-        int[] box = tag.getIntArray("market");
-        market = box.length == 6 ? new BoundingBox(box[0], box[1], box[2], box[3], box[4], box[5]) : null;
+        market = readBox(tag, "market");
+        harbor = readBox(tag, "harbor");
+        start = tag.getBoolean("start");
         plots = new ArrayList<>();
         WorldData.each(tag, "plots", p -> plots.add(WorldData.readPlot(p)));
     }
@@ -91,9 +100,25 @@ public class VillagePlan extends StructurePiece implements PieceBeardifierModifi
         tag.putString("style", style);
         tag.putInt("searched", searched);
         tag.put("plots", WorldData.list(plots, WorldData::writePlot));
-        if (market != null) {
-            tag.putIntArray("market", new int[]{market.minX(), market.minY(), market.minZ(), market.maxX(), market.maxY(), market.maxZ()});
+        writeBox(tag, "market", market);
+        writeBox(tag, "harbor", harbor);
+        tag.putBoolean("start", start);
+    }
+
+    private static BoundingBox readBox(CompoundTag tag, String key) {
+        int[] box = tag.getIntArray(key);
+        return box.length == 6 ? new BoundingBox(box[0], box[1], box[2], box[3], box[4], box[5]) : null;
+    }
+
+    private static void writeBox(CompoundTag tag, String key, BoundingBox box) {
+        if (box != null) {
+            tag.putIntArray(key, new int[]{box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ()});
         }
+    }
+
+    /** 집은 아니지만 길을 내고, 길이나 새 건물이 덮으면 안 되는 자리. */
+    List<BoundingBox> spots() {
+        return Stream.of(market, harbor).filter(Objects::nonNull).toList();
     }
 
     /** 건물마다 가장 가까운 먼저 지은 건물까지 길을 낸다. */
@@ -111,9 +136,9 @@ public class VillagePlan extends StructurePiece implements PieceBeardifierModifi
                 road(level, middleX(from), middleZ(from), middleX(to), middleZ(to), box);
             }
         }
-        if (market != null) {
-            double mx = (market.minX() + market.maxX()) / 2.0;
-            double mz = (market.minZ() + market.maxZ()) / 2.0;
+        for (BoundingBox spot : spots()) {
+            double mx = (spot.minX() + spot.maxX()) / 2.0;
+            double mz = (spot.minZ() + spot.maxZ()) / 2.0;
             plots.stream().filter(p -> !missing(p)).min(Comparator.comparingDouble(p -> Math.hypot(middleX(p) - mx, middleZ(p) - mz)))
                     .ifPresent(p -> road(level, mx, mz, middleX(p), middleZ(p), box));
         }
@@ -141,7 +166,7 @@ public class VillagePlan extends StructurePiece implements PieceBeardifierModifi
                 double width = 1.3 + ((px * 31 + pz * 17) & 3) * 0.2;
                 int x = px;
                 int z = pz;
-                if (Math.hypot(px - ax - along * (bx - ax), pz - az - along * (bz - az)) > width || market != null && market.intersects(px, pz, px, pz)
+                if (Math.hypot(px - ax - along * (bx - ax), pz - az - along * (bz - az)) > width || spots().stream().anyMatch(s -> s.intersects(x, z, x, z))
                         || plots.stream().anyMatch(p -> p.overlaps(x, z, 1, 1, 0))) {
                     continue;
                 }

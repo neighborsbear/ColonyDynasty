@@ -262,6 +262,13 @@ public class WorldGameTests {
         press(s, "life", "home", "plot", "");
         ModConfig.setPlayerKings(true);
         s.check(land.owner == null && world(s).homes.get(me) == home, "Took over a neighbor although it is turned off");
+        // 시작 왕국은 설정과 관계없이 누구의 것도 되지 않는다
+        land.start = true;
+        press(s, "life", "home", "inherit", "");
+        press(s, "life", "home", "plot", "");
+        s.check(land.owner == null && world(s).homes.get(me) == home, "Took over the starting kingdom");
+        s.check(WorldData.load(world(s).save(new CompoundTag(), s.level().registryAccess()), s.level().registryAccess()).lands.get(land.id).start, "The starting kingdom was forgotten");
+        land.start = false;
         press(s, "life", "home", "inherit", "");
         s.check(me.equals(land.owner) && world(s).homes.isEmpty(), "Did not inherit");
         done(s);

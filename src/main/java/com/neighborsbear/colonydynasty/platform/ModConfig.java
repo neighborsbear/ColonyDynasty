@@ -1,6 +1,7 @@
 package com.neighborsbear.colonydynasty.platform;
 
 import com.neighborsbear.colonydynasty.core.Rules;
+import com.neighborsbear.colonydynasty.core.Scale;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
 /** 설정 파일 config/colonydynasty-common.toml. */
@@ -53,6 +54,11 @@ public final class ModConfig {
     private static final ModConfigSpec.IntValue LAND_CROWD = whole("lands.crowd", "Most people of one neighbor that walk around at the same time.", 24);
     private static final ModConfigSpec.BooleanValue LAND_WARS = BUILDER.comment("Let neighbors conquer each other.").define("lands.wars", true);
     private static final ModConfigSpec.BooleanValue RAIDS = BUILDER.comment("Let hostile neighbors declare war on players and send soldiers to their colonies. Only while the player is online.").define("lands.raids", true);
+    private static final ModConfigSpec.BooleanValue START_KINGDOM = BUILDER.comment("When a new world is created, build a kingdom ruled by an NPC on a flat coast near the center of the world and start players on its pier. Needs lands.enabled and lands.buildings. Existing worlds do not change.").define("start.kingdom", false);
+    private static final ModConfigSpec.EnumValue<Scale> START_SCALE = BUILDER.comment("Size of the starting kingdom.").defineEnum("start.scale", Scale.REALM);
+    private static final ModConfigSpec.IntValue START_BORDER = BUILDER.comment("Width of the world border in blocks, centered on the starting kingdom. 0 leaves the world border alone.").defineInRange("start.border", 0, 0, 59_999_968);
+    private static final ModConfigSpec.BooleanValue START_PROTECTION = BUILDER.comment("Protect the starting kingdom. Nothing can be broken or built there. Blocks and items that may still be used are listed in the tags colonydynasty:kingdom_usable and colonydynasty:kingdom_placeable.").define("start.protection", true);
+
     private static final ModConfigSpec.IntValue NATION = whole("nation.holdings", "Colonies and conquered neighbors needed to found a nation.", 3);
     private static final ModConfigSpec.IntValue VOYAGES = whole("voyages.max", "Citizens of one colony that may be away on expeditions at the same time.", 3);
 
@@ -209,6 +215,22 @@ public final class ModConfig {
 
     public static boolean raids() {
         return RAIDS.get();
+    }
+
+    public static boolean startKingdom() {
+        return START_KINGDOM.get();
+    }
+
+    public static Scale startScale() {
+        return START_SCALE.get();
+    }
+
+    public static int startBorder() {
+        return START_BORDER.get();
+    }
+
+    public static boolean startProtection() {
+        return START_PROTECTION.get();
     }
 
     public static int nationHoldings() {

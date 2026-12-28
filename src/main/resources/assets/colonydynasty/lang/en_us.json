@@ -919,6 +919,7 @@
   "why.colonydynasty.truce_with": "Wait %s more days.",
   "why.colonydynasty.other_war": "One of you is already at war with another king.",
   "why.colonydynasty.same_nation": "You belong to the same nation.",
+  "why.colonydynasty.kingdom_guarded": "This place is protected.",
   "why.colonydynasty.no_colonies": "Players cannot found colonies here.",
   "why.colonydynasty.no_lands": "Players cannot rule neighbors here.",
   "why.colonydynasty.both_lands": "Both of you must rule a neighbor.",

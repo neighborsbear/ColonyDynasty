@@ -49,6 +49,8 @@ public class WorldData extends SavedData {
     public final List<Rivalry> rivalries = new ArrayList<>();
     /** 플레이어마다의 여행. */
     public final Map<UUID, CompoundTag> journeys = new HashMap<>();
+    /** 시작 왕국의 자리. 없으면 비어 있다. */
+    public CompoundTag kingdom = new CompoundTag();
 
     public static WorldData get(MinecraftServer server) {
         return server.overworld().getDataStorage().computeIfAbsent(new Factory<>(WorldData::new, WorldData::load), FILE);
@@ -115,6 +117,7 @@ public class WorldData extends SavedData {
             rivalry.peace = t.hasUUID("peace") ? t.getUUID("peace") : null;
             data.rivalries.add(rivalry);
         });
+        data.kingdom = tag.getCompound("kingdom");
         CompoundTag journeys = tag.getCompound("journeys");
         journeys.getAllKeys().forEach(key -> data.journeys.put(UUID.fromString(key), journeys.getCompound(key)));
         return data;
@@ -158,6 +161,7 @@ public class WorldData extends SavedData {
         land.ruined = t.getBoolean("ruined");
         land.razed = t.getBoolean("razed");
         land.known = t.getBoolean("known");
+        land.start = t.getBoolean("start");
         land.searched = t.getInt("searched");
         each(t, "relations", r -> {
             Relation relation = new Relation(r.getInt("opinion"));
@@ -281,6 +285,7 @@ public class WorldData extends SavedData {
         CompoundTag saved = new CompoundTag();
         journeys.forEach((player, journey) -> saved.put(player.toString(), journey));
         tag.put("journeys", saved);
+        tag.put("kingdom", kingdom);
         return tag;
     }
 
@@ -311,6 +316,7 @@ public class WorldData extends SavedData {
         t.putBoolean("ruined", land.ruined);
         t.putBoolean("razed", land.razed);
         t.putBoolean("known", land.known);
+        t.putBoolean("start", land.start);
         t.putInt("searched", land.searched);
         t.put("relations", list(land.relations.entrySet(), (entry, r) -> {
             Relation relation = entry.getValue();

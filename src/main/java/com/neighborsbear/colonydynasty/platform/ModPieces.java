@@ -1,6 +1,7 @@
 package com.neighborsbear.colonydynasty.platform;
 
 import com.neighborsbear.colonydynasty.ColonyDynasty;
+import com.neighborsbear.colonydynasty.world.VillageHarbor;
 import com.neighborsbear.colonydynasty.world.VillageHouse;
 import com.neighborsbear.colonydynasty.world.VillagePlan;
 import net.minecraft.core.registries.Registries;
@@ -16,6 +17,8 @@ public final class ModPieces {
 
     public static final Supplier<StructurePieceType> PLAN = PIECES.register("village_plan", () -> (StructurePieceType) (context, tag) -> new VillagePlan(tag));
     public static final Supplier<StructurePieceType> HOUSE = PIECES.register("village_house", () -> (StructurePieceType) (context, tag) -> new VillageHouse(tag));
+
+    public static final Supplier<StructurePieceType> HARBOR = PIECES.register("village_harbor", () -> (StructurePieceType) (context, tag) -> new VillageHarbor(tag));
 
     private ModPieces() {
     }
