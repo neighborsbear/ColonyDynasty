@@ -220,7 +220,7 @@ public final class Residents {
         return BuiltInRegistries.ITEM.stream().filter(i -> BuiltInRegistries.ITEM.getKey(i).toString().equals(errand.item())).findFirst().orElse(Items.BREAD);
     }
 
-    private static int held(ServerPlayer player, Item item) {
+    static int held(ServerPlayer player, Item item) {
         return player.getInventory().items.stream().filter(s -> s.is(item)).mapToInt(ItemStack::getCount).sum();
     }
 
@@ -307,7 +307,7 @@ public final class Residents {
         }
     }
 
-    private static void take(ServerPlayer player, Item item, int amount) {
+    static void take(ServerPlayer player, Item item, int amount) {
         if (player.getAbilities().instabuild) {
             return;
         }

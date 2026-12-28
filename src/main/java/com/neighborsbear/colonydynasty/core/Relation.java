@@ -38,6 +38,12 @@ public final class Relation {
     public long truce;
     /** 마지막으로 사절을 보낸 날. */
     public long envoy = -1;
+    /** 들어주기로 한 것의 차례. 없으면 -1. */
+    public long wish = -1;
+    /** 알아 오거나 다녀오기로 한 일을 마쳤는지. */
+    public boolean wishSeen;
+    /** 마지막으로 들어주었거나 그만둔 차례. */
+    public long wished = -1;
     public final List<Memory> memories = new ArrayList<>();
 
     public Relation(int opinion) {
@@ -55,6 +61,19 @@ public final class Relation {
         if (!memories.contains(memory)) {
             memories.add(memory);
         }
+    }
+
+    /** 그날 이 이웃이 바라는 것의 차례. 새로 바랄 때까지 기다려야 하면 -1. */
+    public long wanting(long day) {
+        long turn = Math.floorDiv(day, Want.DAYS);
+        return wish >= 0 ? wish : turn > wished ? turn : -1;
+    }
+
+    /** 바라는 것을 들어주었거나 그만두었다. 이번 차례가 끝날 때까지 새로 바라지 않는다. */
+    public void closeWish(long day) {
+        wished = Math.floorDiv(day, Want.DAYS);
+        wish = -1;
+        wishSeen = false;
     }
 
     public boolean hostile() {

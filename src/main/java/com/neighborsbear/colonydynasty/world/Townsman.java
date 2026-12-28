@@ -40,6 +40,10 @@ public class Townsman extends PathfinderMob {
     /** 이야기하고 있는 플레이어. 그동안 걷지 않는다. */
     private Player talking;
     private int talk;
+    /** 길을 가는 사람의 정체. 이웃 마을의 사람이면 null. */
+    UUID guise;
+    /** 길을 가는 사람이 말을 걸면 하는 말. */
+    Component words;
 
     public Townsman(EntityType<? extends Townsman> type, Level level) {
         super(type, level);
@@ -77,6 +81,15 @@ public class Townsman extends PathfinderMob {
         }
     }
 
+    /** 스스로 돌아다니지 않고 시키는 대로만 걷는다. */
+    void travel(UUID guise, Folk job, Component words) {
+        this.guise = guise;
+        this.job = job;
+        this.words = words;
+        goalSelector.removeAllGoals(goal -> !(goal instanceof FloatGoal) && !(goal instanceof OpenDoorGoal));
+        setInvulnerable(true);
+    }
+
     void hold(Player player) {
         talking = player;
         talk = 200;
@@ -97,10 +110,14 @@ public class Townsman extends PathfinderMob {
 
     @Override
     protected InteractionResult mobInteract(Player player, InteractionHand hand) {
-        if (hand != InteractionHand.MAIN_HAND || land == null && !level().isClientSide || this instanceof Enemy) {
+        if (hand != InteractionHand.MAIN_HAND || land == null && words == null && !level().isClientSide || this instanceof Enemy) {
             return InteractionResult.PASS;
         }
         if (player instanceof ServerPlayer serverPlayer) {
+            if (land == null) {
+                serverPlayer.sendSystemMessage(words);
+                return InteractionResult.SUCCESS;
+            }
             hold(player);
             Board.openFolk(serverPlayer, this);
         }

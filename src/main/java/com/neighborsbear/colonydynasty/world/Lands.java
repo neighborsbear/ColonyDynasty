@@ -2,6 +2,7 @@ package com.neighborsbear.colonydynasty.world;
 
 import com.minecolonies.api.colony.IColony;
 import com.minecolonies.api.colony.IColonyManager;
+import com.neighborsbear.colonydynasty.compat.Citizens;
 import com.neighborsbear.colonydynasty.core.Heredity;
 import com.neighborsbear.colonydynasty.core.House;
 import com.neighborsbear.colonydynasty.core.Land;
@@ -20,6 +21,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.StructureTags;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.Structure;
@@ -40,10 +42,12 @@ public final class Lands {
     /** 이웃 마을의 반지름. */
     public static final int RADIUS = 96;
 
-    private record Found(ServerLevel level, BoundingBox box, long lived) {
+    private record Found(ServerLevel level, BoundingBox box, long lived, VillagePlan plan) {
     }
 
     private static final Queue<Found> FOUND = new ArrayDeque<>();
+    /** 플레이어 정착지의 자리. 땅을 만드는 스레드에서도 읽으므로 통째로 바꾼다. */
+    private static volatile List<BlockPos> havens = List.of();
 
     private Lands() {
     }
@@ -58,13 +62,25 @@ public final class Lands {
         var registry = level.registryAccess().registryOrThrow(Registries.STRUCTURE);
         for (Map.Entry<Structure, StructureStart> entry : chunk.getAllStarts().entrySet()) {
             if (entry.getValue().isValid() && registry.wrapAsHolder(entry.getKey()).is(StructureTags.VILLAGE)) {
-                FOUND.add(new Found(level, entry.getValue().getBoundingBox(), chunk.getInhabitedTime()));
+                FOUND.add(new Found(level, entry.getValue().getBoundingBox(), chunk.getInhabitedTime(),
+                        entry.getValue().getPieces().get(0) instanceof VillagePlan plan ? plan : null));
             }
         }
     }
 
     static void clear() {
         FOUND.clear();
+        havens = List.of();
+    }
+
+    /** PlayerService.INTERVAL마다 부른다. */
+    static void mark() {
+        havens = IColonyManager.getInstance().getAllColonies().stream().map(IColony::getCenter).toList();
+    }
+
+    /** 시험용. 다음 틱을 기다리지 않는다. */
+    public static void discoverNow() {
+        discover();
     }
 
     /** 틱마다 부른다. */
@@ -72,6 +88,22 @@ public final class Lands {
         for (Found found = FOUND.poll(); found != null; found = FOUND.poll()) {
             BlockPos center = found.box.getCenter();
             WorldData data = WorldData.get(found.level.getServer());
+            VillagePlan plan = found.plan;
+            if (plan != null) {
+                if (at(data, found.level, new BlockPos(plan.x, plan.y, plan.z), 1) == null) {
+                    Land land = register(found.level, plan.x, plan.z, plan.seed, plan.scale);
+                    land.y = plan.y;
+                    land.style = plan.style;
+                    land.searched = plan.searched;
+                    land.plots.addAll(plan.plots);
+                    if (plan.market != null) {
+                        // 마을이 자라도 무역소 위에는 짓지 않는다
+                        ChunkPos.rangeClosed(new ChunkPos(plan.market.minX() >> 4, plan.market.minZ() >> 4), new ChunkPos(plan.market.maxX() >> 4, plan.market.maxZ() >> 4))
+                                .forEach(c -> land.claimed.add(c.toLong()));
+                    }
+                }
+                continue;
+            }
             if (at(data, found.level, center, 48) == null && found.lived < LIVED_IN) {
                 Land land = register(found.level, center.getX(), center.getZ(), null);
                 land.y = found.box.minY();
@@ -81,10 +113,13 @@ public final class Lands {
 
     /** 이웃을 장부에 올린다. scale이 null이면 거리에 따라 정한다. */
     public static Land register(ServerLevel level, int x, int z, Scale scale) {
+        return register(level, x, z, level.getSeed() * 31 + BlockPos.asLong(x >> 4, level.dimension().location().toString().hashCode() & 0xFF, z >> 4), scale);
+    }
+
+    private static Land register(ServerLevel level, int x, int z, long seed, Scale scale) {
         MinecraftServer server = level.getServer();
         WorldData data = WorldData.get(server);
         String dimension = level.dimension().location().toString();
-        long seed = level.getSeed() * 31 + BlockPos.asLong(x >> 4, dimension.hashCode() & 0xFF, z >> 4);
         UUID id = new UUID(seed, dimension.hashCode() * 31L + x * 7L + z);
         if (scale == null) {
             scale = Scale.roll(safety(level, x, z), ModConfig.safeDistance(), new Random(seed ^ 0x5CA1E));
@@ -100,11 +135,11 @@ public final class Lands {
     }
 
     /** 월드 스폰과 플레이어 정착지 가운데 가까운 쪽까지의 거리. */
-    private static double safety(ServerLevel level, int x, int z) {
+    static double safety(ServerLevel level, int x, int z) {
         BlockPos spawn = level.getSharedSpawnPos();
         double near = Math.hypot(spawn.getX() - x, spawn.getZ() - z);
-        for (IColony colony : IColonyManager.getInstance().getColonies(level)) {
-            near = Math.min(near, Math.hypot(colony.getCenter().getX() - x, colony.getCenter().getZ() - z));
+        for (BlockPos center : havens) {
+            near = Math.min(near, Math.hypot(center.getX() - x, center.getZ() - z));
         }
         return near;
     }
@@ -115,6 +150,18 @@ public final class Lands {
         String dimension = level.dimension().location().toString();
         return data.lands.values().stream().filter(land -> land.dimension.equals(dimension) && land.distance(pos.getX(), pos.getZ()) <= radius)
                 .min(Comparator.comparingDouble(land -> land.distance(pos.getX(), pos.getZ()))).orElse(null);
+    }
+
+    /** 사람이 사는 이웃 마을이나 플레이어의 정착지 안인지. */
+    public static boolean inhabited(ServerLevel level, BlockPos pos) {
+        Land land = at(WorldData.get(level.getServer()), level, pos, RADIUS + 32);
+        return land != null && !land.ruined || Citizens.at(level, pos) != null;
+    }
+
+    /** 다른 모드의 거래 블록을 쓰려 한다. 당신을 미워하는 마을이면 false. */
+    public static boolean serves(ServerPlayer player, BlockPos pos) {
+        Land land = at(WorldData.get(player.server), player.serverLevel(), pos, RADIUS + 32);
+        return land == null || land.ruined || !land.relation(player.getUUID()).hostile();
     }
 
     /** 사람의 colony에 적힌 이름표로 이웃을 찾는다. 이웃이 아니면 null. */

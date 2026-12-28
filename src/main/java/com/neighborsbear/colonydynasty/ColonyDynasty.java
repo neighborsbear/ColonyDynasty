@@ -3,6 +3,7 @@ package com.neighborsbear.colonydynasty;
 import com.mojang.logging.LogUtils;
 import com.neighborsbear.colonydynasty.platform.ModEntities;
 import com.neighborsbear.colonydynasty.platform.ModEvents;
+import com.neighborsbear.colonydynasty.platform.ModPieces;
 import com.neighborsbear.colonydynasty.platform.ModItems;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
@@ -19,6 +20,7 @@ public class ColonyDynasty {
     public ColonyDynasty(IEventBus modBus, ModContainer container) {
         ModItems.register(modBus);
         ModEntities.register(modBus);
+        ModPieces.register(modBus);
         ModEvents.register(modBus, container);
         container.registerConfig(ModConfig.Type.COMMON, com.neighborsbear.colonydynasty.platform.ModConfig.SPEC);
     }

@@ -7,12 +7,15 @@ import com.minecolonies.api.colony.permissions.ColonyPlayer;
 import com.minecolonies.api.colony.permissions.IPermissions;
 import com.minecolonies.api.colony.permissions.Rank;
 import com.neighborsbear.colonydynasty.compat.Citizens;
+import com.neighborsbear.colonydynasty.core.Aptitude;
 import com.neighborsbear.colonydynasty.core.House;
 import com.neighborsbear.colonydynasty.core.Life;
+import com.neighborsbear.colonydynasty.core.Office;
 import com.neighborsbear.colonydynasty.core.Person;
 import com.neighborsbear.colonydynasty.core.Petition;
 import com.neighborsbear.colonydynasty.core.RealmDeed;
 import com.neighborsbear.colonydynasty.core.Rebellion;
+import com.neighborsbear.colonydynasty.core.Residence;
 import com.neighborsbear.colonydynasty.platform.Body;
 import com.neighborsbear.colonydynasty.platform.ModConfig;
 import com.neighborsbear.colonydynasty.world.DynastyData.Role;
@@ -34,6 +37,9 @@ import java.util.UUID;
 
 /** 왕과 시민 플레이어. 왕은 MineColonies 정착지의 주인이고, 대신은 정착지의 Officer다. 그래서 왕은 언제나 한 명이다. */
 public final class Realm {
+    /** 암살자를 사는 금괴. */
+    static final int MURDER_GOLD = 16;
+
     private Realm() {
     }
 
@@ -169,6 +175,9 @@ public final class Realm {
     public static Component obstacle(DynastyData data, IColony colony, ServerPlayer actor, UUID target, RealmDeed deed) {
         Component hidden = Component.empty();
         boolean self = actor.getUUID().equals(target);
+        if (deed == RealmDeed.ASSASSINATE) {
+            return murderObstacle(data, colony, actor, target);
+        }
         if (deed.personal() ? !self || isKing(actor, colony) : self || !isKing(actor, colony)) {
             return hidden;
         }
@@ -202,6 +211,7 @@ public final class Realm {
             case ABDICATE -> !member || throne == null ? hidden : throne.rebellion != null ? why("rebellion") : !eligible(data, target, throne) ? why("not_eligible")
                     : online(server, target) == null ? why("away") : ownsColony(online(server, target), colony) ? why("owns_colony") : null;
             case BANISH -> !member ? hidden : rebel ? why("rebellion") : null;
+            case ASSASSINATE -> hidden;
         };
     }
 
@@ -300,6 +310,10 @@ public final class Realm {
                 depart(data, colony, target);
                 say(colony, "banished", name);
             }
+            case ASSASSINATE -> {
+                CourtService.pay(actor, MURDER_GOLD);
+                return murder(data, colony, actor, online(server, target), Math.random() < odds(data, colony, actor.getUUID(), target));
+            }
         }
         return Result.ok("done");
     }
@@ -330,6 +344,57 @@ public final class Realm {
                 throne.successor = null;
             }
         }
+    }
+
+    // ---- 암살 ----
+
+    private static boolean belongs(DynastyData data, IColony colony, UUID player) {
+        return data.played(player) != null && (player.equals(king(colony)) || member(data, player, colony));
+    }
+
+    private static Component murderObstacle(DynastyData data, IColony colony, ServerPlayer actor, UUID target) {
+        if (!ModConfig.assassination() || actor.getUUID().equals(target) || !belongs(data, colony, actor.getUUID()) || !belongs(data, colony, target)) {
+            return Component.empty();
+        }
+        long wait = data.roles.get(actor.getUUID()).truce - now(actor.server);
+        return !data.roles.get(target).mortal ? why("immortal") : online(actor.server, target) == null ? why("away")
+                : wait > 0 ? why("lying_low", days(wait)) : CourtService.gold(actor) < MURDER_GOLD ? why("gold", MURDER_GOLD) : null;
+    }
+
+    static double odds(DynastyData data, IColony colony, UUID actor, UUID target) {
+        if (!belongs(data, colony, actor) || !belongs(data, colony, target)) {
+            return 0;
+        }
+        return Residence.murder(data.played(actor).genome.effective(Aptitude.WIT), data.played(target).genome.effective(Aptitude.WIT),
+                target.equals(king(colony)) ? Offices.skill(data, colony, Office.SPYMASTER) : 0);
+    }
+
+    /** 성공하면 victim의 지금 삶이 끝나고 다음 대로 이어진다. 누가 시켰는지는 들켰을 때만 알려진다. */
+    public static Result murder(DynastyData data, IColony colony, ServerPlayer actor, ServerPlayer victim, boolean success) {
+        String name = nameOf(data, actor.server, colony, actor.getUUID());
+        String target = nameOf(data, actor.server, colony, victim.getUUID());
+        data.roles.get(actor.getUUID()).truce = now(actor.server) + ModConfig.truceDays() * Life.DAY;
+        data.setDirty();
+        if (success) {
+            Stories.tell(actor.server, "assassinated", colony.getName(), target);
+            say(colony, "assassinated", target);
+            PlayerService.succeed(victim);
+            return Result.ok("murder_done");
+        }
+        Stories.tell(actor.server, "murder_failed", colony.getName(), target, name);
+        say(colony, "murder_failed", name, target);
+        if (isKing(actor, colony)) {
+            // 왕은 쫓겨나지 않지만 모두가 등을 돌린다
+            House throne = data.state.houseOf(Citizens.key(colony));
+            if (throne != null) {
+                throne.prestige -= (int) Math.round(throne.prestige * ModConfig.rules().crisisLoss() / 2);
+            }
+            colony.getCitizenManager().getCitizens().stream().filter(c -> !c.isChild())
+                    .forEach(c -> SocialService.bond(data, data.played(actor.getUUID()), Citizens.person(data, c)).change(-15));
+        } else {
+            depart(data, colony, actor.getUUID());
+        }
+        return Result.fail("murder_caught");
     }
 
     // ---- 청원 ----

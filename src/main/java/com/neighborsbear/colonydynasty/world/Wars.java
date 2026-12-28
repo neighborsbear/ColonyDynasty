@@ -44,15 +44,18 @@ public final class Wars {
 
     /** 플레이어가 싸움에 부를 수 있는 힘. */
     static double strength(ServerPlayer player) {
-        WorldData data = WorldData.get(player.server);
-        UUID id = player.getUUID();
+        return strength(player.server, player.getUUID());
+    }
+
+    static double strength(MinecraftServer server, UUID id) {
+        WorldData data = WorldData.get(server);
         double power = 8;
         double marshal = 0;
-        for (IColony colony : Nations.colonies(player.server, id)) {
+        for (IColony colony : Nations.colonies(server, id)) {
             for (ICitizenData citizen : colony.getCitizenManager().getCitizens()) {
                 power += citizen.isChild() ? 0 : citizen.getJob() != null && citizen.getJob().isGuard() ? 4 : 0.4;
             }
-            marshal = Math.max(marshal, Offices.skill(DynastyData.get(player.server), colony, Office.MARSHAL));
+            marshal = Math.max(marshal, Offices.skill(DynastyData.get(server), colony, Office.MARSHAL));
         }
         for (Land land : data.lands.values()) {
             if (!land.ruined && id.equals(land.owner)) {

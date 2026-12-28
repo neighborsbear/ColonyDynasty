@@ -41,6 +41,9 @@ public final class ModConfig {
     private static final ModConfigSpec.IntValue REBELLION_DAYS = whole("realm.rebellionDays", "Days between the call to rebel and its outcome.", 2);
     private static final ModConfigSpec.IntValue TRUCE = whole("realm.truceDays", "Days a defeated rebel must wait before trying again.", 20);
 
+    private static final ModConfigSpec.BooleanValue ASSASSINATION = BUILDER.comment("Let players of one colony have each other's character assassinated. Only characters with a lifespan can die, and only while both players are online.").define("realm.assassination", false);
+    private static final ModConfigSpec.BooleanValue PLAYER_WARS = BUILDER.comment("Let kings challenge each other to a war. It starts only when the other king accepts the stakes.").define("realm.playerWars", true);
+
     private static final ModConfigSpec.BooleanValue LANDS = BUILDER.comment("Turn vanilla villages into neighbors ruled by NPCs that grow on their own. Their villagers are replaced.").define("lands.enabled", true);
     private static final ModConfigSpec.BooleanValue LAND_BUILDINGS = BUILDER.comment("Let neighbors put up MineColonies buildings while a player is near.").define("lands.buildings", true);
     private static final ModConfigSpec.IntValue SAFE_DISTANCE = whole("lands.safeDistance", "Blocks around the world spawn and player colonies in which only small neighbors are found. Empires are found only beyond 2.5 times this distance.", 1500);
@@ -49,6 +52,8 @@ public final class ModConfig {
     private static final ModConfigSpec.BooleanValue RAIDS = BUILDER.comment("Let hostile neighbors declare war on players and send soldiers to their colonies. Only while the player is online.").define("lands.raids", true);
     private static final ModConfigSpec.IntValue NATION = whole("nation.holdings", "Colonies and conquered neighbors needed to found a nation.", 3);
     private static final ModConfigSpec.IntValue VOYAGES = whole("voyages.max", "Citizens of one colony that may be away on expeditions at the same time.", 3);
+
+    private static final ModConfigSpec.BooleanValue TRAVELERS = BUILDER.comment("Show caravans and ships on their way while a player is near.").define("voyages.visible", true);
 
     private static final ModConfigSpec.IntValue ARCHIVE = whole("records.archiveDays", "Days after a death until the record is reduced to name, parents, house, aptitudes and portrait. The family tree stays complete. 0 disables it.", 100);
 
@@ -143,6 +148,22 @@ public final class ModConfig {
 
     public static int truceDays() {
         return TRUCE.get();
+    }
+
+    public static boolean assassination() {
+        return ASSASSINATION.get();
+    }
+
+    public static void setAssassination(boolean value) {
+        ASSASSINATION.set(value);
+    }
+
+    public static boolean playerWars() {
+        return PLAYER_WARS.get();
+    }
+
+    public static boolean travelers() {
+        return TRAVELERS.get();
     }
 
     public static boolean lands() {

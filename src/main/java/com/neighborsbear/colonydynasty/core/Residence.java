@@ -67,6 +67,15 @@ public final class Residence {
     }
 
     /**
+     * 다른 플레이어가 맡은 사람을 암살하는 일이 잘될 확률.
+     *
+     * @param guard 노려진 사람이 왕일 때 그 첩보관이 막아 주는 정도(0~0.5)
+     */
+    public static double murder(int wit, int targetWit, double guard) {
+        return Math.max(0.05, Math.min(0.7, 0.35 + (wit - targetWit) / 200.0 - guard));
+    }
+
+    /**
      * 통치자를 암살하는 일이 잘될 확률.
      *
      * @param wit      플레이어가 맡은 사람의 기지(1~100)

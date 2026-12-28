@@ -6,6 +6,9 @@ import com.neighborsbear.colonydynasty.client.FolkRenderer;
 import com.neighborsbear.colonydynasty.client.SettingsScreen;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.geom.ModelLayers;
+import net.minecraft.client.renderer.entity.BoatRenderer;
+import net.minecraft.client.renderer.entity.LlamaRenderer;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.bus.api.IEventBus;
@@ -28,6 +31,8 @@ final class ClientEvents {
         modBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> {
             event.registerEntityRenderer(ModEntities.TOWNSMAN.get(), FolkRenderer::new);
             event.registerEntityRenderer(ModEntities.SOLDIER.get(), FolkRenderer::new);
+            event.registerEntityRenderer(ModEntities.PACK_LLAMA.get(), context -> new LlamaRenderer(context, ModelLayers.LLAMA));
+            event.registerEntityRenderer(ModEntities.TRADE_SHIP.get(), context -> new BoatRenderer(context, true));
         });
         NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> {
             while (BOARD.consumeClick()) {

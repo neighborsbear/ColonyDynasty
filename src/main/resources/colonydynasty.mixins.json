@@ -9,7 +9,9 @@
     "CitizenSkillHandlerMixin",
     "McaSpawnMixin",
     "McaVillageMixin",
-    "ReproductionManagerMixin"
+    "ReproductionManagerMixin",
+    "StructureMixin",
+    "TradePostMixin"
   ],
   "client": [
     "client.AbstractWindowCitizenMixin",
