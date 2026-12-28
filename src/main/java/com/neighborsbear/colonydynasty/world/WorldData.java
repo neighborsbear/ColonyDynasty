@@ -190,6 +190,12 @@ public class WorldData extends SavedData {
         return p;
     }
 
+    private static void readFavor(Relation.Favor favor, CompoundTag t) {
+        favor.turn = t.contains("wish") ? t.getLong("wish") : -1;
+        favor.seen = t.getBoolean("wishSeen");
+        favor.last = t.contains("wished") ? t.getLong("wished") : -1;
+    }
+
     private static Land readLand(CompoundTag t) {
         Land land = new Land(t.getUUID("id"), t.getString("dimension"), t.getInt("x"), t.getInt("z"), t.getLong("seed"), Scale.byKey(t.getString("scale")));
         land.name = t.getString("name");
@@ -225,9 +231,11 @@ public class WorldData extends SavedData {
             relation.kin = r.getBoolean("kin");
             relation.truce = r.getLong("truce");
             relation.envoy = r.getLong("envoy");
-            relation.wish = r.contains("wish") ? r.getLong("wish") : -1;
-            relation.wishSeen = r.getBoolean("wishSeen");
-            relation.wished = r.contains("wished") ? r.getLong("wished") : -1;
+            each(r, "favors", f -> readFavor(relation.favor(relation.favors.size()), f));
+            if (r.contains("wish")) {
+                // 바라는 것이 하나뿐이던 때의 저장
+                readFavor(relation.favor(0), r);
+            }
             relation.helped = r.getInt("helped");
             strings(r, "memories", key -> {
                 Relation.Memory memory = Relation.Memory.byKey(key);
@@ -432,9 +440,12 @@ public class WorldData extends SavedData {
             r.putBoolean("kin", relation.kin);
             r.putLong("truce", relation.truce);
             r.putLong("envoy", relation.envoy);
-            r.putLong("wish", relation.wish);
-            r.putBoolean("wishSeen", relation.wishSeen);
-            r.putLong("wished", relation.wished);
+            r.put("favors", list(relation.favors, (favor, f) -> {
+                f.putLong("wish", favor.turn);
+                f.putBoolean("wishSeen", favor.seen);
+                f.putLong("wished", favor.last);
+                return f;
+            }));
             r.putInt("helped", relation.helped);
             r.put("memories", strings(relation.memories.stream().map(Relation.Memory::key).toList()));
             if (relation.war != null) {

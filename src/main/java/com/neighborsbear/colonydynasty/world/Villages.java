@@ -765,7 +765,7 @@ public final class Villages {
         return person;
     }
 
-    static String nameOf(MinecraftServer server, Land land, int slot) {
+    public static String nameOf(MinecraftServer server, Land land, int slot) {
         Person known = DynastyData.get(server).state.person(land.slot(slot));
         return known == null ? land.nameOf(slot) : known.name;
     }

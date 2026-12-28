@@ -49,11 +49,21 @@ public record Want(Kind kind, String what, int count, int asker) {
             "structure/desert_pyramid", "structure/jungle_pyramid", "structure/shipwreck", "structure/ruined_portal", "structure/pillager_outpost",
             "structure/monument", "structure/igloo", "structure/swamp_hut");
 
-    /** 그 차례에 바라는 것. */
-    public static Want of(long seed, long turn) {
+    /** 한 마을이 한꺼번에 바라는 것의 수. 작은 마을은 하나, 마을은 둘, 도시부터는 셋이다. */
+    public static int lines(Scale scale) {
+        return 1 + Math.min(2, scale.ordinal());
+    }
+
+    /**
+     * 그 차례에 바라는 것.
+     *
+     * @param line 한꺼번에 바라는 것 가운데 몇 번째인지. 저마다 다른 사람이 바란다
+     */
+    public static Want of(long seed, int line, long turn) {
         // 이어지는 시드는 첫 난수가 비슷하므로 큰 수를 곱해 흩는다
-        Random random = new Random((seed + turn * 7919) * 0x9E3779B97F4A7C15L);
-        int asker = 1 + random.nextInt(3);
+        Random random = new Random((seed + line * 1_000_003L + turn * 7919) * 0x9E3779B97F4A7C15L);
+        random.nextInt(3);
+        int asker = 1 + Math.floorMod(seed + line, 3);
         return switch (Kind.values()[random.nextInt(3)]) {
             case GOODS -> {
                 String[] pick = GOODS[random.nextInt(GOODS.length)];

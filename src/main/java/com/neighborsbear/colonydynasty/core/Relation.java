@@ -29,6 +29,44 @@ public final class Relation {
         }
     }
 
+    /** 바라는 것 하나를 들어주기로 한 약속. */
+    public static final class Favor {
+        /** 이만큼씩 어긋나게 새로 바라서, 한 마을의 바라는 것이 한꺼번에 바뀌지 않는다. */
+        private static final int STAGGER = 2;
+
+        private final int line;
+        /** 들어주기로 한 것의 차례. 없으면 -1. */
+        public long turn = -1;
+        /** 알아 오거나 다녀오기로 한 일을 마쳤는지. */
+        public boolean seen;
+        /** 마지막으로 들어주었거나 그만둔 차례. */
+        public long last = -1;
+
+        private Favor(int line) {
+            this.line = line;
+        }
+
+        private long now(long day) {
+            return Math.floorDiv(day + (long) line * STAGGER, Want.DAYS);
+        }
+
+        public boolean taken() {
+            return turn >= 0;
+        }
+
+        /** 그날 이 이웃이 바라는 것의 차례. 새로 바랄 때까지 기다려야 하면 -1. */
+        public long wanting(long day) {
+            return taken() ? turn : now(day) > last ? now(day) : -1;
+        }
+
+        /** 바라는 것을 들어주었거나 그만두었다. 이번 차례가 끝날 때까지 새로 바라지 않는다. */
+        public void close(long day) {
+            last = now(day);
+            turn = -1;
+            seen = false;
+        }
+    }
+
     public int opinion;
     public boolean allied;
     /** 혼인으로 맺어졌는지. */
@@ -38,12 +76,8 @@ public final class Relation {
     public long truce;
     /** 마지막으로 사절을 보낸 날. */
     public long envoy = -1;
-    /** 들어주기로 한 것의 차례. 없으면 -1. */
-    public long wish = -1;
-    /** 알아 오거나 다녀오기로 한 일을 마쳤는지. */
-    public boolean wishSeen;
-    /** 마지막으로 들어주었거나 그만둔 차례. */
-    public long wished = -1;
+    /** 이 이웃이 바라는 것마다의 약속. 뒤에서부터는 favor로 불러야 생긴다. */
+    public final List<Favor> favors = new ArrayList<>();
     /** 지금까지 들어준 부탁의 수. */
     public int helped;
     public final List<Memory> memories = new ArrayList<>();
@@ -65,17 +99,12 @@ public final class Relation {
         }
     }
 
-    /** 그날 이 이웃이 바라는 것의 차례. 새로 바랄 때까지 기다려야 하면 -1. */
-    public long wanting(long day) {
-        long turn = Math.floorDiv(day, Want.DAYS);
-        return wish >= 0 ? wish : turn > wished ? turn : -1;
-    }
-
-    /** 바라는 것을 들어주었거나 그만두었다. 이번 차례가 끝날 때까지 새로 바라지 않는다. */
-    public void closeWish(long day) {
-        wished = Math.floorDiv(day, Want.DAYS);
-        wish = -1;
-        wishSeen = false;
+    /** 몇 번째로 바라는 것에 대한 약속. */
+    public Favor favor(int line) {
+        while (favors.size() <= line) {
+            favors.add(new Favor(favors.size()));
+        }
+        return favors.get(line);
     }
 
     public boolean hostile() {

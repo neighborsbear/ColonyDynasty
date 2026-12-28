@@ -179,8 +179,8 @@ class WorldRulesTest {
     void wantsAreVariedAndRepeatable() {
         Map<Want.Kind, Integer> kinds = new EnumMap<>(Want.Kind.class);
         for (long turn = 0; turn < 300; turn++) {
-            Want want = Want.of(77, turn);
-            assertEquals(want, Want.of(77, turn));
+            Want want = Want.of(77, 1, turn);
+            assertEquals(want, Want.of(77, 1, turn));
             assertTrue(want.count() > 0 && want.asker() > 0 && !want.name().contains("/"));
             kinds.merge(want.kind(), 1, Integer::sum);
         }
@@ -188,12 +188,22 @@ class WorldRulesTest {
             assertTrue(kinds.getOrDefault(kind, 0) > 60, kinds.toString());
         }
 
-        Relation relation = new Relation(0);
-        assertEquals(2, relation.wanting(11));
-        relation.wish = 2;
-        assertEquals(2, relation.wanting(500));
-        relation.closeWish(500);
-        assertEquals(-1, relation.wanting(504));
-        assertEquals(101, relation.wanting(505));
+        for (long seed = -5; seed < 5; seed++) {
+            long town = seed;
+            assertEquals(3, java.util.stream.IntStream.range(0, 3).map(line -> Want.of(town, line, 9).asker()).distinct().count());
+        }
+
+        Relation.Favor favor = new Relation(0).favor(0);
+        assertEquals(2, favor.wanting(11));
+        favor.turn = 2;
+        assertEquals(2, favor.wanting(500));
+        favor.close(500);
+        assertEquals(-1, favor.wanting(504));
+        assertEquals(101, favor.wanting(505));
+        // 다음 줄은 이틀 어긋나 바뀐다
+        Relation.Favor other = new Relation(0).favor(1);
+        other.close(502);
+        assertEquals(-1, other.wanting(502));
+        assertEquals(101, other.wanting(503));
     }
 }

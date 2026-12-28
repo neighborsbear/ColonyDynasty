@@ -442,49 +442,65 @@ public class WorldGameTests {
         String id = land.id.toString();
         Relation relation = land.relation(me);
         relation.opinion = 0;
+        Relation.Favor favor = relation.favor(0);
+        String post = "wish:" + id + ":0";
         s.player().getInventory().clearContent();
 
         // 물품: 다 모아야 끝나고, 끝내면 이번 차례에는 새로 바라지 않는다
-        relation.wish = turn(land, w -> w.kind() == Want.Kind.GOODS);
-        Want want = Want.of(land.seed, relation.wish);
-        press(s, "world", id, "wish_grant", "");
-        s.check(relation.wish >= 0 && relation.opinion == 0, "Granted without the goods");
+        favor.turn = turn(land, w -> w.kind() == Want.Kind.GOODS);
+        Want want = Want.of(land.seed, 0, favor.turn);
+        press(s, "world", post, "wish_grant", "");
+        s.check(favor.turn >= 0 && relation.opinion == 0, "Granted without the goods");
         Item item = BuiltInRegistries.ITEM.get(Ids.of("minecraft", want.name()));
         for (int i = 0; i < want.count(); i++) {
             s.player().getInventory().add(new ItemStack(item));
         }
         Relation saved = WorldData.load(world(s).save(new CompoundTag())).lands.get(land.id).relation(me);
-        s.check(saved.wish == relation.wish, "The wish was not saved");
-        press(s, "world", id, "wish_grant", "");
-        s.check(relation.wish < 0 && count(s, item) == 0 && count(s, Items.EMERALD) == Want.Kind.GOODS.emeralds && relation.opinion == Want.Kind.GOODS.opinion, "The goods were not taken or paid");
-        press(s, "world", id, "wish", "");
-        s.check(relation.wish < 0, "They want something again at once");
-        relation.wished = -1;
-        press(s, "world", id, "wish", "");
-        s.check(relation.wish >= 0, "The wish was not accepted");
-        press(s, "world", id, "wish_drop", "");
-        s.check(relation.wish < 0 && relation.opinion == Want.Kind.GOODS.opinion, "Giving up had a price");
+        s.check(saved.favor(0).turn == favor.turn, "The wish was not saved");
+        press(s, "world", post, "wish_grant", "");
+        s.check(favor.turn < 0 && count(s, item) == 0 && count(s, Items.EMERALD) == Want.Kind.GOODS.emeralds && relation.opinion == Want.Kind.GOODS.opinion, "The goods were not taken or paid");
+        press(s, "world", post, "wish", "");
+        s.check(favor.turn < 0, "They want something again at once");
+        favor.last = -1;
+        press(s, "world", post, "wish", "");
+        s.check(favor.turn >= 0, "The wish was not accepted");
+        press(s, "world", post, "wish_drop", "");
+        s.check(favor.turn < 0 && relation.opinion == Want.Kind.GOODS.opinion, "Giving up had a price");
 
         // 장소: 그 땅에 서야 하고, 마을 바로 옆은 치지 않는다
         String biome = s.level().getBiome(s.player().blockPosition()).unwrapKey().orElseThrow().location().getPath();
-        relation.wish = turn(land, w -> w.kind() == Want.Kind.PLACE && !w.name().equals(biome));
-        Wants.look(s.player(), land, relation);
-        s.check(!relation.wishSeen, "Been there without going");
-        relation.wishSeen = true;
-        press(s, "world", id, "wish_grant", "");
-        s.check(relation.wish < 0 && !relation.wishSeen && relation.memories.contains(Relation.Memory.HELPED), "The journey was not thanked");
+        favor.turn = turn(land, w -> w.kind() == Want.Kind.PLACE && !w.name().equals(biome));
+        Wants.look(s.player(), land, 0);
+        s.check(!favor.seen, "Been there without going");
+        favor.seen = true;
+        press(s, "world", post, "wish_grant", "");
+        s.check(favor.turn < 0 && !favor.seen && relation.memories.contains(Relation.Memory.HELPED), "The journey was not thanked");
 
         // 정보: 망원경 없이는 모른다. Field Guide에 적혀 있으면 안다
-        relation.wish = turn(land, w -> w.kind() == Want.Kind.LORE);
-        press(s, "world", id, "wish_grant", "");
-        s.check(relation.wish >= 0, "Told of an animal never seen");
+        favor.turn = turn(land, w -> w.kind() == Want.Kind.LORE);
+        press(s, "world", post, "wish_grant", "");
+        s.check(favor.turn >= 0, "Told of an animal never seen");
         if (FieldGuide.loaded()) {
-            GuideTest.write(s.player(), Ids.of("minecraft", Want.of(land.seed, relation.wish).name()));
+            GuideTest.write(s.player(), Ids.of("minecraft", Want.of(land.seed, 0, favor.turn).name()));
         } else {
-            relation.wishSeen = true;
+            favor.seen = true;
         }
-        press(s, "world", id, "wish_grant", "");
-        s.check(relation.wish < 0, "The story was not told");
+        press(s, "world", post, "wish_grant", "");
+        s.check(favor.turn < 0, "The story was not told");
+
+        // 마을은 두 사람이 따로 바라고, 하나를 끝내도 다른 하나는 남는다. 옛 저장도 읽는다
+        relation.favor(1).last = -1;
+        press(s, "world", "wish:" + id + ":1", "wish", "");
+        s.check(relation.favor(1).taken() && !favor.taken(), "The second request was not accepted");
+        press(s, "world", "wish:" + id + ":2", "wish", "");
+        s.check(relation.favors.size() == 2, "A town wants more than two things");
+        CompoundTag old = world(s).save(new CompoundTag());
+        CompoundTag entry = old.getList("lands", 10).stream().map(l -> (CompoundTag) l).filter(l -> l.getUUID("id").equals(land.id)).findFirst().orElseThrow().getList("relations", 10).getCompound(0);
+        entry.remove("favors");
+        entry.putLong("wish", 7);
+        entry.putBoolean("wishSeen", true);
+        Relation.Favor read = WorldData.load(old).lands.get(land.id).relation(me).favor(0);
+        s.check(read.turn == 7 && read.seen && read.last == -1, "An old request was forgotten");
         done(s);
     }
 
@@ -519,18 +535,18 @@ public class WorldGameTests {
         Adventurer book = world(s).adventurers.get(me);
 
         // 먼 마을의 부탁은 여기서 맡되 끝내는 것은 그 마을에서 한다
-        String post = "wish:" + far.id;
+        String post = "wish:" + far.id + ":0";
         press(s, "guild", post, "wish", "");
-        s.check(far.relation(me).wish >= 0, "Could not take a request of another town");
-        far.relation(me).wish = turn(far, w -> w.kind() == Want.Kind.PLACE);
-        far.relation(me).wishSeen = true;
+        s.check(far.relation(me).favor(0).turn >= 0, "Could not take a request of another town");
+        far.relation(me).favor(0).turn = turn(far, w -> w.kind() == Want.Kind.PLACE);
+        far.relation(me).favor(0).seen = true;
         press(s, "guild", post, "wish_grant", "");
-        s.check(far.relation(me).wish >= 0, "Finished a request from afar");
+        s.check(far.relation(me).favor(0).turn >= 0, "Finished a request from afar");
 
         // 알려야 명성이 오르고, 같은 이야기는 한 번뿐이다
-        relation.wish = turn(land, w -> w.kind() == Want.Kind.PLACE);
-        relation.wishSeen = true;
-        press(s, "guild", "wish:" + land.id, "wish_grant", "");
+        relation.favor(0).turn = turn(land, w -> w.kind() == Want.Kind.PLACE);
+        relation.favor(0).seen = true;
+        press(s, "guild", "wish:" + land.id + ":0", "wish_grant", "");
         s.check(relation.helped == 1 && book.deeds == 1 && book.fame == 0, "The deed was not noted");
         Guilds.visit(s.player(), world(s));
         s.check(book.untold(Adventurer.Sight.LAND) == 1 && book.untold(Adventurer.Sight.BIOME) == 1, "The visit was not noted");
@@ -932,7 +948,7 @@ public class WorldGameTests {
 
     /** 이 이웃이 그런 것을 바라는 첫 차례. */
     private static long turn(Land land, Predicate<Want> kind) {
-        return LongStream.range(0, 2000).filter(i -> kind.test(Want.of(land.seed, i))).findFirst().orElseThrow();
+        return LongStream.range(0, 2000).filter(i -> kind.test(Want.of(land.seed, 0, i))).findFirst().orElseThrow();
     }
 
     @GameTest(template = EMPTY, batch = "worldRivals")
