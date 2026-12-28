@@ -125,7 +125,7 @@ final class WorldTour {
 
     private static Townsman folk(int slot) {
         return level().getEntitiesOfClass(Townsman.class, new AABB(new BlockPos(land.x, land.y, land.z)).inflate(120)).stream()
-                .filter(t -> !(t instanceof Soldier) && t.slot == slot).findFirst().orElseThrow();
+                .filter(t -> !(t instanceof Soldier) && t.slot == slot && land.id.equals(t.land)).findFirst().orElseThrow();
     }
 
     private static void visit(int slot) {
@@ -201,6 +201,9 @@ final class WorldTour {
             ColonyDynasty.LOGGER.info("TOUR {} the nearest village is small: {}", small ? "PASS" : "FAIL", land.scale);
             Land first = land;
             world().lands.remove(first.id);
+            // 도시로 다시 올리면 id가 달라진다. 먼저 나와 있던 사람을 두면 장부에 없는 사람과 이야기하게 된다
+            level().getEntitiesOfClass(Townsman.class, new AABB(new BlockPos(first.x, first.y, first.z)).inflate(120)).stream()
+                    .filter(t -> first.id.equals(t.land)).forEach(Townsman::discard);
             land = Lands.register(level(), first.x, first.z, Scale.CITY);
             land.plots.addAll(first.plots);
             land.searched = first.searched;
@@ -540,9 +543,11 @@ final class WorldTour {
         });
         hold(() -> new ItemStack(Items.SPYGLASS));
         aim(() -> level().getEntitiesOfClass(Axolotl.class, player().getBoundingBox().inflate(16)).stream().findFirst().orElse(null));
-        server(10, () -> player().startUsingItem(InteractionHand.MAIN_HAND));
+        // 모드는 Wants.INTERVAL마다 살핀다. 키를 누르고 있지 않으면 클라이언트가 망원경을 바로 내린다
+        client(10, () -> Minecraft.getInstance().options.keyUse.setDown(true));
+        client(50, () -> { });
         check("the spyglass found the animal", () -> land.relation(player().getUUID()).wishSeen);
-        server(5, () -> player().stopUsingItem());
+        client(5, () -> Minecraft.getInstance().options.keyUse.setDown(false));
         visit(1);
         server(10, () -> Board.openFolk(player(), folk(1)));
         select(1);
