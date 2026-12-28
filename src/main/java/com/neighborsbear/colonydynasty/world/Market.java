@@ -123,7 +123,7 @@ public final class Market {
         return stock.offers;
     }
 
-    /** 특산품은 싸게 팔고, 모자란 물건은 비싸게 산다. */
+    /** 특산품은 싸게 팔고, 모자란 물건은 비싸게 산다. 사는 값은 가장 가까운 산지가 멀수록 비싸다. */
     private static MerchantOffers goods(MinecraftServer server, Land land) {
         MerchantOffers offers = new MerchantOffers();
         for (Goods.Specialty good : Goods.made(server, land)) {
@@ -131,7 +131,7 @@ public final class Market {
         }
         boolean lack = true;
         for (Goods.Specialty good : Goods.wanted(server, land)) {
-            offers.add(Offers.of(good.lot().copy(), Goods.gold(good.value() * (lack ? 3.5 : 1.5)), lack ? 12 : 4));
+            offers.add(Offers.of(good.lot().copy(), Goods.gold(Goods.price(server, land, good, lack)), lack ? 12 : 4));
             lack = false;
         }
         offers.add(Offers.of(new ItemStack(Items.EMERALD, 5), new ItemStack(Items.GOLD_INGOT, 1), 16));

@@ -206,4 +206,17 @@ class WorldRulesTest {
         assertEquals(-1, other.wanting(502));
         assertEquals(101, other.wanting(503));
     }
+
+    /** 먼 곳의 귀한 물건일수록 비싸고, 아주 먼 곳에서 멈춘다. */
+    @Test
+    void farGoodsCostMore() {
+        for (int value : new int[]{1, 2, 5, 10}) {
+            assertTrue(Haul.price(value, true, 0, 1) > value && Haul.price(value, false, 0, 1) > value);
+            assertTrue(Haul.price(value, true, 5000, 1) > Haul.price(value, true, 1000, 1));
+            assertTrue(Haul.price(value, true, 5000, 1) > Haul.price(value, false, 5000, 1));
+            assertEquals(Haul.price(value, true, Haul.FARTHEST, 1), Haul.price(value, true, 90000, 1));
+            assertEquals(Haul.price(value, true, 0, 1), Haul.price(value, true, 9000, 0));
+        }
+        assertTrue(Haul.price(5, true, 5000, 1) / 5 > Haul.price(2, true, 5000, 1) / 2);
+    }
 }
