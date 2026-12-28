@@ -6,6 +6,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.neighborsbear.colonydynasty.ColonyDynasty;
 import com.neighborsbear.colonydynasty.core.Adventurer;
+import com.neighborsbear.colonydynasty.core.Haul;
 import com.neighborsbear.colonydynasty.core.Land;
 import com.neighborsbear.colonydynasty.platform.Ids;
 import com.neighborsbear.colonydynasty.platform.ModConfig;
@@ -52,7 +53,7 @@ public final class Goods {
      * 특산품 하나.
      *
      * @param lot    한 번에 사고파는 묶음
-     * @param value  나는 곳에서 묶음 하나의 값(금괴)
+     * @param value  나는 곳에서 묶음 하나의 값(금괴). 클수록 먼 길에서 더 많이 오른다
      * @param hidden 직접 가 보기 전에는 알려 주지 않는지
      */
     public record Specialty(String id, ItemStack lot, String kind, List<String> climate, float coldest, float hottest, int value, int weight, boolean hidden) {
@@ -291,6 +292,28 @@ public final class Goods {
             }
         }
         return pool.get(0);
+    }
+
+    /**
+     * 이 마을에서 가장 가까운 산지까지의 거리. 이 마을에서 나면 0이고, 알려진 산지가 없으면 {@link Haul#UNKNOWN}이다.
+     * 어디에서 가져왔는지는 보지 않으므로, 멀리서 사 와도 가까운 곳에서 나는 물건은 싸다.
+     */
+    public static double source(MinecraftServer server, Land land, Specialty good) {
+        CompoundTag same = plain(server, good);
+        return List.copyOf(WorldData.get(server).lands.values()).stream()
+                .filter(other -> !other.ruined && other.dimension.equals(land.dimension))
+                .filter(other -> made(server, other).stream().anyMatch(s -> s.id.equals(good.id) || s.lot.is(good.lot.getItem()) && plain(server, s).equals(same)))
+                .mapToDouble(other -> other.distance(land.x, land.z)).min().orElse(Haul.UNKNOWN);
+    }
+
+    /** 묶음의 수를 뺀 물건 자체. 이름이 다른 특산품이라도 같은 물건이면 같다. */
+    private static CompoundTag plain(MinecraftServer server, Specialty good) {
+        return StackData.save(server.registryAccess(), good.lot.copyWithCount(1));
+    }
+
+    /** 이 마을이 그 특산품 한 묶음을 사들이는 값(금괴). */
+    public static double price(MinecraftServer server, Land land, Specialty good, boolean lack) {
+        return Haul.price(good.value, lack, source(server, land, good), ModConfig.goodsDistance());
     }
 
     /** 먼 곳에서 가져온 아무 특산품. 없으면 null. */

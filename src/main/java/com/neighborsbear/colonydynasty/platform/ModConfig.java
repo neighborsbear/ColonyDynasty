@@ -69,6 +69,7 @@ public final class ModConfig {
     private static final ForgeConfigSpec.BooleanValue START_ADVENTURER = BUILDER.comment("Players who join for the first time start as adventurers, as if they had signed up at a guild. Off: anyone can still sign up at a guild for free.").define("adventurers.start", false);
 
     private static final ForgeConfigSpec.ConfigValue<List<? extends String>> EXTRA_GOODS = BUILDER.comment("More specialties of neighbors, one per line: item or #item tag, climate, price in gold. Climate is any, cold, mild, hot, a biome or a #biome tag. Example: \"minecraft:honey_bottle, mild, 3\". Data packs can say more: data/<name>/colonydynasty/specialties/<good>.json").defineList("goods.extra", List.of(), line -> line instanceof String);
+    private static final ForgeConfigSpec.DoubleValue GOODS_DISTANCE = BUILDER.comment("How much the distance to the nearest town that makes a specialty raises what other towns pay for it. Precious goods rise faster. 0: distance does not matter.").defineInRange("goods.distance", 1.0, 0.0, 10.0);
 
     private static final ForgeConfigSpec.BooleanValue PHOTO_REACTIONS = BUILDER.comment("With Caught on Camera: people notice when they are photographed up close, answer according to their opinion of the player, and sometimes ask for a photo.").define("photos.reactions", true);
     private static final ForgeConfigSpec.IntValue PHOTO_DISTANCE = BUILDER.comment("Blocks within which people can notice that they are photographed. They must see the photographer: the farther away, the more directly they have to be looking. Crouching halves this distance.").defineInRange("photos.noticeDistance", 12, 1, 64);
@@ -211,6 +212,10 @@ public final class ModConfig {
 
     public static void setStartAdventurer(boolean value) {
         START_ADVENTURER.set(value);
+    }
+
+    public static double goodsDistance() {
+        return GOODS_DISTANCE.get();
     }
 
     public static List<? extends String> extraGoods() {

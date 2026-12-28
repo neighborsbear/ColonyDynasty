@@ -679,6 +679,24 @@ public class WorldGameTests {
                 s.check(Goods.made(server, town).size() == 1, "A missing specialty was not skipped");
             }
         }
+        // 값은 가장 가까운 산지를 따른다. 더 가까운 곳에서 나기 시작하면 내려가고, 폐허가 되면 다시 오른다
+        world(s).lands.values().removeIf(l -> l != land && l != old);
+        world(s).lands.values().forEach(l -> l.goods.remove(honey));
+        Goods.Specialty jar = Goods.all(server).get(honey);
+        double unknown = Goods.price(server, land, jar, true);
+        Land distant = land(s, 900 + 9000, Scale.TOWN);
+        Goods.made(server, distant);
+        distant.goods.clear();
+        distant.goods.add(honey);
+        double dear = Goods.price(server, land, jar, true);
+        Land near = land(s, 900 + 600, Scale.TOWN);
+        Goods.made(server, near);
+        near.goods.clear();
+        near.goods.add(honey);
+        double cheap = Goods.price(server, land, jar, true);
+        near.ruined = true;
+        s.check(Goods.source(server, land, jar) == 9000 && dear > unknown && unknown > cheap && Goods.price(server, land, jar, true) == dear, "Distance was ignored: " + dear + " " + unknown + " " + cheap);
+        near.ruined = false;
         s.check(swords == 0 && honeys > 0, "Climate was ignored: " + swords + " " + honeys);
         WorldData copy = WorldData.load(world(s).save(new CompoundTag()));
         s.check(copy.goods.equals(world(s).goods) && copy.goods.size() == 2 && copy.lands.get(land.id).goods.equals(land.goods) && copy.lands.get(old.id).settledGoods && !copy.lands.get(land.id).settledGoods, "The specialties were forgotten");
