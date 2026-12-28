@@ -205,10 +205,10 @@ public final class Realm {
             case REFUSE -> petition == null ? hidden : null;
             case APPOINT -> !member || minister(colony, target) ? hidden : rebel ? why("rebellion") : null;
             case DISMISS -> minister(colony, target) ? null : hidden;
-            case SUCCESSOR -> !member || throne == null || target.equals(throne.successor) ? hidden : !eligible(data, target, throne) ? why("not_eligible")
+            case SUCCESSOR -> !ModConfig.playerKings() || !member || throne == null || target.equals(throne.successor) ? hidden : !eligible(data, target, throne) ? why("not_eligible")
                     : rebel ? why("rebellion") : !mortal(data, actor) ? why("undying") : null;
             case UNNAME -> throne != null && target.equals(throne.successor) ? null : hidden;
-            case ABDICATE -> !member || throne == null ? hidden : throne.rebellion != null ? why("rebellion") : !eligible(data, target, throne) ? why("not_eligible")
+            case ABDICATE -> !ModConfig.playerKings() || !member || throne == null ? hidden : throne.rebellion != null ? why("rebellion") : !eligible(data, target, throne) ? why("not_eligible")
                     : online(server, target) == null ? why("away") : ownsColony(online(server, target), colony) ? why("owns_colony") : null;
             case BANISH -> !member ? hidden : rebel ? why("rebellion") : null;
             case ASSASSINATE -> hidden;
@@ -468,6 +468,14 @@ public final class Realm {
 
     // ---- 왕위 ----
 
+    /** 플레이어가 정착지를 세워도 되는지. 설정으로 막혀 있으면 이유를 알린다. */
+    public static boolean mayFound(ServerPlayer player) {
+        if (!ModConfig.playerFounding()) {
+            player.sendSystemMessage(why("no_colonies").copy().withStyle(ChatFormatting.RED));
+        }
+        return ModConfig.playerFounding();
+    }
+
     /** 플레이어 rising을 왕으로 세운다. 물러난 왕은 평화롭게 물러났으면 대신이, 쫓겨났으면 시민이 된다. */
     public static House enthrone(DynastyData data, IColony colony, House throne, ServerPlayer rising, boolean violent) {
         IPermissions permissions = colony.getPermissions();
@@ -491,6 +499,9 @@ public final class Realm {
 
     /** 수명이 다한 왕에게 정해 둔 후계 플레이어가 있으면 왕위를 넘긴다. 그 사람이 접속해 있지 않으면 왕이 다음 삶에서도 왕이다. */
     static void inherit(DynastyData data, ServerPlayer king) {
+        if (!ModConfig.playerKings()) {
+            return;
+        }
         for (IColony colony : List.copyOf(IColonyManager.getInstance().getAllColonies())) {
             if (DynastyService.level(colony) == null || !isKing(king, colony)) {
                 continue;

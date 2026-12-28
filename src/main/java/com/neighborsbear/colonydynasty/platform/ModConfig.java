@@ -44,6 +44,9 @@ public final class ModConfig {
     private static final ForgeConfigSpec.BooleanValue ASSASSINATION = BUILDER.comment("Let players of one colony have each other's character assassinated. Only characters with a lifespan can die, and only while both players are online.").define("realm.assassination", false);
     private static final ForgeConfigSpec.BooleanValue PLAYER_WARS = BUILDER.comment("Let kings challenge each other to a war. It starts only when the other king accepts the stakes.").define("realm.playerWars", true);
 
+    private static final ForgeConfigSpec.BooleanValue PLAYER_FOUNDING = BUILDER.comment("Let players found new colonies. Existing colonies stay as they are, and operators can still use the MineColonies commands.").define("realm.playerFounding", true);
+    private static final ForgeConfigSpec.BooleanValue PLAYER_KINGS = BUILDER.comment("Let players become the ruler of a place that already exists. Off: no throne by abdication, succession or rebellion, and no neighbor by inheritance, plot or war. Players can still live there and rise up to noble or minister. Players who already rule stay rulers. Founding a colony has its own option.").define("realm.playerKings", true);
+
     private static final ForgeConfigSpec.BooleanValue LANDS = BUILDER.comment("Turn vanilla villages into neighbors ruled by NPCs that grow on their own. Their villagers are replaced.").define("lands.enabled", true);
     private static final ForgeConfigSpec.BooleanValue LAND_BUILDINGS = BUILDER.comment("Let neighbors put up MineColonies buildings while a player is near.").define("lands.buildings", true);
     private static final ForgeConfigSpec.IntValue SAFE_DISTANCE = whole("lands.safeDistance", "Blocks around the world spawn and player colonies in which only small neighbors are found. Empires are found only beyond 2.5 times this distance.", 1500);
@@ -135,7 +138,7 @@ public final class ModConfig {
     }
 
     public static boolean rebellion() {
-        return REBELLION.get();
+        return REBELLION.get() && playerKings();
     }
 
     public static void setRebellion(boolean value) {
@@ -160,6 +163,24 @@ public final class ModConfig {
 
     public static boolean playerWars() {
         return PLAYER_WARS.get();
+    }
+
+    /** 플레이어가 새 정착지를 세울 수 있는지. */
+    public static boolean playerFounding() {
+        return PLAYER_FOUNDING.get();
+    }
+
+    public static void setPlayerFounding(boolean value) {
+        PLAYER_FOUNDING.set(value);
+    }
+
+    /** 플레이어가 이미 있는 정착지나 이웃의 왕이 될 수 있는지. */
+    public static boolean playerKings() {
+        return PLAYER_KINGS.get();
+    }
+
+    public static void setPlayerKings(boolean value) {
+        PLAYER_KINGS.set(value);
     }
 
     public static boolean travelers() {

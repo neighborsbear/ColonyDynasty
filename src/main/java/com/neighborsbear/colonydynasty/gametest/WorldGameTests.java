@@ -184,6 +184,12 @@ public class WorldGameTests {
                 war.score = Math.max(war.score, 60);
             }
             s.check(war.fallen, "The weak neighbor did not fall");
+            if (choice.equals("annex") || choice.equals("tribute")) {
+                ModConfig.setPlayerKings(false);
+                press(s, "world", enemy.id.toString(), choice, "");
+                ModConfig.setPlayerKings(true);
+                s.check(enemy.owner == null && enemy.relation(me).war == war, "Kept a neighbor although it is turned off");
+            }
             press(s, "world", enemy.id.toString(), choice, "");
             s.check(enemy.relation(me).war == null, "The war did not end after " + choice);
             boolean right = switch (choice) {
@@ -250,6 +256,12 @@ public class WorldGameTests {
         press(s, "life", "home", "inherit", "");
         s.check(land.owner == null, "Inherited without trust");
         land.relation(me).opinion = 80;
+        // 이웃을 다스리지 못하게 막아 두면 물려받지도 빼앗지도 못한다
+        ModConfig.setPlayerKings(false);
+        press(s, "life", "home", "inherit", "");
+        press(s, "life", "home", "plot", "");
+        ModConfig.setPlayerKings(true);
+        s.check(land.owner == null && world(s).homes.get(me) == home, "Took over a neighbor although it is turned off");
         press(s, "life", "home", "inherit", "");
         s.check(me.equals(land.owner) && world(s).homes.isEmpty(), "Did not inherit");
         done(s);
@@ -494,6 +506,10 @@ public class WorldGameTests {
         mine.owner = me;
         Land theirs = land(s, 3600, Scale.TOWN);
         theirs.owner = foe;
+        ModConfig.setPlayerKings(false);
+        press(s, "world", row, "challenge_land", "");
+        ModConfig.setPlayerKings(true);
+        s.check(world(s).rivalries.isEmpty(), "Challenged for a neighbor although it is turned off");
         press(s, "world", row, "challenge_land", "");
         int prestige = s.house().prestige;
         Rivals.award(s.level().getServer(), world(s).rivalries.get(0), me);
