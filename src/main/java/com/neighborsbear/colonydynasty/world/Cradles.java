@@ -108,10 +108,9 @@ public final class Cradles {
         player.connection.send(new ClientboundSetPassengersPacket(player));
     }
 
-    /** 안아 들 만큼 어린 플레이어인지. 배우는 시기의 앞 절반까지다. */
+    /** 안아 들 만큼 어린 플레이어인지. 아기 시절, 배우기 전까지만이다. */
     static boolean small(Person person) {
-        int stage = person.stage(Math.max(1, ModConfig.youthDays()) * Life.DAY);
-        return stage == 1 || stage == 2;
+        return !person.adult && person.youth == null;
     }
 
     /** holder가 child를 안을 수 없는 이유. 안을 수 있으면 null. */

@@ -78,9 +78,9 @@ public final class Guilds {
                 || !Nations.colonies(player.server, id).isEmpty() || WorldData.get(player.server).lands.values().stream().anyMatch(l -> id.equals(l.owner));
     }
 
-    /** 지금 모험가인지. */
+    /** 지금 모험가인지. 어디에 살든 이름을 올리고 활동한다. */
     public static boolean member(ServerPlayer player) {
-        return of(player).since >= 0 && !settled(player);
+        return of(player).since >= 0;
     }
 
     static Renown renown(ServerPlayer player) {
@@ -152,6 +152,10 @@ public final class Guilds {
         if (player.getUUID().equals(land.owner)) {
             return null;
         }
+        Residence home = Residents.home(player);
+        if (home != null && home.land.equals(land.id)) {
+            return null; // 이미 그 마을에 산다
+        }
         Relation relation = land.relation(player.getUUID());
         if (land.ruined || relation.hostile() || !member(player)) {
             return null;
@@ -194,10 +198,9 @@ public final class Guilds {
     static List<Act> acts(ServerPlayer player) {
         List<Act> acts = new ArrayList<>();
         Adventurer me = of(player);
-        boolean settled = settled(player);
         if (me.since < 0) {
-            acts.add(Act.of("enlist", Act.need(!settled, "other_home")));
-        } else if (!settled) {
+            acts.add(Act.of("enlist", null));
+        } else {
             acts.add(Act.of("report", Act.need(me.deeds > 0 || !me.untold.isEmpty() || !photos(player, me).isEmpty() || !maps(player, me).isEmpty(), "no_news")));
         }
         acts.add(Act.of("lodge", null));
@@ -282,7 +285,7 @@ public final class Guilds {
             lines.add(text("guild_how"));
             return lines;
         }
-        lines.add(text(settled(player) ? "adventurer_rest" : "adventurer", Component.translatable("renown.colonydynasty." + me.renown().key())));
+        lines.add(text("adventurer", Component.translatable("renown.colonydynasty." + me.renown().key())));
         lines.add(text("fame", me.fame).copy().withStyle(ChatFormatting.GRAY));
         int photos = photos(player, me).size();
         if (me.deeds > 0) {

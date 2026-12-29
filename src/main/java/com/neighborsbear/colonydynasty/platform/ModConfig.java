@@ -100,7 +100,7 @@ public final class ModConfig {
     private static final ForgeConfigSpec.IntValue PHOTO_DAYS = BUILDER.comment("Days after which that count starts again.").defineInRange("photos.days", 3, 1, 1000);
 
     private static final ForgeConfigSpec.IntValue NATION = whole("nation.holdings", "Colonies and conquered neighbors needed to found a nation.", 3);
-    private static final ForgeConfigSpec.IntValue VOYAGES = whole("voyages.max", "Citizens of one colony that may be away on expeditions at the same time.", 3);
+    private static final ForgeConfigSpec.IntValue VOYAGES = whole("voyages.limit", "Expeditions of one colony that may be under way at the same time. 0 means no limit.", 0);
 
     private static final ForgeConfigSpec.BooleanValue TRAVELERS = BUILDER.comment("Show caravans and ships on their way while a player is near.").define("voyages.visible", true);
 
@@ -267,6 +267,15 @@ public final class ModConfig {
 
     public static boolean startAdventurer() {
         return START_ADVENTURER.get();
+    }
+
+    /** 시작 왕국 설정을 한꺼번에 쓴다. 새 월드를 만들 때만 적용된다. */
+    public static void saveStart(boolean kingdom, Scale scale, int border, boolean protection) {
+        START_KINGDOM.set(kingdom);
+        START_SCALE.set(scale);
+        START_BORDER.set(border);
+        START_PROTECTION.set(protection);
+        SPEC.save();
     }
 
     public static void setStartAdventurer(boolean value) {

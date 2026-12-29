@@ -31,6 +31,8 @@ public final class SettingsScreen extends BaseScreen {
     private int spread = (int) Math.round(ModConfig.lifeSpread() * 100);
     private int row;
     private final List<Label> labels = new ArrayList<>();
+    /** 시작 왕국 설정 화면. 나갔다 들어와도 고치던 값이 남도록 한 번 만든 것을 계속 쓴다. */
+    private StartSettingsScreen start;
 
     private record Label(Component text, int y) {
     }
@@ -57,6 +59,13 @@ public final class SettingsScreen extends BaseScreen {
         option("everyone", yes(everyoneAges), () -> everyoneAges = !everyoneAges);
         option("final", yes(deathIsFinal), () -> deathIsFinal = !deathIsFinal);
         option("mca", yes(mcaVillagers), () -> mcaVillagers = !mcaVillagers);
+        addRenderableWidget(Button.builder(Component.translatable("gui.colonydynasty.settings.start_open"), button -> {
+            if (start == null) {
+                start = new StartSettingsScreen(this);
+            }
+            minecraft.setScreen(start);
+        }).bounds((width - WIDTH) / 2, row, WIDTH, 20).build());
+        row += 22;
         addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> {
             save();
             onClose();

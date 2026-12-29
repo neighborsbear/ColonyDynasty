@@ -144,8 +144,7 @@ public final class Texts {
 
     /** 성별과, 태어나서 지금까지 산 날. */
     static Component sexAndAge(DynastyState state, Person person) {
-        int stage = person.stage(Math.max(1, ModConfig.youthDays()) * Life.DAY);
-        String key = !person.alive ? "deceased" : stage == 1 ? "baby" : stage != 0 ? "child" : Life.elder(person, ModConfig.citizenDays(), ModConfig.lifeSpread()) ? "elder" : "adult";
+        String key = !person.alive ? "deceased" : !person.adult ? (person.youth == null ? "baby" : "child") : Life.elder(person, ModConfig.citizenDays(), ModConfig.lifeSpread()) ? "elder" : "adult";
         return text("sex_age", text(person.female ? "female" : "male"), person.days(state.now), text(key));
     }
 

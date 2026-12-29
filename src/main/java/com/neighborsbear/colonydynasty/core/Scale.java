@@ -11,6 +11,11 @@ public enum Scale {
     REALM(400, 15, 22, 0.18),
     EMPIRE(1200, 20, 30, 0.20);
 
+    /** 다음 규모. 제국이면 그대로다. */
+    public Scale next() {
+        return ordinal() + 1 < values().length ? values()[ordinal() + 1] : this;
+    }
+
     /** 살 수 있는 최대 인구. */
     public final int people;
     /** 다 자랐을 때의 건물 수. */

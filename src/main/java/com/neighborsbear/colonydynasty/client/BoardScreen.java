@@ -38,6 +38,16 @@ public final class BoardScreen extends BaseScreen {
     private Component said;
     private EditBox input;
     private int scroll;
+    /** 설명 글을 몇 줄째부터 보이는지. 다른 줄이나 탭을 고르면 처음으로 돌아간다. */
+    private int detailScroll;
+    /** 마지막으로 그린 마우스 자리. 1.20.1의 휠 입력은 자리를 주지 않아 여기서 기억한다. */
+    private int pointerX = -1;
+    private int pointerY = -1;
+    /** 설명 글 자리의 범위. 휠이 여기 있을 때만 글을 넘긴다. */
+    private int detailLeft;
+    private int detailTop;
+    private int detailRight;
+    private int detailBottom;
     private int page;
     private int left;
     private int top;
@@ -54,6 +64,7 @@ public final class BoardScreen extends BaseScreen {
         }
         if (!same || !view.getString("selected").equals(tag.getString("selected"))) {
             page = 0;
+            detailScroll = 0;
         }
         view = tag;
         said = tag.contains("said") ? Net.read(tag.getString("said")) : null;
@@ -176,6 +187,8 @@ public final class BoardScreen extends BaseScreen {
 
     @Override
     protected void drawBack(GuiGraphics g, int mouseX, int mouseY) {
+        pointerX = mouseX;
+        pointerY = mouseY;
         Paper.panel(g, left, top, WIDTH, HEIGHT);
         List<Component> header = ClientViews.lines(view, "header");
         for (int i = 0; i < Math.min(2, header.size()); i++) {
@@ -215,6 +228,8 @@ public final class BoardScreen extends BaseScreen {
         // 답은 늘 보이도록 자리를 먼저 남긴다
         List<FormattedCharSequence> answer = said == null ? List.of() : font.split(said, left + WIDTH - 10 - x);
         int room = bottom - Math.min(3, answer.size()) * 10 - (answer.isEmpty() ? 0 : 2);
+        // 줄마다 어디에 그릴지 먼저 모아, 휠로 넘긴 만큼 건너뛰고 그린다
+        List<Piece> pieces = new ArrayList<>();
         boolean first = true;
         for (Component line : ClientViews.lines(view, "lines")) {
             // 초상화 밑으로 내려오면 온 너비를 쓴다
@@ -222,16 +237,38 @@ public final class BoardScreen extends BaseScreen {
             int at = under ? x : beside;
             y = under && body != null ? Math.max(y, start + TALL + 3) : y;
             for (FormattedCharSequence part : font.split(line, left + WIDTH - 10 - at)) {
-                if (y + 9 <= room) {
-                    g.drawString(font, dark(part), at, y, first ? Paper.INK : Paper.SOFT_INK, false);
-                    y += 10;
-                }
+                pieces.add(new Piece(part, at, y, first));
+                y += 10;
             }
             first = false;
+        }
+        detailScroll = Math.max(0, Math.min(detailScroll, pieces.size() - 1));
+        detailLeft = x;
+        detailTop = start;
+        detailRight = left + WIDTH - 8;
+        detailBottom = room;
+        int shift = pieces.isEmpty() ? 0 : pieces.get(detailScroll).y - pieces.get(0).y;
+        for (int i = detailScroll; i < pieces.size(); i++) {
+            Piece piece = pieces.get(i);
+            if (piece.y - shift + 9 > room) {
+                break;
+            }
+            g.drawString(font, dark(piece.text), piece.x, piece.y - shift, piece.first ? Paper.INK : Paper.SOFT_INK, false);
+        }
+        // 더 있으면 화살표로 알린다
+        if (!pieces.isEmpty() && pieces.get(pieces.size() - 1).y - shift + 9 > room) {
+            g.drawString(font, "▼", left + WIDTH - 14, room - 9, Paper.SOFT_INK, false);
+        }
+        if (detailScroll > 0) {
+            g.drawString(font, "▲", left + WIDTH - 14, start, Paper.SOFT_INK, false);
         }
         for (int i = 0; i < Math.min(3, answer.size()); i++) {
             g.drawString(font, dark(answer.get(i)), x, room + 2 + i * 10, Paper.INK, false);
         }
+    }
+
+    /** 설명 글 한 줄 조각과 그릴 자리. */
+    private record Piece(FormattedCharSequence text, int x, int y, boolean first) {
     }
 
     /** 채팅에 맞춘 밝은 글자색을 양피지에서 읽히도록 어둡게 한다. */
@@ -315,6 +352,11 @@ public final class BoardScreen extends BaseScreen {
 
     @Override
     public boolean scrolled(double amount) {
+        if (!feed() && pointerX >= detailLeft && pointerX < detailRight && pointerY >= detailTop && pointerY < detailBottom) {
+            // 설명 글 위의 휠은 글을 한 줄씩 넘긴다. 목록은 그대로다
+            detailScroll = Math.max(0, detailScroll - (int) Math.signum(amount));
+            return true;
+        }
         int step = (int) Math.signum(amount) * (feed() ? 3 : 1);
         scroll = Math.max(0, feed() ? scroll - step : Math.min(Math.max(0, rows().size() - ROWS), scroll - step));
         return true;

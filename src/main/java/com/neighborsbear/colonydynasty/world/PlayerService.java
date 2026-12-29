@@ -205,7 +205,7 @@ public final class PlayerService {
         if (citizen != null) {
             replace(player, data, colony, citizen);
         } else {
-            McaBridge.wear(player, Looks.of(data, level, now), stage(now));
+            McaBridge.wear(player, Looks.of(data, level, now), grown(now, data.state.now));
         }
         refresh(player);
         player.setHealth(player.getMaxHealth());
@@ -221,7 +221,7 @@ public final class PlayerService {
     private static void replace(ServerPlayer player, DynastyData data, IColony colony, ICitizenData citizen) {
         ServerLevel home = DynastyService.level(colony);
         BlockPos pos = citizen.getEntity().map(LivingEntity::blockPosition).orElse(citizen.getLastPosition());
-        McaBridge.wear(player, Looks.of(data, home, citizen), stage(Citizens.person(data, citizen)));
+        McaBridge.wear(player, Looks.of(data, home, citizen), grown(Citizens.person(data, citizen), data.state.now));
         Skills.take(Citizens.person(data, citizen), citizen);
         Citizens.remove(citizen, home, pos);
         player.stopRiding();
@@ -321,6 +321,7 @@ public final class PlayerService {
 
     /** 서버가 꺼졌다. 싱글플레이에서는 다음에 다른 월드를 열 수 있다. */
     public static void clear() {
+        Trade.clear();
         Followers.clear();
         Whims.clear();
         Skills.clear();
@@ -421,15 +422,50 @@ public final class PlayerService {
         }
     }
 
-    /** 자란 정도: 0은 어른, 1은 아기, 2와 3은 배우는 아이. */
-    static int stage(Person person) {
-        return person.stage(Math.max(1, ModConfig.youthDays()) * Life.DAY);
+    /** 자란 정도(1이면 어른). 아기는 하루 동안 0.25까지, 배우는 동안 0.25에서 1로 자란다. 1/40 단위로 내린다. */
+    static double grown(Person person, long now) {
+        if (person.adult) {
+            return 1;
+        }
+        long total = Math.max(1, ModConfig.youthDays()) * Life.DAY;
+        double value;
+        if (person.youth == null) {
+            person.days(now); // 태어난 때를 정한다
+            value = 0.25 * Math.min(1, Math.max(0, now - person.born) / (double) Life.DAY);
+        } else {
+            value = 0.25 + 0.75 * person.youth.time / (double) total;
+        }
+        return Math.min(0.999, Math.floor(value * 40) / 40);
+    }
+
+    /** 잠으로 건너뛴 시간(틱)만큼 접속한 아이가 자란다. 배우는 아이는 배우기가 진행되고, 아기는 태어난 때가 당겨진다. */
+    public static void slept(MinecraftServer server, long skipped) {
+        if (skipped <= 0) {
+            return;
+        }
+        DynastyData data = DynastyData.get(server);
+        for (ServerPlayer player : List.copyOf(server.getPlayerList().getPlayers())) {
+            Person person = data.played(player.getUUID());
+            if (person == null || person.adult) {
+                continue;
+            }
+            data.setDirty();
+            if (person.youth == null) {
+                person.days(data.state.now);
+                person.born -= skipped;
+            } else {
+                Schooling.self(data, person, skipped);
+                if (person.adult) {
+                    grewUp(data, player, person);
+                }
+            }
+        }
     }
 
     /** 플레이어를 늘 MCA의 모습으로 보이게 하고, 아이면 자란 만큼 작게 보이게 한다. */
     private static void show(DynastyData data, ServerPlayer player, Person person) {
-        int stage = person == null ? 0 : stage(person);
-        if (McaBridge.shown(player, stage)) {
+        double grown = person == null ? 1 : grown(person, data.state.now);
+        if (McaBridge.shown(player, grown)) {
             return;
         }
         CompoundTag look = null;
@@ -439,7 +475,7 @@ public final class PlayerService {
             }
             look = person != null ? Looks.of(data, player.serverLevel(), person) : McaBridge.newLook(player.serverLevel(), false, null, null);
         }
-        McaBridge.wear(player, look, stage);
+        McaBridge.wear(player, look, grown);
     }
 
     /** 빙의한 아이에게 교육 탭을 알린다. 누르면 교육 탭이 열린다. */
@@ -457,16 +493,22 @@ public final class PlayerService {
             }
             person.youth = new Youth();
             askToLearn(player);
+            player.stopRiding(); // 안겨 있었다면 이제 배우는 아이라 내려온다
         }
         Schooling.self(data, person, INTERVAL);
         if (person.adult) {
-            SocialService.grownUp(data, person);
-            CompoundTag grown = Looks.dress(player.serverLevel(), Looks.of(data, player.serverLevel(), person), person.female, "minecraft:none");
-            data.looks.put(person.id, grown);
-            McaBridge.wear(player, grown, 0);
-            refresh(player);
-            Body.title(player, Component.literal(person.name), Component.translatable("message.colonydynasty.you_grew_up", Texts.epithet(person.epithet)));
+            grewUp(data, player, person);
         }
+    }
+
+    /** 어른이 되었다: 사회적 자리를 정하고, 어른의 모습으로 바꾸고, 알린다. */
+    private static void grewUp(DynastyData data, ServerPlayer player, Person person) {
+        SocialService.grownUp(data, person);
+        CompoundTag look = Looks.dress(player.serverLevel(), Looks.of(data, player.serverLevel(), person), person.female, "minecraft:none");
+        data.looks.put(person.id, look);
+        McaBridge.wear(player, look, 1);
+        refresh(player);
+        Body.title(player, Component.literal(person.name), Component.translatable("message.colonydynasty.you_grew_up", Texts.epithet(person.epithet)));
     }
 
     /** 정착지 밖의 아이, 곧 플레이어끼리 낳은 아이가 자란다. */

@@ -1243,6 +1243,8 @@ public class DynastyGameTests {
 
             // 배울 재능을 정하면 스승 버튼이 나오고, 스승을 정하기 전에는 혼자 배우기 버튼이 없다
             next.youth.lesson = Aptitude.WIT;
+            // 배우는 아이는 안기지 않는다
+            s.check(SocialService.obstacle(s.data, s.player, child, Deed.HOLD).getString().isEmpty(), "A learning child can be held");
             var offered = Schooling.acts(s.data, s.player, s.colony, next);
             s.check(offered.stream().anyMatch(a -> a.key().startsWith("lesson/")), "No lesson can be chosen");
             s.check(offered.stream().anyMatch(a -> a.key().equals("tutor/" + first.id)), "The old body is not offered as a tutor");
@@ -1341,7 +1343,7 @@ public class DynastyGameTests {
         Scene s = scene(helper);
         s.ok(PlayerService.found(s.player, "Wren", false, true));
         Person me = s.data.played(s.player.getUUID());
-        McaBridge.wear(s.player, McaBridge.withTrait(s.level, McaBridge.newLook(s.level, false, null, null), "infertile"), 0);
+        McaBridge.wear(s.player, McaBridge.withTrait(s.level, McaBridge.newLook(s.level, false, null, null), "infertile"), 1);
         s.data.looks.put(me.id, McaBridge.withTrait(s.level, McaBridge.newLook(s.level, false, null, null), "infertile"));
         s.check(McaBridge.traits(McaBridge.playerLook(s.player)).contains("infertile"), "The player is not infertile to begin with");
         for (boolean child : new boolean[]{false, true}) {

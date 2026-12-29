@@ -533,14 +533,12 @@ public class WorldGameTests {
         tavern.level = 1;
         land.plots.add(tavern);
 
-        // 정착지의 왕은 모험가가 될 수 없지만 묵을 수는 있다
+        // 어디에 살든, 왕이든 이름을 올릴 수 있다. 묵는 것도 된다
         press(s, "guild", "guild", "enlist", "");
-        s.check(!Guilds.member(s.player()), "A king became an adventurer");
+        s.check(Guilds.member(s.player()), "A king could not sign up");
         press(s, "guild", "guild", "lodge", "");
         s.check(at.equals(s.player().getRespawnPosition()), "Could not stay at the guild");
         s.colony().getPermissions().setOwner(FakePlayerFactory.get(s.level(), new GameProfile(UUID.randomUUID(), "Other")));
-        press(s, "guild", "guild", "enlist", "");
-        s.check(Guilds.member(s.player()), "Could not sign up");
         Adventurer book = world(s).adventurers.get(me);
 
         // 먼 마을의 부탁은 여기서 맡되 끝내는 것은 그 마을에서 한다
@@ -580,7 +578,7 @@ public class WorldGameTests {
         book.fame = Adventurer.Renown.TRUSTED.fame;
         press(s, "world", id, "join_called", "");
         Residence home = world(s).homes.get(me);
-        s.check(home != null && home.place() == Residence.Place.RESIDENT && !Guilds.member(s.player()), "The call was not answered");
+        s.check(home != null && home.place() == Residence.Place.RESIDENT && Guilds.member(s.player()), "The call was not answered");
         press(s, "world", id, "move_out", "");
         s.check(Guilds.member(s.player()) && book.fame == Adventurer.Renown.TRUSTED.fame, "Leaving cost the good name");
 
@@ -1268,9 +1266,11 @@ public class WorldGameTests {
         s.player().getInventory().add(new ItemStack(Items.GOLD_INGOT, 64));
         ICitizenData sailor = DynastyGameTests.gifted(s, "Sindbad Reed", false, 90, 1);
         Person person = s.person(sailor);
-        press(s, "voyage", person.id.toString(), "sail_1", "");
+        // 원정은 꾸린 팀 전체를 보낸다: 먼저 시민을 팀에 넣고, 팀 줄에서 항해를 고른다
+        press(s, "voyage", person.id.toString(), "team_join", "");
+        press(s, "voyage", Trade.TEAM, "sail_1", "");
         s.check(world(s).voyages.size() == 1 && s.colony().getTravellingManager().isTravelling(sailor.getId()), "Did not set sail");
-        s.check(count(s, Items.GOLD_INGOT) == 64 - Voyage.gold(Voyage.Kind.SAIL, 1), "Wrong price");
+        s.check(count(s, Items.GOLD_INGOT) == 64 - Voyage.gold(Voyage.Kind.SAIL, 1, 1), "Wrong price");
         Voyage voyage = WorldData.load(world(s).save(new CompoundTag())).voyages.get(0);
         s.check(voyage.equals(world(s).voyages.get(0)), "The voyage was not saved");
         world(s).voyages.clear();

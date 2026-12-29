@@ -21,6 +21,11 @@ import com.neighborsbear.colonydynasty.platform.ModConfig;
 import com.neighborsbear.colonydynasty.platform.ModItems;
 import com.neighborsbear.colonydynasty.world.DynastyService.Result;
 import com.mojang.datafixers.util.Pair;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -179,7 +184,7 @@ public final class Trade {
         for (UUID id : route.stops) {
             Land land = data.lands.get(id);
             land.wealth += gold * 0.5;
-            land.growth = Math.min(100, land.growth + 0.3);
+            land.growth = Math.min(100, land.growth + 1.3);
             if (land.relation(player.getUUID()).opinion < 60) {
                 land.relation(player.getUUID()).change(1);
             }
@@ -189,13 +194,88 @@ public final class Trade {
 
     // ---- 원정과 항해 ----
 
+    /** 이 사람이 지금 꾸리는 팀에 있는지. */
+    static boolean inTeam(ServerPlayer player, Person person) {
+        return TEAMS.getOrDefault(player.getUUID(), Set.of()).contains(person.id);
+    }
+
+    /** 팀 줄의 번호표. 원정 탭에서 여럿을 한꺼번에 보낸다. */
+    public static final String TEAM = "team";
+    /** 플레이어마다 꾸리고 있는 팀의 시민 id. 보내고 나면 비운다. */
+    static final Map<UUID, Set<UUID>> TEAMS = new HashMap<>();
+
+    /** 세계를 비울 때 꾸리던 팀도 비운다. */
+    public static void clear() {
+        TEAMS.clear();
+    }
+
+    /** 팀에 넣을 수 있는 사람: 정착지에 있고 어른이고 여행 중이 아니고 NPC 왕이 아니다. */
+    private static boolean eligible(DynastyData dynasty, IColony colony, ICitizenData citizen) {
+        if (citizen.isChild() || colony.getTravellingManager().isTravelling(citizen.getId())) {
+            return false;
+        }
+        House throne = dynasty.state.houseOf(Citizens.key(colony));
+        Person person = Citizens.person(dynasty, citizen);
+        return throne == null || !person.id.equals(throne.ruler) || person.player;
+    }
+
+    /** 지금 꾸리는 팀에서 떠날 수 있는 사람들. */
+    static List<ICitizenData> team(ServerPlayer player, IColony colony) {
+        DynastyData dynasty = DynastyData.get(player.server);
+        return TEAMS.getOrDefault(player.getUUID(), Set.of()).stream().map(id -> Citizens.find(colony, id))
+                .filter(c -> c != null && eligible(dynasty, colony, c)).toList();
+    }
+
+    /** 원정에서 사람의 능력: 지혜와 힘(바다는 솜씨)의 평균. */
+    private static double skill(Person person, Voyage.Kind kind) {
+        return (person.effective(Aptitude.WIT) + person.effective(kind == Voyage.Kind.SAIL ? Aptitude.FINESSE : Aptitude.MIGHT)) / 2.0;
+    }
+
+    /** 팀의 이름: 한 명이면 그 이름, 여럿이면 첫 사람 외 몇 명. */
+    static Component party(List<String> names) {
+        if (names.isEmpty()) {
+            return Component.empty();
+        }
+        return names.size() == 1 ? Component.literal(names.get(0)) : Component.translatable("text.colonydynasty.party", names.get(0), names.size() - 1);
+    }
+
+    /** 팀의 평균 능력. 팀이 비었으면 보통 사람의 50이다. */
+    private static double teamSkill(ServerPlayer player, IColony colony, Voyage.Kind kind) {
+        DynastyData dynasty = DynastyData.get(player.server);
+        return team(player, colony).stream().mapToDouble(c -> skill(Citizens.person(dynasty, c), kind)).average().orElse(50);
+    }
+
+    /** 원정 한 번의 값들: 비용, 날수, 구간의 성공 확률, 한 사람이라도 다칠 확률, 잃을 확률. */
+    private static List<Act> voyageActs(ServerPlayer player, IColony colony, Component why, List<Act> acts) {
+        int people = team(player, colony).size();
+        for (Voyage.Kind kind : List.of(Voyage.Kind.TREK, Voyage.Kind.SAIL)) {
+            double skill = teamSkill(player, colony, kind);
+            for (int reach = 1; reach <= Voyage.REACHES; reach++) {
+                int gold = Voyage.gold(kind, reach, Math.max(1, people));
+                int n = Math.max(1, people);
+                Component none = people == 0 ? Act.why("no_team") : null;
+                acts.add(Act.of(kind.key() + "_" + reach, why != null ? why : none != null ? none : CourtService.gold(player) < gold ? Act.why("gold", Money.gold(gold)) : null,
+                        Money.gold(gold), Voyage.days(reach), Texts.percent(Voyage.success(skill, n)),
+                        Texts.percent(Voyage.any(Voyage.hurt(reach, skill, n), n)), Texts.percent(Voyage.any(Voyage.lost(reach, skill, n), n))));
+            }
+        }
+        return acts;
+    }
+
+    /** 원정 탭의 떠날 수 있는 날 제한. 설정이 0이면 제한이 없다. */
+    private static Component limit(WorldData data, IColony colony) {
+        int limit = ModConfig.voyages();
+        long out = data.voyages.stream().filter(v -> v.colony().equals(Citizens.key(colony))).count();
+        return limit > 0 && out >= limit ? Act.why("voyages", limit) : null;
+    }
+
+    /** 시민 줄의 버튼: 아이는 이웃에 맡기고, 어른은 팀에 넣거나 뺀다. 원정은 팀 줄에서 보낸다. */
     static List<Act> acts(ServerPlayer player, IColony colony, ICitizenData citizen) {
         List<Act> acts = new ArrayList<>();
         WorldData data = WorldData.get(player.server);
         DynastyData dynasty = DynastyData.get(player.server);
         Person person = Citizens.person(dynasty, citizen);
-        long out = data.voyages.stream().filter(v -> v.colony().equals(Citizens.key(colony))).count();
-        Component why = out >= ModConfig.voyages() ? Act.why("voyages", ModConfig.voyages()) : null;
+        Component why = limit(data, colony);
         if (citizen.isChild()) {
             Land friend = friend(data, player);
             acts.add(Act.of("foster", why != null ? why : friend == null ? Act.why("no_friend") : null, friend == null ? "?" : friend.name, FOSTER_DAYS));
@@ -205,13 +285,72 @@ public final class Trade {
         if (throne != null && person.id.equals(throne.ruler)) {
             return acts;
         }
+        boolean in = TEAMS.getOrDefault(player.getUUID(), Set.of()).contains(person.id);
+        acts.add(Act.of(in ? "team_leave" : "team_join", null));
+        return acts;
+    }
+
+    /** 팀 줄의 버튼: 원정과 팀 관리. */
+    static List<Act> teamActs(ServerPlayer player, IColony colony) {
+        WorldData data = WorldData.get(player.server);
+        List<Act> acts = voyageActs(player, colony, limit(data, colony), new ArrayList<>());
+        acts.add(Act.of("team_all", null));
+        acts.add(Act.of("team_clear", team(player, colony).isEmpty() ? Act.why("no_team") : null));
+        return acts;
+    }
+
+    /** 팀 줄의 글: 구성원과 거리마다의 확률, 사람이 많을수록의 이야기. */
+    static List<Component> teamLines(ServerPlayer player, IColony colony) {
+        List<Component> lines = new ArrayList<>();
+        List<ICitizenData> party = team(player, colony);
+        lines.add(Component.translatable("text.colonydynasty.team_note"));
+        if (party.isEmpty()) {
+            return lines;
+        }
+        DynastyData dynasty = DynastyData.get(player.server);
+        lines.add(Component.literal(String.join(", ", party.stream().map(c -> Citizens.person(dynasty, c).name).toList())));
+        int n = party.size();
         for (Voyage.Kind kind : List.of(Voyage.Kind.TREK, Voyage.Kind.SAIL)) {
+            double skill = teamSkill(player, colony, kind);
             for (int reach = 1; reach <= Voyage.REACHES; reach++) {
-                int gold = Voyage.gold(kind, reach);
-                acts.add(Act.of(kind.key() + "_" + reach, why != null ? why : CourtService.gold(player) < gold ? Act.why("gold", Money.gold(gold)) : null, Money.gold(gold), Voyage.days(reach)));
+                lines.add(Component.translatable("text.colonydynasty.team_odds", Component.translatable("act.colonydynasty." + kind.key() + "_" + reach),
+                        Texts.percent(Voyage.success(skill, n)), Texts.percent(Voyage.any(Voyage.hurt(reach, skill, n), n)), Texts.percent(Voyage.any(Voyage.lost(reach, skill, n), n))));
             }
         }
-        return acts;
+        return lines;
+    }
+
+    /** 팀 버튼: 시민 줄의 team_join과 team_leave, 팀 줄의 team_all과 team_clear. */
+    public static Result teamAct(ServerPlayer player, IColony colony, ICitizenData citizen, String act) {
+        DynastyData dynasty = DynastyData.get(player.server);
+        Set<UUID> team = TEAMS.computeIfAbsent(player.getUUID(), id -> new LinkedHashSet<>());
+        switch (act) {
+            case "team_join" -> {
+                if (citizen == null || !eligible(dynasty, colony, citizen)) {
+                    return Result.fail("not_now");
+                }
+                team.add(Citizens.person(dynasty, citizen).id);
+                return Result.ok("team_joined", citizen.getName());
+            }
+            case "team_leave" -> {
+                if (citizen == null) {
+                    return Result.fail("not_now");
+                }
+                team.remove(Citizens.person(dynasty, citizen).id);
+                return Result.ok("team_left", citizen.getName());
+            }
+            case "team_all" -> {
+                colony.getCitizenManager().getCitizens().stream().filter(c -> eligible(dynasty, colony, c)).forEach(c -> team.add(Citizens.person(dynasty, c).id));
+                return Result.ok("team_filled");
+            }
+            case "team_clear" -> {
+                team.clear();
+                return Result.ok("team_cleared");
+            }
+            default -> {
+                return Result.fail("not_now");
+            }
+        }
     }
 
     /** 아이를 맡길 만큼 사이가 좋은 이웃. */
@@ -220,26 +359,47 @@ public final class Trade {
                 .max(Comparator.comparingInt(l -> l.relation(player.getUUID()).opinion + 10 * l.scale.ordinal())).orElse(null);
     }
 
+    /** 아이를 이웃에 맡기거나(citizen이 있을 때), 팀 전원을 원정이나 항해에 보낸다(citizen이 null일 때). */
     public static Result send(ServerPlayer player, IColony colony, ICitizenData citizen, String act) {
+        if (citizen == null) {
+            return sendTeam(player, colony, act);
+        }
         WorldData data = WorldData.get(player.server);
         Person person = Citizens.person(DynastyData.get(player.server), citizen);
         long now = player.server.overworld().getGameTime();
-        Voyage voyage;
-        if (act.equals("foster")) {
-            Land friend = friend(data, player);
-            voyage = new Voyage(friend.id, player.getUUID(), Citizens.key(colony), Voyage.Kind.FOSTER, 0, List.of(person.id), now, now + FOSTER_DAYS * Life.DAY, RANDOM.nextLong());
-            friend.relation(player.getUUID()).change(15);
-            Stories.tell(player.server, "foster", friend.name, person.name);
-        } else {
-            Voyage.Kind kind = Voyage.Kind.byKey(act.substring(0, act.length() - 2));
-            int reach = act.charAt(act.length() - 1) - '0';
-            CourtService.pay(player, Voyage.gold(kind, reach));
-            voyage = new Voyage(UUID.randomUUID(), player.getUUID(), Citizens.key(colony), kind, reach, List.of(person.id), now, now + Voyage.days(reach) * Life.DAY, RANDOM.nextLong());
-        }
+        Land friend = friend(data, player);
+        Voyage voyage = new Voyage(friend.id, player.getUUID(), Citizens.key(colony), Voyage.Kind.FOSTER, 0, List.of(person.id), now, now + FOSTER_DAYS * Life.DAY, RANDOM.nextLong());
+        friend.relation(player.getUUID()).change(15);
+        Stories.tell(player.server, "foster", friend.name, person.name);
         data.voyages.add(voyage);
         data.setDirty();
         away(colony, citizen, (int) (voyage.end() - now));
         DynastyService.announce(colony, Component.translatable("message.colonydynasty.depart_" + voyage.kind().key(), person.name, (voyage.end() - now) / Life.DAY).withStyle(ChatFormatting.GOLD));
+        return Result.ok("done");
+    }
+
+    /** 팀 전원을 한 원정이나 항해로 보낸다. 보낸 뒤 팀을 비운다. */
+    private static Result sendTeam(ServerPlayer player, IColony colony, String act) {
+        List<ICitizenData> party = team(player, colony);
+        if (party.isEmpty()) {
+            return Result.fail("no_team");
+        }
+        WorldData data = WorldData.get(player.server);
+        DynastyData dynasty = DynastyData.get(player.server);
+        long now = player.server.overworld().getGameTime();
+        Voyage.Kind kind = Voyage.Kind.byKey(act.substring(0, act.length() - 2));
+        int reach = act.charAt(act.length() - 1) - '0';
+        CourtService.pay(player, Voyage.gold(kind, reach, party.size()));
+        List<UUID> people = party.stream().map(c -> Citizens.person(dynasty, c).id).toList();
+        Voyage voyage = new Voyage(UUID.randomUUID(), player.getUUID(), Citizens.key(colony), kind, reach, people, now, now + Voyage.days(reach) * Life.DAY, RANDOM.nextLong());
+        data.voyages.add(voyage);
+        data.setDirty();
+        for (ICitizenData citizen : party) {
+            away(colony, citizen, (int) (voyage.end() - now));
+        }
+        TEAMS.remove(player.getUUID());
+        List<String> names = party.stream().map(c -> Citizens.person(dynasty, c).name).toList();
+        DynastyService.announce(colony, Component.translatable("message.colonydynasty.depart_" + kind.key(), party(names), (voyage.end() - now) / Life.DAY).withStyle(ChatFormatting.GOLD));
         return Result.ok("done");
     }
 
@@ -277,17 +437,24 @@ public final class Trade {
         }
     }
 
-    /** 돌아온 사람이 겪은 일. */
+    /** 돌아온 사람들이 겪은 일. 아이를 맡긴 것은 한 사람이고, 원정과 항해는 팀 전원이다. */
     public static void settle(ServerPlayer player, IColony colony, Voyage voyage) {
         MinecraftServer server = player.server;
         DynastyData dynasty = DynastyData.get(server);
-        ICitizenData citizen = voyage.people().isEmpty() ? null : Citizens.find(colony, voyage.people().get(0));
-        if (citizen == null) {
+        List<ICitizenData> crew = new ArrayList<>();
+        for (UUID id : voyage.people()) {
+            ICitizenData citizen = Citizens.find(colony, id);
+            if (citizen != null) {
+                colony.getTravellingManager().finishTravellingFor(citizen);
+                crew.add(citizen);
+            }
+        }
+        if (crew.isEmpty()) {
             return;
         }
-        colony.getTravellingManager().finishTravellingFor(citizen);
-        Person person = Citizens.person(dynasty, citizen);
         if (voyage.kind() == Voyage.Kind.FOSTER) {
+            ICitizenData citizen = crew.get(0);
+            Person person = Citizens.person(dynasty, citizen);
             Land land = WorldData.get(server).lands.get(voyage.id());
             Aptitude taught = land == null ? Aptitude.WIT : best(Lands.ruler(server, land));
             if (person.youth != null && land != null) {
@@ -299,11 +466,22 @@ public final class Trade {
                 land.relation(player.getUUID()).change(10);
             }
             DynastyService.announce(colony, Component.translatable("message.colonydynasty.return_foster", person.name, Component.translatable("aptitude.colonydynasty." + taught.key())).withStyle(ChatFormatting.GOLD));
+            dynasty.setDirty();
             return;
         }
-        double skill = (person.effective(Aptitude.WIT) + person.effective(voyage.kind() == Voyage.Kind.SAIL ? Aptitude.FINESSE : Aptitude.MIGHT)) / 2.0;
-        List<Voyage.Find> finds = voyage.finds(skill);
-        DynastyService.announce(colony, Component.translatable("message.colonydynasty.return_" + voyage.kind().key(), person.name).withStyle(ChatFormatting.GOLD));
+        Voyage.Kind kind = voyage.kind();
+        // 사람마다의 능력을 그 사람의 순서대로 모아 둔다. 자리를 떠난 사람은 평균 능력으로 채운다
+        double[] skills = voyage.people().stream().mapToDouble(id -> {
+            ICitizenData citizen = Citizens.find(colony, id);
+            return citizen == null ? 50 : skill(Citizens.person(dynasty, citizen), kind);
+        }).toArray();
+        double average = Arrays.stream(skills).average().orElse(50);
+        List<Voyage.Find> finds = voyage.finds(average);
+        List<Voyage.Find> fates = voyage.fates(skills);
+        List<String> names = crew.stream().map(c -> Citizens.person(dynasty, c).name).toList();
+        Component party = party(names);
+        Person first = Citizens.person(dynasty, crew.get(0));
+        DynastyService.announce(colony, Component.translatable("message.colonydynasty.return_" + kind.key(), party).withStyle(ChatFormatting.GOLD));
         Random random = new Random(voyage.seed() + 1);
         for (Voyage.Find find : finds) {
             Object detail = "";
@@ -329,7 +507,7 @@ public final class Trade {
                 }
                 case ELIXIR -> {
                     player.getInventory().placeItemBackInInventory(new ItemStack(ModItems.elixir()));
-                    Stories.tell(server, "elixir", colony.getName(), person.name);
+                    Stories.tell(server, "elixir", colony.getName(), first.name);
                 }
                 case LAND -> {
                     Land land = discover(player, colony, voyage.reach(), random);
@@ -346,17 +524,43 @@ public final class Trade {
                     Residents.settle(player.server, colony, guest);
                     detail = guest.name;
                 }
-                case STORM, WOUND -> person.age += 8 * Life.DAY;
-                case LOST -> {
-                    Stories.tell(server, "lost", colony.getName(), person.name);
-                    DynastyService.onDeath(citizen);
-                    Citizens.remove(citizen, DynastyService.level(colony), colony.getCenter());
+                default -> {
                 }
             }
-            DynastyService.announce(colony, Component.translatable("find.colonydynasty." + find.key(), person.name, detail).withStyle(find == Voyage.Find.LOST ? ChatFormatting.DARK_RED : ChatFormatting.YELLOW));
+            DynastyService.announce(colony, Component.translatable("find.colonydynasty." + find.key(), party, detail).withStyle(ChatFormatting.YELLOW));
         }
-        if (!finds.contains(Voyage.Find.LOST)) {
-            raise(citizen, voyage.kind() == Voyage.Kind.SAIL ? Aptitude.FINESSE : Aptitude.MIGHT, voyage.reach());
+        // 사람마다 다치거나 돌아오지 못한다. 다친 사람과 잃은 사람은 각각 한 줄로 알린다
+        List<String> hurt = new ArrayList<>();
+        List<String> lost = new ArrayList<>();
+        List<ICitizenData> survivors = new ArrayList<>();
+        for (int i = 0; i < voyage.people().size(); i++) {
+            ICitizenData citizen = Citizens.find(colony, voyage.people().get(i));
+            if (citizen == null) {
+                continue;
+            }
+            Person person = Citizens.person(dynasty, citizen);
+            Voyage.Find fate = fates.get(i);
+            if (fate == Voyage.Find.LOST) {
+                lost.add(person.name);
+                Stories.tell(server, "lost", colony.getName(), person.name);
+                DynastyService.onDeath(citizen);
+                Citizens.remove(citizen, DynastyService.level(colony), colony.getCenter());
+                continue;
+            }
+            if (fate != null) {
+                person.age += 8 * Life.DAY;
+                hurt.add(person.name);
+            }
+            survivors.add(citizen);
+        }
+        if (!hurt.isEmpty()) {
+            DynastyService.announce(colony, Component.translatable("find.colonydynasty." + (kind == Voyage.Kind.SAIL ? "storm" : "wound"), String.join(", ", hurt), "").withStyle(ChatFormatting.YELLOW));
+        }
+        if (!lost.isEmpty()) {
+            DynastyService.announce(colony, Component.translatable("find.colonydynasty.lost", String.join(", ", lost), "").withStyle(ChatFormatting.DARK_RED));
+        }
+        for (ICitizenData citizen : survivors) {
+            raise(citizen, kind == Voyage.Kind.SAIL ? Aptitude.FINESSE : Aptitude.MIGHT, voyage.reach());
         }
         dynasty.setDirty();
     }
