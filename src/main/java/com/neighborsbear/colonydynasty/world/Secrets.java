@@ -399,7 +399,7 @@ public final class Secrets {
                 if (act.equals("secret_fake")) {
                     other(player, quest).shrink(1);
                 }
-                int wit = SocialService.personOf(DynastyData.get(server), player).genome.effective(Aptitude.WIT);
+                int wit = SocialService.personOf(DynastyData.get(server), player).effective(Aptitude.WIT);
                 if (RANDOM.nextDouble() < Secret.bluff(wit)) {
                     return quest.grave ? pay(player, secret, townsman, 40 + RANDOM.nextInt(17), 6) : pay(player, secret, townsman, 16 + RANDOM.nextInt(9), 0);
                 }

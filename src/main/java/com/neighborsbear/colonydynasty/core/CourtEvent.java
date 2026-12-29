@@ -42,7 +42,43 @@ public enum CourtEvent {
     CLAIMANT(1, true,
             new Choice("embrace", 0, 1, Act.RECRUIT, new Effect(10, 30, 0, 0, 0, 0), Effect.NONE),
             new Choice("buy", 10, 0.8, Act.NONE, new Effect(5, 5, 0, 0, 0, 0), new Effect(-10, -10, 0, 0, 0, 0)),
-            new Choice("deny", 0, 0.5, Act.NONE, new Effect(0, -30, 0, 0, 0, 0), new Effect(-20, -40, 0, 0, 0, 0)));
+            new Choice("deny", 0, 0.5, Act.NONE, new Effect(0, -30, 0, 0, 0, 0), new Effect(-20, -40, 0, 0, 0, 0))),
+
+    // 자라는 아이의 일. 첫째 사람이 배우는 시기의 아이다
+    /** 싸움에서 지고 울며 돌아왔다. */
+    BEATEN(
+            child("train", 0.7, -3, Aptitude.MIGHT, 4, Personality.STERN),
+            child("comfort", 1, 15, null, 0, Personality.WARM),
+            child("reason", 0.7, 3, Aptitude.WIT, 4, null),
+            child("ignore", 1, -5, null, 0, null)),
+    /** 다친 짐승을 데려왔다. */
+    STRAY(
+            child("keep", 1, 10, null, 0, Personality.WARM),
+            child("tend", 0.7, 5, Aptitude.LEARNING, 4, null),
+            child("tame", 0.7, 3, Aptitude.FINESSE, 4, null),
+            child("refuse", 1, -10, null, 0, Personality.STERN)),
+    /** 부엌에서 빵을 훔쳐 배고픈 아이에게 주었다. */
+    BREAD(
+            child("praise", 1, 12, null, 0, Personality.PROUD),
+            child("work", 0.7, -3, Aptitude.FINESSE, 4, null),
+            child("how", 0.7, 5, Aptitude.WIT, 4, Personality.GREEDY),
+            child("ignore", 1, 0, null, 0, null)),
+    /** 어른의 말이 틀렸다고 대들었다. */
+    ARGUE(
+            child("prove", 0.7, 5, Aptitude.LEARNING, 4, Personality.CURIOUS),
+            child("side", 1, 12, null, 0, Personality.PROUD),
+            child("apologize", 1, -8, null, 0, Personality.SHY),
+            child("ignore", 1, 0, null, 0, null)),
+    /** 잔치에서 모두가 아이를 바라본다. */
+    STAGE(
+            child("sing", 0.7, 5, Aptitude.FINESSE, 4, Personality.JOVIAL),
+            child("speak", 0.6, 3, Aptitude.WIT, 4, Personality.ROMANTIC),
+            child("wrestle", 0.7, 3, Aptitude.MIGHT, 4, null),
+            child("hide", 1, 5, null, 0, Personality.SHY));
+
+    /** 자라는 아이가 배우는 것. 재능과 성격 가운데 바뀌지 않는 것은 null이다. */
+    public record Growth(Aptitude aptitude, int points, Personality nature) {
+    }
 
     /** 수치로 나타낼 수 없는 결과. */
     public enum Act {
@@ -78,24 +114,44 @@ public enum CourtEvent {
         }
     }
 
-    /** 답 하나. gold는 드는 금괴, chance는 good이 될 확률이다. */
-    public record Choice(String key, int gold, double chance, Act act, Effect good, Effect bad) {
+    /** 답 하나. gold는 드는 금괴, chance는 good이 될 확률이다. growth는 잘됐을 때 아이가 얻는 것이고 없으면 null이다. */
+    public record Choice(String key, int gold, double chance, Act act, Effect good, Effect bad, Growth growth) {
+        public Choice(String key, int gold, double chance, Act act, Effect good, Effect bad) {
+            this(key, gold, chance, act, good, bad, null);
+        }
+
         public Effect effect(boolean success) {
             return success ? good : bad;
         }
+    }
+
+    private static Choice child(String key, double chance, int opinion, Aptitude aptitude, int points, Personality nature) {
+        Effect effect = new Effect(0, opinion, 0, 0, 0, 0);
+        return new Choice(key, 0, chance, Act.NONE, effect, chance < 1 ? new Effect(0, opinion - 6, 0, 0, 0, 0) : Effect.NONE, aptitude == null && nature == null ? null : new Growth(aptitude, points, nature));
     }
 
     /** 얽힌 사람의 수. */
     public final int people;
     /** 첫째 사람이 시민이 아니라 밖에서 온 사람인지. */
     public final boolean guest;
+    /** 자라는 아이의 일인지. 저절로 일어나지 않고 아이가 자라는 때에 맞춰 일어난다. */
+    public final boolean youth;
     public final List<Choice> choices;
 
     CourtEvent(int people, Choice... choices) {
-        this(people, false, choices);
+        this(people, false, false, choices);
     }
 
     CourtEvent(int people, boolean guest, Choice... choices) {
+        this(people, guest, false, choices);
+    }
+
+    CourtEvent(Choice... choices) {
+        this(1, false, true, choices);
+    }
+
+    CourtEvent(int people, boolean guest, boolean youth, Choice... choices) {
+        this.youth = youth;
         this.people = people;
         this.guest = guest;
         this.choices = List.of(choices);

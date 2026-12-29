@@ -1,5 +1,9 @@
 package com.neighborsbear.colonydynasty.world;
 
+import com.neighborsbear.colonydynasty.core.Aptitude;
+import com.neighborsbear.colonydynasty.core.Youth;
+import com.neighborsbear.colonydynasty.core.Personality;
+import java.util.Arrays;
 import com.neighborsbear.colonydynasty.core.Bond;
 import com.neighborsbear.colonydynasty.core.Court;
 import com.neighborsbear.colonydynasty.core.CourtEvent;
@@ -190,6 +194,10 @@ public class DynastyData extends SavedData {
         if (!p.adult) {
             tag.putBoolean("c", true);
         }
+        if (p.epithet != null) {
+            tag.putString("e", p.epithet);
+        }
+        putLearned(tag, "k", p);
         putId(tag, "a", p.parentA);
         putId(tag, "b", p.parentB);
         putId(tag, "p", p.partner);
@@ -208,10 +216,26 @@ public class DynastyData extends SavedData {
         p.adult = !tag.getBoolean("c");
         p.died = tag.getLong("t");
         p.age = tag.getLong("l");
+        p.epithet = tag.contains("e") ? tag.getString("e") : null;
+        getLearned(tag, "k", p);
         p.partner = getId(tag, "p");
         p.house = getId(tag, "h");
         p.houseGeneration = tag.getInt("r");
         return p;
+    }
+
+    /** 배운 재능을 100배 한 정수로 적는다. 배운 것이 없으면 적지 않는다. */
+    private static void putLearned(CompoundTag tag, String key, Person p) {
+        if (Arrays.stream(p.learned).anyMatch(value -> value != 0)) {
+            tag.putIntArray(key, Arrays.stream(p.learned).mapToInt(value -> (int) Math.round(value * 100)).toArray());
+        }
+    }
+
+    private static void getLearned(CompoundTag tag, String key, Person p) {
+        int[] values = tag.getIntArray(key);
+        for (int i = 0; i < Math.min(values.length, p.learned.length); i++) {
+            p.learned[i] = values[i] / 100.0;
+        }
     }
 
     private static CompoundTag writePerson(Person p) {
@@ -232,6 +256,23 @@ public class DynastyData extends SavedData {
         tag.putIntArray("base", p.genome.baseArray());
         tag.putIntArray("grades", p.genome.gradeArray());
         tag.putBoolean("inbred", p.genome.inbred());
+        putLearned(tag, "learned", p);
+        if (p.nature != null) {
+            tag.putString("nature", p.nature.key());
+        }
+        if (p.epithet != null) {
+            tag.putString("epithet", p.epithet);
+        }
+        if (p.youth != null) {
+            CompoundTag youth = new CompoundTag();
+            youth.putLong("time", p.youth.time);
+            youth.putInt("events", p.youth.events);
+            putId(youth, "tutor", p.youth.tutor);
+            if (p.youth.lesson != null) {
+                youth.putString("lesson", p.youth.lesson.key());
+            }
+            tag.put("youth", youth);
+        }
         putId(tag, "parentA", p.parentA);
         putId(tag, "parentB", p.parentB);
         putId(tag, "partner", p.partner);
@@ -254,6 +295,17 @@ public class DynastyData extends SavedData {
         p.adult = !tag.contains("adult") || tag.getBoolean("adult");
         p.age = tag.getLong("age");
         p.died = tag.getLong("died");
+        getLearned(tag, "learned", p);
+        p.nature = Personality.byKey(tag.getString("nature"));
+        p.epithet = tag.contains("epithet") ? tag.getString("epithet") : null;
+        if (tag.contains("youth")) {
+            CompoundTag youth = tag.getCompound("youth");
+            p.youth = new Youth();
+            p.youth.time = youth.getLong("time");
+            p.youth.events = youth.getInt("events");
+            p.youth.tutor = getId(youth, "tutor");
+            p.youth.lesson = Aptitude.byKey(youth.getString("lesson"));
+        }
         p.partner = getId(tag, "partner");
         p.house = getId(tag, "house");
         p.houseGeneration = tag.getInt("houseGeneration");

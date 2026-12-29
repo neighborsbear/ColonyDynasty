@@ -115,7 +115,7 @@ public final class Portraits {
         DynastyData data = DynastyData.get(player.server);
         Person me = SocialService.personOf(data, player);
         Bond bond = SocialService.bond(data, me, meet(player, asked.asker.entity));
-        boolean works = bond.excuse(asked.far, me.genome.effective(Aptitude.WIT), random);
+        boolean works = bond.excuse(asked.far, me.effective(Aptitude.WIT), random);
         int change = works ? -asked.change : -2;
         bond.change(change);
         data.setDirty();

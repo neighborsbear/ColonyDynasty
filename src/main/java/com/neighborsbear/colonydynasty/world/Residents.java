@@ -115,7 +115,7 @@ public final class Residents {
         Person me = SocialService.personOf(data, player);
         Person other = Lands.meet(player.server, land, townsman);
         Bond bond = SocialService.bond(data, me, other);
-        Personality personality = Personality.of(other.id);
+        Personality personality = other.personality();
         data.setDirty();
         switch (act) {
             case "photo" -> {
@@ -237,7 +237,7 @@ public final class Residents {
 
     private static double chance(ServerPlayer player, Land land, Residence home) {
         Person me = SocialService.personOf(DynastyData.get(player.server), player);
-        return Residence.plot(me.genome.effective(Aptitude.WIT), land.relation(player.getUUID()).opinion, home.place(), land.scale.ordinal());
+        return Residence.plot(me.effective(Aptitude.WIT), land.relation(player.getUUID()).opinion, home.place(), land.scale.ordinal());
     }
 
     private static boolean done(ServerPlayer player, Residence home) {

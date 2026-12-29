@@ -1,8 +1,10 @@
 package com.neighborsbear.colonydynasty.world;
 
+import com.neighborsbear.colonydynasty.core.Life;
 import com.minecolonies.api.colony.ICitizenData;
 import com.neighborsbear.colonydynasty.compat.McaBridge;
 import com.neighborsbear.colonydynasty.core.Person;
+import com.neighborsbear.colonydynasty.platform.ModConfig;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -43,6 +45,9 @@ public final class Looks {
             Map.entry("alchemist", "minecraft:cleric"), Map.entry("druid", "minecraft:cleric"),
             Map.entry("undertaker", "minecraft:cleric"));
 
+    /** 가문의 아이가 얼마나 자랐는지: 1은 아기, 2는 어린이, 3은 다 자라 가는 아이. */
+    public static final String STAGE = "colonydynastyStage";
+
     private Looks() {
     }
 
@@ -75,6 +80,11 @@ public final class Looks {
         if (dressed != look) {
             data.looks.put(id, dressed);
             data.setDirty();
+        }
+        if (citizen.isChild() && person != null && person.house != null) {
+            // 저장하는 외형에는 적지 않는다
+            dressed = dressed.copy();
+            dressed.putInt(STAGE, person.youth == null ? 1 : person.youth.time < Math.max(1, ModConfig.youthDays()) * Life.DAY / 2 ? 2 : 3);
         }
         return dressed;
     }

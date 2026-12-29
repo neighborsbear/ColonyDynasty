@@ -1,5 +1,13 @@
 package com.neighborsbear.colonydynasty.gametest;
 
+import com.neighborsbear.colonydynasty.world.Board;
+import com.neighborsbear.colonydynasty.core.Aptitude;
+import com.neighborsbear.colonydynasty.core.Personality;
+import com.neighborsbear.colonydynasty.core.Youth;
+import java.lang.reflect.Method;
+import java.lang.reflect.Field;
+import com.minecolonies.core.entity.citizen.EntityCitizen;
+import com.minecolonies.core.entity.ai.minimal.EntityAICitizenChild;
 import com.minecolonies.api.blocks.ModBlocks;
 import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.colony.IColony;
@@ -219,7 +227,7 @@ public class DynastyGameTests {
             s.check(c.contains(gene) && c.getFloat(gene) >= low && c.getFloat(gene) <= high, gene + " was not inherited: " + a.getFloat(gene) + ", " + b.getFloat(gene) + " -> " + c.getFloat(gene));
         }
         s.check(c.getString("Clothes").contains("child"), "The child wears " + c.getString("Clothes"));
-        s.check(c == Looks.of(s.data, s.level, child), "Looks change every time");
+        s.check(c.equals(Looks.of(s.data, s.level, child)), "Looks change every time");
         // 일터가 없으면 MineColonies가 직업을 바로 거둬 간다
         IBuilding farm = hut(s, s.center.offset(-6, 0, 6), ModBlocks.blockHutFarmer.defaultBlockState());
         s.check(farm.getFirstModuleOccurance(WorkerBuildingModule.class).assignCitizen(mother), "The farm did not hire");
@@ -332,6 +340,84 @@ public class DynastyGameTests {
             Views.sendCitizen(s.player, love, null);
             s.done();
         });
+    }
+
+    /** 가문의 아이는 아기 시절이 지나면 배우고, 다 배우면 어른이 된다. */
+    @GameTest(template = EMPTY, timeoutTicks = 200, batch = "childrenAreTaught")
+    public static void childrenAreTaught(GameTestHelper helper) {
+        Scene s = scene(helper);
+        s.ok(PlayerService.found(s.player, "Lion", false, false));
+        Person me = s.data.played(s.player.getUUID());
+        ICitizenData teacher = gifted(s, "Mira Reed", true, 80, 0);
+        UUID id = UUID.randomUUID();
+        Person child = s.data.state.addChild(id, "Ada Lion", true, genome(50, 0), me, null);
+        child.adult = false;
+        child.colony = Citizens.key(s.colony);
+        ICitizenData kid = Citizens.create(s.colony, "Ada Lion", true, true, id);
+        ICitizenData other = Citizens.create(s.colony, "Tim Reed", false, true, null);
+        Citizens.spawn(s.colony, kid, s.center.offset(2, 0, 2));
+        Citizens.spawn(s.colony, other, s.center.offset(3, 0, 3));
+        helper.runAfterDelay(5, () -> {
+            s.check(SocialService.obstacle(s.data, s.player, kid, Deed.RAISE) != null && child.youth == null, "An infant can be taught");
+            s.check(SocialService.obstacle(s.data, s.player, other, Deed.RAISE).getString().isEmpty(), "Someone else's child can be taught");
+            // MineColonies가 아이를 키우는 그대로 불러 본다
+            s.check(!grow(kid) && kid.isChild() && child.youth != null, "The infant skipped childhood");
+            s.check(!grow(kid) && kid.isChild(), "MineColonies ended the childhood");
+            s.check(grow(other) && !other.isChild(), "A common child does not grow up");
+            s.check(SocialService.obstacle(s.data, s.player, kid, Deed.RAISE) == null, "The child cannot be taught");
+
+            long total = ModConfig.youthDays() * Life.DAY;
+            Person tutor = s.person(teacher);
+            child.youth.lesson = Aptitude.WIT;
+            child.youth.tutor = tutor.id;
+            PlayerService.tick(s.level.getServer());
+            double once = child.learned[Aptitude.WIT.ordinal()];
+            s.check(Math.abs(once - Youth.gain(80, PlayerService.INTERVAL, total)) < 1e-9 && child.learned[0] == 0, "Learned " + once);
+            s.check(child.effective(Aptitude.WIT) == 50 && child.genome.effective(Aptitude.WIT) == 50, "Learned too fast");
+
+            // 자라는 동안의 일
+            child.youth.time = (long) (total * Youth.EVENTS[0]);
+            PlayerService.tick(s.level.getServer());
+            s.check(s.house().court == null && child.youth.events == 0, "Something happened while nobody was online");
+            s.check(CourtService.open(s.data, s.colony, s.house(), CourtEvent.BEATEN) && s.house().court.people().equals(List.of(id)), "Nothing happened to the child");
+            CourtEvent.Choice choice = CourtEvent.BEATEN.choices.get(0);
+            double before = child.learned[0] + child.learned[1] + child.learned[2] + child.learned[3];
+            s.ok(CourtService.answer(s.data, s.colony, s.house(), s.player, 0, 0));
+            double after = child.learned[0] + child.learned[1] + child.learned[2] + child.learned[3];
+            s.check(Math.abs(after - before - choice.growth().points()) < 1e-9, "The answer taught nothing");
+            s.check(choice.growth().nature() == null || child.personality() == choice.growth().nature(), "The answer did not change the child");
+
+            child.learned[Aptitude.WIT.ordinal()] = 15.5;
+            child.nature = Personality.SHY;
+            Person read = DynastyData.load(s.data.save(new CompoundTag())).state.person(id);
+            s.check(read.youth != null && read.youth.time == child.youth.time && read.youth.lesson == Aptitude.WIT && tutor.id.equals(read.youth.tutor)
+                    && read.effective(Aptitude.WIT) == 65 && read.personality() == Personality.SHY, "The childhood was not saved");
+
+            Board.open(s.player, Board.Tab.YOUTH);
+            int levels = kid.getCitizenSkillHandler().getLevel(Skill.Creativity);
+            child.youth.time = total;
+            PlayerService.tick(s.level.getServer());
+            s.check(!kid.isChild() && !kid.getEntity().orElseThrow().isBaby() && child.adult && child.youth == null, "The child did not come of age");
+            s.check("wit_2".equals(child.epithet) && kid.getCitizenSkillHandler().getLevel(Skill.Creativity) == Math.min(99, levels + 3), "Nickname " + child.epithet + ", levels " + levels + " to " + kid.getCitizenSkillHandler().getLevel(Skill.Creativity));
+            s.check(s.house().court == null || !s.house().court.event().youth, "A childhood event outlived the childhood");
+            s.done();
+        });
+    }
+
+    /** MineColonies에서 다 자란 아이로 만들고 어른이 되는지 본다. */
+    private static boolean grow(ICitizenData child) {
+        try {
+            EntityAICitizenChild ai = new EntityAICitizenChild((EntityCitizen) child.getEntity().orElseThrow());
+            Field time = EntityAICitizenChild.class.getDeclaredField("aiActiveTime");
+            time.setAccessible(true);
+            time.setInt(ai, 1000000);
+            Method grow = EntityAICitizenChild.class.getDeclaredMethod("tryGrowUp");
+            grow.setAccessible(true);
+            grow.invoke(ai);
+            return !child.isChild();
+        } catch (ReflectiveOperationException error) {
+            throw new IllegalStateException(error);
+        }
     }
 
     /** 시민이 플레이어를 따라오고, 기다리고, 돌려보내면 하던 일로 돌아간다. */

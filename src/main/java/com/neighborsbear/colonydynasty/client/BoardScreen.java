@@ -199,7 +199,9 @@ public final class BoardScreen extends BaseScreen {
         int beside = x;
         if (body != null) {
             Paper.inset(g, x, y, PORTRAIT, TALL);
-            drawPerson(g, body, x + 1, y + 1, x + PORTRAIT - 1, y + TALL - 1, y + TALL - 4, 30, mouseX, mouseY);
+            // 아이는 작아서 더 크게 그린다. 자라면 그림에서도 커진다
+            int scale = 30 + Math.round(Math.max(0, 1.9F - body.getBbHeight()) * 20);
+            drawPerson(g, body, x + 1, y + 1, x + PORTRAIT - 1, y + TALL - 1, y + TALL - 4, scale, mouseX, mouseY);
             beside = x + PORTRAIT + 6;
         }
         int start = y;

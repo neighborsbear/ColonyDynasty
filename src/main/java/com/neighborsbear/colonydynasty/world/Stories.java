@@ -11,6 +11,9 @@ import java.util.List;
 
 /** 연대기: 큰 선택을 한 줄씩 남긴다. */
 public final class Stories {
+    /** 연대기에 적는 별명의 이름 앞에 붙는 말. */
+    static final String EPITHET = "epithet.colonydynasty.";
+
     private Stories() {
     }
 
@@ -28,8 +31,8 @@ public final class Stories {
         args[0] = story.place();
         for (int i = 1; i < args.length; i++) {
             String word = story.args().get(i - 1);
-            // 화폐의 이름은 보는 사람의 언어로 나온다
-            args[i] = word.startsWith(Reforms.CURRENCY) ? Component.translatableWithFallback(word, word.substring(Reforms.CURRENCY.length())) : word;
+            // 화폐의 이름과 별명은 보는 사람의 언어로 나온다
+            args[i] = word.startsWith(EPITHET) ? Component.translatable(word) : word.startsWith(Reforms.CURRENCY) ? Component.translatableWithFallback(word, word.substring(Reforms.CURRENCY.length())) : word;
         }
         return Component.translatable("story.colonydynasty." + story.key(), args);
     }

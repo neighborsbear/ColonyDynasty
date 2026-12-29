@@ -16,7 +16,7 @@ public final class Life {
             return Long.MAX_VALUE;
         }
         double luck = 2 * (Math.floorMod(person.id.hashCode(), 1000) / 999.0) - 1;
-        double might = (person.genome.effective(Aptitude.MIGHT) - 50) / 200.0;
+        double might = (person.effective(Aptitude.MIGHT) - 50) / 200.0;
         return Math.round(days * DAY * (1 + spread * Math.max(-1, Math.min(1, luck + might))));
     }
 

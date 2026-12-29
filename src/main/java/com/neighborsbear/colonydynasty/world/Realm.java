@@ -363,7 +363,7 @@ public final class Realm {
         if (!belongs(data, colony, actor) || !belongs(data, colony, target)) {
             return 0;
         }
-        return Residence.murder(data.played(actor).genome.effective(Aptitude.WIT), data.played(target).genome.effective(Aptitude.WIT),
+        return Residence.murder(data.played(actor).effective(Aptitude.WIT), data.played(target).effective(Aptitude.WIT),
                 target.equals(king(colony)) ? Offices.skill(data, colony, Office.SPYMASTER) : 0);
     }
 

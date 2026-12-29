@@ -290,14 +290,18 @@ public final class Trade {
         if (voyage.kind() == Voyage.Kind.FOSTER) {
             Land land = WorldData.get(server).lands.get(voyage.id());
             Aptitude taught = land == null ? Aptitude.WIT : best(Lands.ruler(server, land));
-            raise(citizen, taught, 4);
+            if (person.youth != null && land != null) {
+                Schooling.abroad(dynasty, colony, person, Lands.ruler(server, land), taught, FOSTER_DAYS * Life.DAY);
+            } else {
+                raise(citizen, taught, 4);
+            }
             if (land != null) {
                 land.relation(player.getUUID()).change(10);
             }
             DynastyService.announce(colony, Component.translatable("message.colonydynasty.return_foster", person.name, Component.translatable("aptitude.colonydynasty." + taught.key())).withStyle(ChatFormatting.GOLD));
             return;
         }
-        double skill = (person.genome.effective(Aptitude.WIT) + person.genome.effective(voyage.kind() == Voyage.Kind.SAIL ? Aptitude.FINESSE : Aptitude.MIGHT)) / 2.0;
+        double skill = (person.effective(Aptitude.WIT) + person.effective(voyage.kind() == Voyage.Kind.SAIL ? Aptitude.FINESSE : Aptitude.MIGHT)) / 2.0;
         List<Voyage.Find> finds = voyage.finds(skill);
         DynastyService.announce(colony, Component.translatable("message.colonydynasty.return_" + voyage.kind().key(), person.name).withStyle(ChatFormatting.GOLD));
         Random random = new Random(voyage.seed() + 1);
@@ -369,7 +373,7 @@ public final class Trade {
     static Aptitude best(Person person) {
         Aptitude best = Aptitude.MIGHT;
         for (Aptitude aptitude : Aptitude.values()) {
-            if (person.genome.effective(aptitude) > person.genome.effective(best)) {
+            if (person.effective(aptitude) > person.effective(best)) {
                 best = aptitude;
             }
         }

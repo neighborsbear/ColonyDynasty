@@ -34,7 +34,7 @@ public final class Body {
 
     /** 재능 50이 0, 100이 1이다. */
     private static double strength(Person person, Aptitude aptitude) {
-        return person == null ? 0 : (person.genome.effective(aptitude) - 50) / 50.0;
+        return person == null ? 0 : (person.effective(aptitude) - 50) / 50.0;
     }
 
     private static void set(ServerPlayer player, Attribute attribute, String name, double amount, AttributeModifier.Operation operation) {

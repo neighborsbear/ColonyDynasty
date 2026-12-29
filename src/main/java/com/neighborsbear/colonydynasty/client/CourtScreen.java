@@ -106,7 +106,7 @@ public final class CourtScreen extends BaseScreen {
         text(g, Component.translatable(chosen == null ? "court.colonydynasty." + event.key() + ".story." + view.getInt("story")
                 : key(chosen) + (good ? ".good" : ".bad"), names()), x + 6, top + 22, left + WIDTH - 10, Paper.INK);
         if (chosen != null) {
-            text(g, effects(chosen.effect(good), chosen), left + 12, top + 126, left + WIDTH - 12, Paper.SOFT_INK);
+            text(g, effects(chosen, good), left + 12, top + 126, left + WIDTH - 12, Paper.SOFT_INK);
             return;
         }
         for (int i = 0; i < event.choices.size(); i++) {
@@ -144,13 +144,14 @@ public final class CourtScreen extends BaseScreen {
 
     private Component details(Choice choice) {
         if (choice.chance() >= 1) {
-            return effects(choice.good(), choice);
+            return effects(choice, true);
         }
-        return Component.translatable("gui.colonydynasty.court.good").append("\n").append(effects(choice.good(), choice))
-                .append("\n").append(Component.translatable("gui.colonydynasty.court.bad")).append("\n").append(effects(choice.bad(), choice));
+        return Component.translatable("gui.colonydynasty.court.good").append("\n").append(effects(choice, true))
+                .append("\n").append(Component.translatable("gui.colonydynasty.court.bad")).append("\n").append(effects(choice, false));
     }
 
-    private Component effects(Effect effect, Choice choice) {
+    private Component effects(Choice choice, boolean good) {
+        Effect effect = choice.effect(good);
         List<Component> parts = new ArrayList<>();
         if (effect.prestige() != 0) {
             parts.add(effect("prestige", signed(effect.prestige())));
@@ -165,6 +166,14 @@ public final class CourtScreen extends BaseScreen {
         }
         if (effect.days() != 0) {
             parts.add(effect("days", guests.get(0).name, effect.days()));
+        }
+        if (good && choice.growth() != null) {
+            if (choice.growth().aptitude() != null) {
+                parts.add(effect("learn", guests.get(0).name, Component.translatable("aptitude.colonydynasty." + choice.growth().aptitude().key()), signed(choice.growth().points())));
+            }
+            if (choice.growth().nature() != null) {
+                parts.add(effect("nature", guests.get(0).name, Component.translatable("personality.colonydynasty." + choice.growth().nature().key())));
+            }
         }
         if (choice.act() == CourtEvent.Act.NAME_HEIR) {
             parts.add(effect("heir", guests.get(0).name));

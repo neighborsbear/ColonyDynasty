@@ -144,6 +144,7 @@ public final class SocialService {
                     ? hidden : other.id.equals(led.chosenHeir) ? why("is_heir") : null;
             case BECOME -> !data.state.descends(other, me) ? hidden : child ? why("young") : reigns(data, player, other) ? why("reigning") : null;
             case PHOTO -> !Portraits.active() || bond.photoLeave == Stories.day(player.server) ? hidden : null;
+            case RAISE -> !child || !Schooling.raises(data, player, citizen.getColony(), other) ? hidden : other.youth == null ? why("baby") : null;
             case TREE -> null;
         };
     }
@@ -189,7 +190,7 @@ public final class SocialService {
         Person me = personOf(data, player);
         Person other = Citizens.person(data, citizen);
         Bond bond = bond(data, me, other);
-        Personality personality = Personality.of(other.id);
+        Personality personality = other.personality();
         data.setDirty();
         return switch (deed) {
             case CHAT, JOKE, STORY, PRAISE, HUG, FLIRT, KISS -> {
@@ -243,7 +244,7 @@ public final class SocialService {
                 yield Component.empty();
             }
             case PHOTO -> Portraits.ask(player, bond, citizen.getRandom());
-            case TREE -> Component.empty();
+            case RAISE, TREE -> Component.empty();
         };
     }
 

@@ -28,6 +28,16 @@ public enum Aptitude {
         return WIT;
     }
 
+    /** 모르는 이름이면 null. */
+    public static Aptitude byKey(String key) {
+        for (Aptitude aptitude : values()) {
+            if (aptitude.key().equals(key)) {
+                return aptitude;
+            }
+        }
+        return null;
+    }
+
     public String key() {
         return name().toLowerCase(Locale.ROOT);
     }

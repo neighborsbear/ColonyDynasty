@@ -26,12 +26,22 @@ public enum Personality {
         return name().toLowerCase(Locale.ROOT);
     }
 
+    /** 모르는 이름이면 null. */
+    public static Personality byKey(String key) {
+        for (Personality personality : values()) {
+            if (personality.key().equals(key)) {
+                return personality;
+            }
+        }
+        return null;
+    }
+
     /** 1은 좋아함, -1은 싫어함. */
     public int taste(Deed deed) {
         return deed == likes ? 1 : deed == dislikes ? -1 : 0;
     }
 
-    /** 성격은 평생 바뀌지 않는다. */
+    /** 타고난 성격. 자라면서 바뀔 수 있어 사람의 성격은 {@link Person#personality}에 묻는다. */
     public static Personality of(UUID person) {
         return values()[Math.floorMod(person.hashCode() * 31 + 7, values().length)];
     }

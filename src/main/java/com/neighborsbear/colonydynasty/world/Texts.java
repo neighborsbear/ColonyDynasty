@@ -41,6 +41,11 @@ public final class Texts {
         return Component.literal(person.name).withStyle(color);
     }
 
+    /** 성인식에서 얻은 별명. */
+    static Component epithet(String key) {
+        return Component.translatable(Stories.EPITHET + key);
+    }
+
     /** 혈통 특성 목록. 없으면 "평범함". */
     public static Component traits(Person person) {
         MutableComponent line = Component.empty();
@@ -80,10 +85,13 @@ public final class Texts {
         if (house != null) {
             lines.add(text("profile_house", house.name, person.houseGeneration));
         }
+        if (person.epithet != null) {
+            lines.add(text("profile_epithet", epithet(person.epithet)));
+        }
         MutableComponent aptitudes = Component.empty();
         boolean first = true;
         for (Aptitude aptitude : Aptitude.values()) {
-            append(aptitudes, Component.translatable("aptitude.colonydynasty." + aptitude.key()).append(" " + person.genome.effective(aptitude)), first);
+            append(aptitudes, Component.translatable("aptitude.colonydynasty." + aptitude.key()).append(" " + person.effective(aptitude)), first);
             first = false;
         }
         lines.add(aptitudes);
