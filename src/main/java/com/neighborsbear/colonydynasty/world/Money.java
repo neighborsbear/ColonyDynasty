@@ -71,11 +71,24 @@ public final class Money {
 
         /** 이 화폐로 딱 맞게 낼 수 있는 값. 큰 값은 잔돈이 적게 맞춘다. */
         public long price(double amount) {
-            long step = least().value;
-            if (kinds.size() > 1 && amount >= 50 * step) {
-                step = kinds.get(kinds.size() - 2).value;
-            }
+            long step = step(amount);
             return Math.max(1, Math.round(amount / step)) * step;
+        }
+
+        private long step(double amount) {
+            return kinds.size() > 1 && amount >= 50 * least().value ? kinds.get(kinds.size() - 2).value : least().value;
+        }
+
+        /** 사람이 상인에게 내는 값. 끝자리를 올린다. */
+        public long charge(double amount) {
+            long step = step(amount);
+            return Math.max(1, (long) Math.ceil(amount / step - 1e-9)) * step;
+        }
+
+        /** 상인이 사람에게 내주는 값. 끝자리를 버린다. 가장 작은 돈에도 못 미치면 0이다. */
+        public long pays(double amount) {
+            long step = step(amount);
+            return (long) (amount / step + 1e-9) * step;
         }
 
         /** 이 값을 적은 글. */
@@ -100,12 +113,6 @@ public final class Money {
     public record Tender(List<Kind> kinds, Currency money) {
         public long price(double amount) {
             return money.price(amount);
-        }
-
-        /** 내주는 쪽이 손해 보지 않게 맞춘 값. */
-        long pays(double amount) {
-            long least = money.least().value;
-            return Math.max(1, (long) (amount / least)) * least;
         }
 
         public long held(ServerPlayer player) {
@@ -368,6 +375,11 @@ public final class Money {
         put(player, tender.money.stacks(tender.price(amount)));
     }
 
+    /** 이 값을 넘지 않게 내준다. 돌려주는 돈과 물건값에 쓴다. */
+    static void pay(ServerPlayer player, long amount, Tender tender) {
+        put(player, tender.money.stacks(amount));
+    }
+
     /** 서 있는 곳의 화폐로 내준다. */
     public static void give(ServerPlayer player, double amount) {
         give(player, amount, any(player));
@@ -406,9 +418,15 @@ public final class Money {
     /** 화폐의 설명에 값을 적는다. */
     public static void describe(ItemStack stack, List<Component> lines) {
         for (Currency currency : coins()) {
-            for (Kind kind : currency.kinds) {
+            for (int i = 0; i < currency.kinds.size(); i++) {
+                Kind kind = currency.kinds.get(i);
                 if (stack.is(kind.item)) {
                     lines.add(Component.translatable("text.colonydynasty.coin", currency.label()).withStyle(ChatFormatting.GRAY));
+                    // 화폐마다 올라가는 단위가 달라 바로 아래 동전으로 몇 개인지 적는다
+                    Kind less = i + 1 < currency.kinds.size() ? currency.kinds.get(i + 1) : null;
+                    if (less != null && kind.value % less.value == 0) {
+                        lines.add(Component.translatable("text.colonydynasty.coin_split", name(less), kind.value / less.value).withStyle(ChatFormatting.GRAY));
+                    }
                     lines.add(gold(stack.getCount() * kind.value / (double) GOLD).copy().withStyle(ChatFormatting.GRAY));
                 }
             }

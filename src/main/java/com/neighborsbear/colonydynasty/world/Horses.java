@@ -257,7 +257,7 @@ public final class Horses {
         }
         int price = price(horse);
         Money.Tender tender = Money.at(server, land);
-        long cost = tender.price(price * Money.GOLD);
+        long cost = tender.money().charge(price * Money.GOLD);
         if (tender.purse(player) < cost) {
             return fail(player, Component.translatable("why.colonydynasty.gold", tender.text(cost)));
         }

@@ -3,6 +3,7 @@ package com.neighborsbear.colonydynasty.gametest;
 import com.neighborsbear.colonydynasty.core.Mint;
 import com.neighborsbear.colonydynasty.core.Reform;
 import com.neighborsbear.colonydynasty.core.Region;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
 import com.evandev.fieldguide.server.progress.FieldGuideProgressManager;
@@ -686,13 +687,10 @@ public class WorldGameTests {
         Money.take(player, 1200, barter);
         s.check(count(s, Items.GOLD_INGOT) == 1 && count(s, Items.EMERALD) == 4, "Wrong change in the hamlet");
         player.getInventory().clearContent();
-        // 동화 2345닢의 값을 받으면 네 가지로 나뉘고, 내면 거스름이 딱 맞는다
+        // 큰 값을 받으면 가장 적은 닢으로 나뉘고, 내면 거스름이 딱 맞는다. 올라가는 단위는 화폐마다 다르다
         List<Money.Kind> set = coin.money().kinds();
         long copper = set.get(3).value();
-        for (Money.Kind kind : set) {
-            s.check(kind.value() * 10 == copper * 10 * (long) Math.pow(10, 3 - set.indexOf(kind)), "Wrong worth of " + kind.item());
-        }
-        Money.give(player, 2340 * copper, coin);
+        Money.give(player, 2 * set.get(0).value() + 3 * set.get(1).value() + 4 * set.get(2).value(), coin);
         s.check(count(s, set.get(0).item()) == 2 && count(s, set.get(1).item()) == 3 && count(s, set.get(2).item()) == 4 && count(s, set.get(3).item()) == 0, "Wrong coins");
         for (int price : new int[]{7, 340, 999, 1}) {
             long held = coin.held(player);
@@ -741,6 +739,33 @@ public class WorldGameTests {
         s.check(Money.at(server, town).money().kinds().get(0).item() == Items.EMERALD, "The town still wants coins");
         ModConfig.setCoins(null);
 
+        // 화폐마다 올라가는 단위가 다르다
+        List<List<Long>> steps = Money.coins().stream().map(c -> java.util.stream.IntStream.range(0, 3).mapToObj(i -> c.kinds().get(2 - i).value() / c.kinds().get(3 - i).value()).toList()).toList();
+        s.check(steps.equals(List.of(List.of(10L, 10L, 10L), List.of(12L, 20L, 5L), List.of(12L, 12L, 12L), List.of(6L, 25L, 8L))), "Wrong steps between the coins: " + steps);
+        s.check(Money.coins().stream().allMatch(c -> java.util.stream.IntStream.range(0, 3).allMatch(i -> c.kinds().get(i).value() % c.kinds().get(i + 1).value() == 0)), "A coin cannot be changed into the next smaller one");
+
+        // 어떤 돈을 어디서 어떻게 바꿔도 값이 늘지 않고, 상인에게 사서 되팔아도 끝자리로 이득을 보지 못한다
+        for (Money.Currency here : Money.coins()) {
+            for (Money.Kind from : Money.kinds()) {
+                for (Money.Kind to : Money.kinds()) {
+                    for (long n = 1; n < 40 && !from.equals(to); n++) {
+                        Coin.Swap swap = Coin.swap(from.value(), to.value(), n, here.kinds().contains(to) ? 0 : 10);
+                        s.check(n * to.value() + swap.change() <= swap.pieces() * from.value(), "Changing " + from.item() + " into " + to.item() + " makes money");
+                    }
+                }
+            }
+            for (Money.Currency there : Money.coins()) {
+                for (int amount = 5; amount < 20000; amount += 37) {
+                    s.check(here.charge(amount) >= amount && there.pays(amount) <= amount, "Rounding makes money at " + amount);
+                }
+            }
+        }
+        town.sold.put(3, new int[]{2, 0, 1});
+        town.soldDay = 7;
+        Land again = WorldData.load(world(s).save(new CompoundTag())).lands.get(town.id);
+        s.check(again.soldDay == 7 && Arrays.equals(again.sold.get(3), new int[]{2, 0, 1}), "What was sold is forgotten");
+        town.sold.clear();
+
         // 환전
         Money.Kind ingot = kind(Items.GOLD_INGOT);
         Money.Kind diamond = kind(Items.DIAMOND);
@@ -750,14 +775,14 @@ public class WorldGameTests {
         player.getInventory().add(new ItemStack(Items.GOLD_INGOT, 4));
         Exchange.swap(player, ingot, silver, ruden, 10);
         s.check(count(s, Items.GOLD_INGOT) == 3 && count(s, silver.item()) == 10, "Changing into the local money was not free");
-        Exchange.swap(player, silver, foreign, ruden, 7);
+        Exchange.swap(player, silver, foreign, ruden, 16);
         s.check(count(s, silver.item()) == 10 && count(s, foreign.item()) == 0, "Got foreign money without the fee");
-        // 자할 은화 넷은 루덴 은화 여섯의 값이고 수수료가 10%라서 6.6이다. 일곱을 내고 동화 넷을 돌려받는다
+        // 자할 은화 넷은 루덴 은화 2.4의 값이고 수수료가 10%라서 2.64다. 셋을 내고 동화 셋을 돌려받는다
         Exchange.swap(player, silver, foreign, ruden, 4);
-        s.check(count(s, silver.item()) == 3 && count(s, foreign.item()) == 4 && count(s, ModItems.coin(Mint.RUDEN, Coin.COPPER)) == 4, "Wrong fee for foreign money");
+        s.check(count(s, silver.item()) == 7 && count(s, foreign.item()) == 4 && count(s, ModItems.coin(Mint.RUDEN, Coin.COPPER)) == 3, "Wrong fee for foreign money");
         player.getInventory().add(new ItemStack(Items.GOLD_INGOT));
         Exchange.swap(player, ingot, diamond, ruden, 1);
-        s.check(count(s, Items.DIAMOND) == 1 && count(s, Items.GOLD_INGOT) == 0 && count(s, silver.item()) == 10, "Wrong fee for a diamond");
+        s.check(count(s, Items.DIAMOND) == 1 && count(s, Items.GOLD_INGOT) == 0 && count(s, silver.item()) == 14, "Wrong fee for a diamond");
         for (long have = 0; have < 60; have++) {
             long most = Coin.most(20, have, 300, 10);
             s.check((most == 0 || Coin.swap(20, 300, most, 10).pieces() <= have) && Coin.swap(20, 300, most + 1, 10).pieces() > have, "Wrong maximum for " + have);

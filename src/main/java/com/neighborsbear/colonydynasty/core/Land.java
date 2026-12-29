@@ -98,6 +98,9 @@ public final class Land {
     /** 나는 것과 사들이는 것의 이름. 맨 앞이 대표다. 처음 쓸 때 정한다. */
     public final List<String> goods = new ArrayList<>();
     public final List<String> wants = new ArrayList<>();
+    /** soldDay에 사람(slot)마다 거래별로 팔린 수. 재고가 새로 차면 비운다. */
+    public final Map<Integer, int[]> sold = new HashMap<>();
+    public long soldDay = Long.MIN_VALUE;
     /** 이곳에서 마지막으로 왕관을 쓴 사람. 없으면 null. */
     public UUID crowned;
     /** 특산품이 여덟 가지뿐이던 때부터 있던 마을인지. good과 lack을 그대로 쓴다. */
