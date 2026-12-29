@@ -258,6 +258,10 @@ public final class Settlements {
                 houses.add(stable);
             }
         }
+        if (!houses.isEmpty() && harbor == null && Wharf.trades(land)) {
+            // 항구는 물가에서만 서므로 건물이 다 선 뒤에 남은 터에서 찾는다. 시작 왕국은 이미 부두가 있다
+            wharf(generator, random, land, harbor, terrain, houses);
+        }
         ColonyDynasty.LOGGER.debug("Laid out a {} at {}: {}", land.scale, chunk, land.plots.stream().map(p -> p.kind + p.level + "@" + p.x + "," + p.y + "," + p.z + " " + p.width + "x" + p.depth).toList());
         if (!houses.isEmpty()) {
             StructurePiece post = market == null ? null : post(level, land, harbor, terrain, market);
@@ -270,6 +274,33 @@ public final class Settlements {
             }
         }
         return houses;
+    }
+
+    /** 물가 마을의 항구와 잔교. 조건에 맞지 않거나 자리가 없으면 표시만 남기고 다시 찾지 않는다. */
+    private static void wharf(ChunkGenerator generator, RandomState random, Land land, BoundingBox harbor, Terrain terrain, List<StructurePiece> houses) {
+        int sea = generator.getSeaLevel();
+        if (!Wharf.wanted(land, (x, z) -> generator.getBiomeSource().getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(sea), QuartPos.fromBlock(z), random.sampler()))) {
+            land.wharfSearched = Villages.SITES;
+            return;
+        }
+        Land.Plot plot = Wharf.site(land.x, land.z, (x, z) -> {
+            Integer ground = terrain.ground(x, z);
+            return ground == null ? Wharf.WATER : ground;
+        }, p -> !free(land, harbor, new int[]{p.x, p.z}, p.width, p.depth) || Wharf.pierTaken(land, p, sea) || pierHits(houses, harbor, Wharf.tip(p), sea, p.y), sea);
+        if (plot == null) {
+            land.wharfSearched = Villages.SITES;
+            return;
+        }
+        plot.level = 1;
+        land.wharf = plot;
+        houses.add(new VillageHouse(plot, land.style, Wharf.HEIGHT));
+        houses.add(new WharfPier(WharfPier.at(Wharf.tip(plot), sea, plot.y)));
+    }
+
+    /** 잔교 상자가 이미 정한 건물이나 부두와 겹치는지. */
+    private static boolean pierHits(List<StructurePiece> houses, BoundingBox harbor, int[] tip, int sea, int top) {
+        BoundingBox box = WharfPier.box(WharfPier.at(tip, sea, top));
+        return harbor != null && harbor.intersects(box) || houses.stream().anyMatch(h -> h.getBoundingBox().intersects(box));
     }
 
     private static Land.Plot site(Land land, BoundingBox harbor, Terrain terrain, String kind, Villages.Size size, int rotation, int slope) {

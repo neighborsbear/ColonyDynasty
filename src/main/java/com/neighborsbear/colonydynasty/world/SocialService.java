@@ -18,6 +18,7 @@ import com.neighborsbear.colonydynasty.core.House;
 import com.neighborsbear.colonydynasty.core.Kin;
 import com.neighborsbear.colonydynasty.core.Life;
 import com.neighborsbear.colonydynasty.core.Lines;
+import com.neighborsbear.colonydynasty.core.Lodger;
 import com.neighborsbear.colonydynasty.core.Person;
 import com.neighborsbear.colonydynasty.core.Personality;
 import com.neighborsbear.colonydynasty.core.Petition;
@@ -146,6 +147,8 @@ public final class SocialService {
             other.partner = me.id;
         }
         me.spouses.add(other.id);
+        data.state.noteAgain(me, other);
+        data.state.noteAgain(other, me);
     }
 
     /** 지금 이 일을 할 수 없는 이유. 할 수 있으면 null, 아예 보여 주지 않을 일이면 빈 글. */
@@ -191,10 +194,7 @@ public final class SocialService {
                     : citizen.getEntity().map(Entity::isVehicle).orElse(true) ? why("arms_full_other") : null;
             case ADOPT -> Adoptions.obstacle(data, me, citizen, other, bond);
             case BREAK_OFF -> engaged ? null : hidden;
-            case CHILD -> minor || !married(me, other) || me.female == other.female ? hidden
-                    : data.pregnancies.stream().anyMatch(p -> p.player().equals(me.id) && p.spouse().equals(other.id)) ? why("expecting")
-                    : now(player.server) < data.roles.get(player.getUUID()).nextChild ? why("too_soon")
-                    : infertile(data, me) ? why("infertile_you") : infertile(data, other) ? why("infertile", other.name) : null;
+            case CHILD -> minor || !married(me, other) || me.female == other.female ? hidden : childBlock(data, player, me, other);
             case DIVORCE -> married(me, other) ? null : hidden;
             case HEIR -> led == null || !led.id.equals(other.house) || other.id.equals(led.ruler)
                     ? hidden : other.id.equals(led.chosenHeir) ? why("is_heir") : null;
@@ -226,7 +226,7 @@ public final class SocialService {
         return Component.translatable("why.colonydynasty." + key, args);
     }
 
-    private static long now(MinecraftServer server) {
+    static long now(MinecraftServer server) {
         return server.overworld().getGameTime();
     }
 
@@ -281,22 +281,12 @@ public final class SocialService {
                 yield say(deed.key() + (change > 0 ? ".good" : ".bad"), speaker(me, other, citizen.isChild()), citizen.getRandom(), change);
             }
             case GIFT -> {
-                ItemStack stack = player.getMainHandItem();
-                Trait avoids = avoids(Looks.traits(data, other), stack);
-                if (avoids != null) {
-                    // 못 먹는 것을 받으면 귀한 것이라도 반갑지 않다
-                    int hurt = bond.gift(0, -4, personality);
-                    if (!player.getAbilities().instabuild) {
-                        stack.shrink(1);
-                    }
-                    yield say("diet_" + avoids.key(), citizen, hurt);
+                Gifted gift = gift(player, data, other, bond, personality);
+                if (gift.avoids() != null) {
+                    yield say("diet_" + gift.avoids().key(), citizen, gift.change());
                 }
-                int change = bond.gift(value(stack), Gift.taste(other.id, kind(stack)), personality);
-                Lifestyle.onDeed(data, player, me, citizen, other, deed, change);
-                if (!player.getAbilities().instabuild) {
-                    stack.shrink(1);
-                }
-                yield say(change > 4 ? "gift.good" : "gift.bad", speaker(me, other, citizen.isChild()), citizen.getRandom(), change);
+                Lifestyle.onDeed(data, player, me, citizen, other, deed, gift.change());
+                yield say(gift.change() > 4 ? "gift.good" : "gift.bad", speaker(me, other, citizen.isChild()), citizen.getRandom(), gift.change());
             }
             case FOLLOW, STAY -> {
                 Followers.order(other.id, player, deed == Deed.STAY);
@@ -357,14 +347,7 @@ public final class SocialService {
             }
             case DIVORCE -> {
                 // 여럿과 혼인했다면 이 사람과만 헤어지고, partner는 남은 배우자 가운데 하나가 된다
-                me.spouses.remove(other.id);
-                if (other.id.equals(me.partner)) {
-                    me.partner = me.spouses.stream().findFirst().orElse(null);
-                }
-                if (me.id.equals(other.partner)) {
-                    other.partner = null;
-                }
-                bond.change(-60);
+                divorce(data, me, other, bond);
                 yield say("divorce", citizen, -60);
             }
             case HEIR -> {
@@ -381,6 +364,41 @@ public final class SocialService {
             case PHOTO -> Portraits.ask(player, bond, citizen.getRandom());
             case RAISE, TREE -> Component.empty();
         };
+    }
+
+    /** 아이를 가지려 할 때 막는 이유. 막는 것이 없으면 null. 시민과 정착지 없이 사는 배우자가 같이 쓴다. */
+    static Component childBlock(DynastyData data, ServerPlayer player, Person me, Person other) {
+        return data.pregnancies.stream().anyMatch(p -> p.player().equals(me.id) && p.spouse().equals(other.id)) ? why("expecting")
+                : now(player.server) < data.roles.get(player.getUUID()).nextChild ? why("too_soon")
+                : infertile(data, me) ? why("infertile_you") : infertile(data, other) ? why("infertile", other.name) : null;
+    }
+
+    /** 혼인을 끊는다. 여럿과 혼인했다면 이 사람과만 헤어지고, partner는 남은 배우자 가운데 하나가 된다. */
+    static void divorce(DynastyData data, Person me, Person other, Bond bond) {
+        data.state.part(me, other);
+        bond.change(-60);
+    }
+
+    /** 선물을 준다. 못 먹는 것이면 그 특성을 돌려주고, 시민과 정착지 없는 사람이 같이 쓴다. */
+    record Gifted(int change, Trait avoids) {
+    }
+
+    static Gifted gift(ServerPlayer player, DynastyData data, Person other, Bond bond, Personality personality) {
+        ItemStack stack = player.getMainHandItem();
+        Trait avoids = avoids(Looks.traits(data, other), stack);
+        if (avoids != null) {
+            // 못 먹는 것을 받으면 귀한 것이라도 반갑지 않다
+            int hurt = bond.gift(0, -4, personality);
+            if (!player.getAbilities().instabuild) {
+                stack.shrink(1);
+            }
+            return new Gifted(hurt, avoids);
+        }
+        int change = bond.gift(value(stack), Gift.taste(other.id, kind(stack)), personality);
+        if (!player.getAbilities().instabuild) {
+            stack.shrink(1);
+        }
+        return new Gifted(change, null);
     }
 
     /** 다른 사람과 약혼한 채 혼인하면 버림받은 사람이 원망한다. */
@@ -424,8 +442,18 @@ public final class SocialService {
     }
 
     /** 아이를 가질 수 없는 특성을 타고났는지. */
-    static boolean infertile(DynastyData data, Person person) {
-        return !person.cured && Looks.traits(data, person).contains(Trait.INFERTILE);
+    public static boolean infertile(DynastyData data, Person person) {
+        return Looks.traits(data, person).contains(Trait.INFERTILE);
+    }
+
+    /** 불임 치료제를 쓴다. 불임이었다면 치료하고 true를 돌려준다. */
+    public static boolean treat(DynastyData data, Person person) {
+        if (!infertile(data, person)) {
+            return false;
+        }
+        person.cured = true;
+        data.setDirty();
+        return true;
     }
 
     /** 이 물건을 먹지 못하게 하는 특성. 없으면 null. */
@@ -507,12 +535,44 @@ public final class SocialService {
         return online != null ? PlayerService.training(online) : new double[Aptitude.COUNT];
     }
 
+    /** 정착지 없이 사는 배우자와의 아이. 배우자의 집에서 자란다. 배우자가 가까이 없어도 태어난다. */
+    private static void birthOfLodger(DynastyData data, MinecraftServer server, Pregnancy pregnancy, Person mother, Person father) {
+        data.pregnancies.remove(pregnancy);
+        data.setDirty();
+        if (!mother.alive || !father.alive) {
+            return;
+        }
+        Lodger parent = Households.lodgerOf(server, father.id);
+        Map.Entry<UUID, Role> role = data.roleOf(mother);
+        if (role != null) {
+            role.getValue().nextChild = now(server) + ModConfig.childCooldownDays() * Life.DAY;
+        }
+        Genome genome = data.state.conceive(mother, father, trainingOf(data, server, mother), trainingOf(data, server, father), ModConfig.rules(), new Random());
+        boolean female = new Random().nextBoolean();
+        Person child = data.state.addChild(UUID.randomUUID(), childName(data, mother, father), female, genome, mother, father);
+        child.adult = false;
+        WorldData world = WorldData.get(server);
+        world.lodgers.put(child.id, new Lodger(child.id, parent.land, role == null ? null : role.getKey(), parent.home, parent.origin, parent.job));
+        world.setDirty();
+        data.setDirty();
+        if (role != null) {
+            ServerPlayer online = server.getPlayerList().getPlayer(role.getKey());
+            if (online != null) {
+                online.sendSystemMessage(Component.translatable("message.colonydynasty.your_child", child.name).withStyle(ChatFormatting.LIGHT_PURPLE));
+            }
+        }
+    }
+
     /** 플레이어의 아이가 배우자 곁에서 시민으로 태어난다. */
     static void birth(DynastyData data, MinecraftServer server, Pregnancy pregnancy) {
         Person mother0 = data.state.person(pregnancy.player());
         Person father0 = data.state.person(pregnancy.spouse());
         if (mother0 != null && father0 != null && mother0.player && father0.player) {
             birthOfPlayers(data, server, pregnancy);
+            return;
+        }
+        if (mother0 != null && father0 != null && Households.lodgerOf(server, father0.id) != null) {
+            birthOfLodger(data, server, pregnancy, mother0, father0);
             return;
         }
         Person me = data.state.person(pregnancy.player());

@@ -192,11 +192,15 @@ public final class PlayerService {
         if (colony != null && DynastyService.level(colony) != null) {
             Looks.adopt(data, player, old);
             Graves.onDeath(data, colony, old, player.blockPosition());
+            DynastyService.meetAll(data, colony);
         }
         UUID relativeId = UUID.randomUUID();
         String relativeName = player.getGameProfile().getName() + (house == null ? "" : " " + house.name);
         DynastyState.Succession succession = data.state.passOn(old, next, leads, relativeId, relativeName,
                 Heredity.wild(new Random(), ModConfig.commonerMean()), ModConfig.rules());
+        if (succession.allFamily()) {
+            Families.grant(player.server, data, player.getUUID());
+        }
         Person now = next == null ? data.state.person(relativeId) : next;
         role.person = now.id;
         data.setDirty();
@@ -206,6 +210,7 @@ public final class PlayerService {
             replace(player, data, colony, citizen);
         } else {
             McaBridge.wear(player, Looks.of(data, level, now), grown(now, data.state.now));
+            Households.takeOver(player, now);
         }
         refresh(player);
         player.setHealth(player.getMaxHealth());
@@ -276,15 +281,6 @@ public final class PlayerService {
 
     // ---- 불로초 ----
 
-    /** 테스트용: 불임 치유 약. 플레이어의 사람에게 불임 판정을 끈다. */
-    public static Result cure(ServerPlayer player) {
-        DynastyData data = DynastyData.get(player.server);
-        Person person = SocialService.personOf(data, player);
-        person.cured = true;
-        data.setDirty();
-        return Result.ok("cured");
-    }
-
     public static Result rejuvenate(ServerPlayer player) {
         DynastyData data = DynastyData.get(player.server);
         return rejuvenate(SocialService.personOf(data, player), data);
@@ -314,6 +310,9 @@ public final class PlayerService {
         if (server.getTickCount() % Wants.INTERVAL == 0) {
             Wants.tick(server);
         }
+        if (server.getTickCount() % 10 == 0) {
+            Households.follow(server);
+        }
         if (server.getTickCount() % INTERVAL == 0) {
             tick(server);
         }
@@ -341,6 +340,7 @@ public final class PlayerService {
         Travelers.clear();
         Rumors.clear();
         Wanderers.clear();
+        Households.clear();
         Goods.clear();
     }
 
@@ -395,6 +395,7 @@ public final class PlayerService {
         Villages.tick(server);
         Kingdom.tick(server);
         Wanderers.tick(server);
+        Households.tick(server);
         Guilds.tick(server);
         Secrets.tick(server);
         Nations.tick(server);
@@ -410,6 +411,7 @@ public final class PlayerService {
             Lifestyle.newDay(data);
             Servants.newDay(server);
             Wanderers.newDay(server);
+            Households.newDay(server);
             Wars.newDay(server);
         }
         if (server.getTickCount() % INTERVAL == 0) {

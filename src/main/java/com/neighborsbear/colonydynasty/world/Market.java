@@ -76,7 +76,7 @@ public final class Market {
     }
 
     static boolean trades(Folk job) {
-        return job == Folk.TRADER || job.profession != null;
+        return job == Folk.TRADER || job == Folk.SHIPWRIGHT || job.profession != null;
     }
 
     // ---- 물건 ----
@@ -93,7 +93,11 @@ public final class Market {
         if (stock == null || stock.day != day || !stock.tender.equals(tender)) {
             // 발전한 마을일수록 높은 단계의 물건을 판다
             int level = Math.max(1, Math.min(5, 1 + (int) (land.growth / 20)));
-            stock = new Stock(day, tender, townsman.job == Folk.TRADER ? goods(player, land, tender) : craft(townsman, level, land.seed + townsman.slot, tender));
+            stock = new Stock(day, tender, switch (townsman.job) {
+                case TRADER -> goods(player, land, tender);
+                case SHIPWRIGHT -> ShipMod.wares(tender, land.scale, Goods.cold(player.server, land), land.style);
+                default -> craft(townsman, level, land.seed + townsman.slot, tender);
+            });
             // 재고는 저장되어 있다. 월드에 다시 들어오거나 화폐를 바꿔도 새로 차지 않는다
             int[] sold = land.soldDay == day ? land.sold.get(townsman.slot) : null;
             for (int i = 0; sold != null && i < Math.min(sold.length, stock.deals.size()); i++) {

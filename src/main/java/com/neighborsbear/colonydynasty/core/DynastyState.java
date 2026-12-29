@@ -135,6 +135,40 @@ public final class DynastyState {
         return person;
     }
 
+    /** 둘의 혼인을 끊는다. 혼인이 끊기는 방식은 예전과 같고, 두 사람 모두에게 이혼으로 적는다. */
+    public void part(Person a, Person b) {
+        a.spouses.remove(b.id);
+        b.spouses.remove(a.id);
+        if (b.id.equals(a.partner)) {
+            a.partner = a.spouses.stream().findFirst().orElse(null);
+        }
+        if (a.id.equals(b.partner)) {
+            b.partner = b.spouses.stream().findFirst().orElse(null);
+        }
+        a.again.remove(b.id);
+        b.again.remove(a.id);
+        a.past.add(new Person.Past(b.id, b.name, false, false));
+        b.past.add(new Person.Past(a.id, a.name, false, false));
+    }
+
+    /** 산 사람에게 배우자가 죽었다고 적는다. 같은 사람을 두 번 적지 않는다. inherited면 예전 월드에서 이어받은 기록이다. */
+    private static void widow(Person living, Person dead, boolean inherited) {
+        living.again.remove(dead.id);
+        if (living.past.stream().noneMatch(p -> p.id().equals(dead.id) && p.widowed())) {
+            living.past.add(new Person.Past(dead.id, dead.name, true, inherited));
+        }
+    }
+
+    /** 예전 월드를 불러올 때 한 번 돈다. 죽은 사람의 partner가 산 사람이면 그 사람에게 사별을 적는다. */
+    public void migrate() {
+        for (Person dead : people.values()) {
+            Person living = dead.alive || dead.partner == null ? null : person(dead.partner);
+            if (living != null && living.alive) {
+                widow(living, dead, true);
+            }
+        }
+    }
+
     /** 아무와도 얽히지 않은 사람의 기록을 지운다. 자녀나 배우자가 있으면 그대로 둔다. */
     public void forget(Person person) {
         if (person.partner == null && !children.containsKey(person.id) && !wards.containsKey(person.id)) {
@@ -209,6 +243,15 @@ public final class DynastyState {
         }
         a.partner = b.id;
         b.partner = a.id;
+        noteAgain(a, b);
+        noteAgain(b, a);
+    }
+
+    /** one이 끝난 혼인이 있는 사람이면 two를 다시 맺은 배우자로 적는다. 예전 월드에서 이어받은 기록은 세지 않는다. */
+    public void noteAgain(Person one, Person two) {
+        if (one.past.stream().anyMatch(p -> !p.inherited())) {
+            one.again.add(two.id);
+        }
     }
 
     /** 배우자 모두. 여럿과 혼인한 사람은 먼저 혼인한 차례로 나온다. 죽은 배우자도 들어 있다. */
@@ -217,6 +260,55 @@ public final class DynastyState {
         Stream.concat(Stream.ofNullable(person.partner), person.spouses.stream()).map(people::get).filter(Objects::nonNull).forEach(found::add);
         found.remove(person);
         return List.copyOf(found);
+    }
+
+    // ---- 가족 ----
+
+    /** 정착지 주민 가운데 of의 가족. 혈연이 있거나 형제자매이거나 부모와 자식(입양 포함)인 사람과, 이들의 살아 있는 배우자와 of의 살아 있는 배우자다. of는 들지 않는다. */
+    public Set<Person> family(Person of, Collection<Person> among) {
+        Set<Person> pool = new HashSet<>(among);
+        pool.remove(of);
+        Set<Person> family = new HashSet<>();
+        for (Person other : pool) {
+            if (kinship(other, of) > 0 || siblings(other, of) || direct(other, of)) {
+                family.add(other);
+            }
+        }
+        Set<Person> anchors = new HashSet<>(family);
+        anchors.add(of);
+        for (Person anchor : anchors) {
+            for (Person spouse : spouses(anchor)) {
+                if (spouse.alive && pool.contains(spouse)) {
+                    family.add(spouse);
+                }
+            }
+        }
+        return family;
+    }
+
+    /** 정착지에서 of의 가족이 차지하는 몫. 주민이 of뿐이면 0이다. */
+    public double familyShare(Person of, Collection<Person> among) {
+        Set<Person> pool = new HashSet<>(among);
+        pool.remove(of);
+        return pool.isEmpty() ? 0 : (double) family(of, pool).size() / pool.size();
+    }
+
+    /** of와 같은 정착지에 사는 산 사람. 플레이어의 사람도 든다. of는 들지 않는다. */
+    public List<Person> residents(Person of) {
+        if (of.colony == null) {
+            return List.of();
+        }
+        return people.values().stream().filter(p -> p != of && p.alive && of.colony.equals(p.colony)).toList();
+    }
+
+    /** of가 속한 정착지에서 가족이 차지하는 몫. */
+    public double familyShare(Person of) {
+        return familyShare(of, residents(of));
+    }
+
+    /** 가족 몫과 방패만큼 덜 깎인 위신. 몫이 1이고 방패가 1이면 0이다. */
+    public static int familyReduce(int loss, double share, double shield) {
+        return loss <= 0 ? loss : (int) Math.round(loss * (1 - share * shield));
     }
 
     // ---- 혈연 ----
@@ -439,14 +531,23 @@ public final class DynastyState {
     }
 
     /** 계승의 결과. 새 통치자가 null이면 공위 상태다. */
-    public record Succession(House house, Person oldRuler, Person newRuler, int prestigeLost) {
+    public record Succession(House house, Person oldRuler, Person newRuler, int prestigeLost, boolean allFamily) {
     }
 
     /** 사람이 죽었다. 통치자였다면 계승 결과를, 아니면 null을 돌려준다. */
     public Succession die(Person person, Rules rules) {
+        // 가족 몫은 죽기 전의 정착지로 잰다
+        double share = familyShare(person);
         person.alive = false;
         person.died = Math.max(1, now);
         person.colony = null;
+        // 죽은 사람을 배우자로 둔 산 사람에게는 사별로 적는다
+        for (Person other : people.values()) {
+            if (other.alive && (person.id.equals(other.partner) || other.spouses.contains(person.id))) {
+                other.again.remove(person.id);
+                widow(other, person, false);
+            }
+        }
         Person partner = person(person.partner);
         if (partner != null && person.id.equals(partner.partner)) {
             partner.partner = null;
@@ -464,14 +565,16 @@ public final class DynastyState {
         if (heir != null) {
             crown(house, heir);
             house.prestige += rules.prestigeSuccession();
-            return new Succession(house, person, heir, 0);
+            return new Succession(house, person, heir, 0, false);
         }
         house.ruler = null;
         house.chosenHeir = null;
         // 섭정할 플레이어가 있으면 왕조가 흔들리지 않는다
-        int lost = regent(house) != null ? 0 : soften((int) Math.round(house.prestige * rules.crisisLoss()), person, true);
+        int base = regent(house) != null ? 0 : soften((int) Math.round(house.prestige * rules.crisisLoss()), person, true);
+        // 주민이 모두 가족이면 가족 몫만큼 덜 떨어진다
+        int lost = familyReduce(base, share, rules.familyShield());
         house.prestige -= lost;
-        return new Succession(house, person, null, lost);
+        return new Succession(house, person, null, lost, share >= 1 && base >= 1);
     }
 
     private void crown(House house, Person heir) {
@@ -557,7 +660,7 @@ public final class DynastyState {
         if (house != null && leads && !crowned) {
             crown(house, next);
         }
-        return succession != null ? succession : new Succession(house, old, next, 0);
+        return succession != null ? succession : new Succession(house, old, next, 0, false);
     }
 
     /** 부모와 자식, 조부모와 손주처럼 곧장 이어진 사이인지. 입양한 사이도 같다. 이 사이의 혼인은 없다. */

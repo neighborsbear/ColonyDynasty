@@ -121,6 +121,9 @@ public final class Land {
     /** 환전소. 없으면 null. */
     public Plot exchange;
     public int exchangeSearched;
+    /** 배 상인의 항구. 물가 마을에만 있다. 없으면 null. */
+    public Plot wharf;
+    public int wharfSearched;
     /** 플레이어가 블록을 놓은 청크. 여기에는 새 건물을 짓지 않는다. */
     public final Set<Long> claimed = new HashSet<>();
     /** 플레이어와 얽혀 고정된 사람과 그 자리. 이들만 가계도의 진짜 사람이다. */
@@ -152,6 +155,9 @@ public final class Land {
         }
         if (exchange != null) {
             all.add(exchange);
+        }
+        if (wharf != null) {
+            all.add(wharf);
         }
         return all;
     }

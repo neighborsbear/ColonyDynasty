@@ -109,6 +109,10 @@ public final class Looks {
         if (person != null) {
             traits.addAll(person.traits());
         }
+        // 치료된 사람에게는 불임이 보이지 않고, 치료했다는 흔적이 남는다. 체질은 MCA 외형에 그대로 있어 자식에게 이어진다
+        if (person != null && person.cured && traits.remove(Trait.INFERTILE)) {
+            traits.add(Trait.TREATED);
+        }
         return traits;
     }
 

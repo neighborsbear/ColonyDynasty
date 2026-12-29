@@ -1,8 +1,14 @@
 package com.neighborsbear.colonydynasty.platform;
 
 import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
+
 import com.neighborsbear.colonydynasty.core.Adoption;
 import com.neighborsbear.colonydynasty.core.Mint;
+import com.neighborsbear.colonydynasty.core.Names;
 import com.neighborsbear.colonydynasty.core.Rules;
 import com.neighborsbear.colonydynasty.core.Scale;
 import com.neighborsbear.colonydynasty.world.Horses;
@@ -12,103 +18,115 @@ import java.util.List;
 
 /** 설정 파일 config/colonydynasty-common.toml. */
 public final class ModConfig {
+    /** 설정 경로마다 값 하나. 정의한 순서대로 든다. */
+    private static final Map<String, ForgeConfigSpec.ConfigValue<?>> VALUES = new LinkedHashMap<>();
+
+    private static <V extends ForgeConfigSpec.ConfigValue<?>> V reg(V value) {
+        VALUES.put(String.join(".", value.getPath()), value);
+        return value;
+    }
+
     private static final ForgeConfigSpec.Builder BUILDER = new ForgeConfigSpec.Builder();
 
-    private static final ForgeConfigSpec.DoubleValue COMMONER_MEAN = number("heredity.commonerMean", "Average aptitude of people with unknown parents.", 40, 1, 100);
-    private static final ForgeConfigSpec.DoubleValue PLAYER_MEAN = number("heredity.playerMean", "Average aptitude players pass on to their children.", 60, 1, 100);
-    private static final ForgeConfigSpec.DoubleValue MUTATION = number("heredity.mutation", "Random spread of a child's aptitude around the parents.", 4, 0, 50);
-    private static final ForgeConfigSpec.DoubleValue LEGACY = number("heredity.legacy", "Aptitude a child gains when both parents have maximum skills.", 8, 0, 100);
-    private static final ForgeConfigSpec.DoubleValue INBREEDING = number("heredity.inbreedingPenalty", "Aptitude lost per 1.0 inbreeding coefficient (siblings are 0.25).", 80, 0, 400);
-    private static final ForgeConfigSpec.DoubleValue KIN_AVERSION = number("heredity.kinAversion", "How much people dislike marriages between relatives. The closer the couple, the more often they refuse, and the more opinion and prestige the marriage costs. 0: nobody minds. Marriages between ancestors and descendants never happen.", 1, 0, 10);
-    private static final ForgeConfigSpec.DoubleValue KIN_LIMIT = number("heredity.kinLimit", "Two citizens related at or above this coefficient cannot be married to each other. Cousins are 0.0625. Players are not affected. 1: no limit.", 1, 0, 1);
+    private static final ForgeConfigSpec.DoubleValue COMMONER_MEAN = reg(number("heredity.commonerMean", "Average aptitude of people with unknown parents.", 40, 1, 100));
+    private static final ForgeConfigSpec.DoubleValue PLAYER_MEAN = reg(number("heredity.playerMean", "Average aptitude players pass on to their children.", 60, 1, 100));
+    private static final ForgeConfigSpec.DoubleValue MUTATION = reg(number("heredity.mutation", "Random spread of a child's aptitude around the parents.", 4, 0, 50));
+    private static final ForgeConfigSpec.DoubleValue LEGACY = reg(number("heredity.legacy", "Aptitude a child gains when both parents have maximum skills.", 8, 0, 100));
+    private static final ForgeConfigSpec.DoubleValue INBREEDING = reg(number("heredity.inbreedingPenalty", "Aptitude lost per 1.0 inbreeding coefficient (siblings are 0.25).", 80, 0, 400));
+    private static final ForgeConfigSpec.DoubleValue KIN_AVERSION = reg(number("heredity.kinAversion", "How much people dislike marriages between relatives. The closer the couple, the more often they refuse, and the more opinion and prestige the marriage costs. 0: nobody minds. Marriages between ancestors and descendants never happen.", 1, 0, 10));
+    private static final ForgeConfigSpec.DoubleValue KIN_LIMIT = reg(number("heredity.kinLimit", "Two citizens related at or above this coefficient cannot be married to each other. Cousins are 0.0625. Players are not affected. 1: no limit.", 1, 0, 1));
 
-    private static final ForgeConfigSpec.DoubleValue BIRTH_LEVELS = number("effects.birthLevelMultiplier", "Multiplier for bonus skill levels at birth.", 1, 0, 10);
-    private static final ForgeConfigSpec.DoubleValue LEARNING = number("effects.learningMultiplier", "Multiplier for the experience bonus or penalty of aptitudes, rank and ruler. 0 disables it.", 1, 0, 10);
+    private static final ForgeConfigSpec.DoubleValue BIRTH_LEVELS = reg(number("effects.birthLevelMultiplier", "Multiplier for bonus skill levels at birth.", 1, 0, 10));
+    private static final ForgeConfigSpec.DoubleValue LEARNING = reg(number("effects.learningMultiplier", "Multiplier for the experience bonus or penalty of aptitudes, rank and ruler. 0 disables it.", 1, 0, 10));
 
-    private static final ForgeConfigSpec.IntValue PRESTIGE_BIRTH = whole("prestige.birth", "Prestige for a birth in the ruling house.", 10);
-    private static final ForgeConfigSpec.IntValue PRESTIGE_ADULT = whole("prestige.adult", "Prestige when a child of the ruling house comes of age.", 5);
-    private static final ForgeConfigSpec.IntValue PRESTIGE_BUILDING = whole("prestige.buildingLevel", "Prestige per level of a finished building.", 5);
-    private static final ForgeConfigSpec.IntValue PRESTIGE_TOP = whole("prestige.topGrade", "Prestige for a child born with a grade 3 trait.", 25);
-    private static final ForgeConfigSpec.IntValue PRESTIGE_SUCCESSION = whole("prestige.succession", "Prestige for a peaceful succession.", 20);
-    private static final ForgeConfigSpec.DoubleValue CRISIS = number("prestige.crisisLoss", "Share of prestige lost when a ruler dies without an heir.", 0.3, 0, 1);
+    private static final ForgeConfigSpec.IntValue PRESTIGE_BIRTH = reg(whole("prestige.birth", "Prestige for a birth in the ruling house.", 10));
+    private static final ForgeConfigSpec.IntValue PRESTIGE_ADULT = reg(whole("prestige.adult", "Prestige when a child of the ruling house comes of age.", 5));
+    private static final ForgeConfigSpec.IntValue PRESTIGE_BUILDING = reg(whole("prestige.buildingLevel", "Prestige per level of a finished building.", 5));
+    private static final ForgeConfigSpec.IntValue PRESTIGE_TOP = reg(whole("prestige.topGrade", "Prestige for a child born with a grade 3 trait.", 25));
+    private static final ForgeConfigSpec.IntValue PRESTIGE_SUCCESSION = reg(whole("prestige.succession", "Prestige for a peaceful succession.", 20));
+    private static final ForgeConfigSpec.DoubleValue CRISIS = reg(number("prestige.crisisLoss", "Share of prestige lost when a ruler dies without an heir.", 0.3, 0, 1));
+    private static final ForgeConfigSpec.DoubleValue FAMILY_SHIELD = reg(number("prestige.familyShield", "How far a settlement of family softens a prestige loss. 1 cuts the loss by the share of family, 0 turns this off.", 1.0, 0, 1));
 
-    private static final ForgeConfigSpec.BooleanValue DEFAULT_MORTAL = BUILDER.comment("Preselected choice when a player founds a dynasty: false = immortal founder, true = mortal ruler who lives on as the heir.").define("life.defaultMortal", false);
-    private static final ForgeConfigSpec.IntValue PLAYER_DAYS = whole("life.playerDays", "Average lifespan of mortal players in played Minecraft days (20 minutes each). 0 disables aging.", 400);
-    private static final ForgeConfigSpec.IntValue CITIZEN_DAYS = whole("life.citizenDays", "Average adult lifespan of dynasty members and their spouses in Minecraft days. 0 disables aging.", 400);
-    private static final ForgeConfigSpec.DoubleValue LIFE_SPREAD = number("life.spread", "How far a lifespan may be above or below the average. 0.2 means 80% to 120%.", 0.2, 0, 0.9);
-    private static final ForgeConfigSpec.BooleanValue EVERYONE_AGES = BUILDER.comment("Let every citizen grow old, not only dynasty members and their spouses.").define("life.everyoneAges", false);
-    private static final ForgeConfigSpec.BooleanValue DEATH_IS_FINAL = BUILDER.comment("Mortal players continue as their heir after any death, not only after dying of old age.").define("life.deathIsFinal", false);
-    private static final ForgeConfigSpec.IntValue PREGNANCY = whole("life.pregnancyDays", "Days until the child of a player and a citizen is born.", 1);
-    private static final ForgeConfigSpec.IntValue CHILD_COOLDOWN = whole("life.childCooldownDays", "Days a player must wait between two births.", 2);
+    private static final ForgeConfigSpec.BooleanValue DEFAULT_MORTAL = reg(BUILDER.comment("Preselected choice when a player founds a dynasty: false = immortal founder, true = mortal ruler who lives on as the heir.").define("life.defaultMortal", false));
+    private static final ForgeConfigSpec.IntValue PLAYER_DAYS = reg(whole("life.playerDays", "Average lifespan of mortal players in played Minecraft days (20 minutes each). 0 disables aging.", 400));
+    private static final ForgeConfigSpec.IntValue CITIZEN_DAYS = reg(whole("life.citizenDays", "Average adult lifespan of dynasty members and their spouses in Minecraft days. 0 disables aging.", 400));
+    private static final ForgeConfigSpec.DoubleValue LIFE_SPREAD = reg(number("life.spread", "How far a lifespan may be above or below the average. 0.2 means 80% to 120%.", 0.2, 0, 0.9));
+    private static final ForgeConfigSpec.BooleanValue EVERYONE_AGES = reg(BUILDER.comment("Let every citizen grow old, not only dynasty members and their spouses.").define("life.everyoneAges", false));
+    private static final ForgeConfigSpec.BooleanValue DEATH_IS_FINAL = reg(BUILDER.comment("Mortal players continue as their heir after any death, not only after dying of old age.").define("life.deathIsFinal", false));
+    private static final ForgeConfigSpec.IntValue PREGNANCY = reg(whole("life.pregnancyDays", "Days until the child of a player and a citizen is born.", 1));
+    private static final ForgeConfigSpec.IntValue CHILD_COOLDOWN = reg(whole("life.childCooldownDays", "Days a player must wait between two births.", 2));
 
-    private static final ForgeConfigSpec.IntValue YOUTH_DAYS = whole("youth.days", "Days a child of a dynasty or a noble house is taught, after infancy and before coming of age. 0 makes them adults right after infancy.", 10);
-    private static final ForgeConfigSpec.DoubleValue YOUTH_LEARNING = number("youth.learning", "How much children learn from their tutors. 1 is normal, 0 disables it.", 1, 0, 10);
+    private static final ForgeConfigSpec.IntValue YOUTH_DAYS = reg(whole("youth.days", "Days a child of a dynasty or a noble house is taught, after infancy and before coming of age. 0 makes them adults right after infancy.", 10));
+    private static final ForgeConfigSpec.DoubleValue YOUTH_LEARNING = reg(number("youth.learning", "How much children learn from their tutors. 1 is normal, 0 disables it.", 1, 0, 10));
 
-    private static final ForgeConfigSpec.IntValue WHIM_DAYS = whole("people.whimDays", "Average days between things the citizens of a colony do on their own, following their personalities: friendships, quarrels, gifts, gossip. Only while a manager of the colony is online. 0 disables them.", 1);
-    private static final ForgeConfigSpec.BooleanValue WHIM_NEWS = BUILDER.comment("Tell the managers of the colony in chat what the citizens did.").define("people.whimMessages", true);
+    private static final ForgeConfigSpec.IntValue WHIM_DAYS = reg(whole("people.whimDays", "Average days between things the citizens of a colony do on their own, following their personalities: friendships, quarrels, gifts, gossip. Only while a manager of the colony is online. 0 disables them.", 1));
+    private static final ForgeConfigSpec.BooleanValue WHIM_NEWS = reg(BUILDER.comment("Tell the managers of the colony in chat what the citizens did.").define("people.whimMessages", true));
 
-    private static final ForgeConfigSpec.EnumValue<Adoption> ADOPTION = BUILDER.comment("Whether adopted children can inherit. NEVER: they cannot. LAST: only when no blood relative is left, or when chosen as heir. EQUAL: like any other child.").defineEnum("adoption.heirs", Adoption.LAST);
-    private static final ForgeConfigSpec.DoubleValue ADOPTION_BACKLASH = number("adoption.backlash", "How much people resent an adopted heir or ruler, most of all when a blood relative was passed over. 0: nobody minds.", 1, 0, 10);
-    private static final ForgeConfigSpec.IntValue ADOPTION_DAYS = whole("adoption.citizenDays", "Average days until a family of the colony adopts an orphan: relatives first, then people who like the child. 0: only players adopt.", 4);
+    private static final ForgeConfigSpec.EnumValue<Adoption> ADOPTION = reg(BUILDER.comment("Whether adopted children can inherit. NEVER: they cannot. LAST: only when no blood relative is left, or when chosen as heir. EQUAL: like any other child.").defineEnum("adoption.heirs", Adoption.LAST));
+    private static final ForgeConfigSpec.DoubleValue ADOPTION_BACKLASH = reg(number("adoption.backlash", "How much people resent an adopted heir or ruler, most of all when a blood relative was passed over. 0: nobody minds.", 1, 0, 10));
+    private static final ForgeConfigSpec.IntValue ADOPTION_DAYS = reg(whole("adoption.citizenDays", "Average days until a family of the colony adopts an orphan: relatives first, then people who like the child. 0: only players adopt.", 4));
 
-    private static final ForgeConfigSpec.IntValue FOUNDLING_DAYS = whole("adoption.foundlingDays", "Average days until an orphan from a neighbor arrives at a nursery with room. 0: none arrive.", 12);
+    private static final ForgeConfigSpec.IntValue FOUNDLING_DAYS = reg(whole("adoption.foundlingDays", "Average days until an orphan from a neighbor arrives at a nursery with room. 0: none arrive.", 12));
 
-    private static final ForgeConfigSpec.IntValue COURT_DAYS = whole("court.days", "Average days between court events while a manager of the colony is online. 0 disables them.", 3);
-    private static final ForgeConfigSpec.IntValue COURT_ANSWER = whole("court.answerDays", "Days to answer a court event before it resolves on its own.", 2);
+    private static final ForgeConfigSpec.IntValue COURT_DAYS = reg(whole("court.days", "Average days between court events while a manager of the colony is online. 0 disables them.", 3));
+    private static final ForgeConfigSpec.IntValue COURT_ANSWER = reg(whole("court.answerDays", "Days to answer a court event before it resolves on its own.", 2));
 
-    private static final ForgeConfigSpec.IntValue GRANT = whole("realm.grantGold", "Gold coins a king pays when granting a petition for gold.", 8);
-    private static final ForgeConfigSpec.BooleanValue REBELLION = BUILDER.comment("Let citizen players rebel against the king and take over the colony. Time only passes while both are online.").define("realm.rebellion", false);
-    private static final ForgeConfigSpec.IntValue REBELLION_DAYS = whole("realm.rebellionDays", "Days between the call to rebel and its outcome.", 2);
-    private static final ForgeConfigSpec.IntValue TRUCE = whole("realm.truceDays", "Days a defeated rebel must wait before trying again.", 20);
+    private static final ForgeConfigSpec.IntValue GRANT = reg(whole("realm.grantGold", "Gold coins a king pays when granting a petition for gold.", 8));
+    private static final ForgeConfigSpec.BooleanValue REBELLION = reg(BUILDER.comment("Let citizen players rebel against the king and take over the colony. Time only passes while both are online.").define("realm.rebellion", false));
+    private static final ForgeConfigSpec.IntValue REBELLION_DAYS = reg(whole("realm.rebellionDays", "Days between the call to rebel and its outcome.", 2));
+    private static final ForgeConfigSpec.IntValue TRUCE = reg(whole("realm.truceDays", "Days a defeated rebel must wait before trying again.", 20));
 
-    private static final ForgeConfigSpec.BooleanValue ASSASSINATION = BUILDER.comment("Let players of one colony have each other's character assassinated. Only characters with a lifespan can die, and only while both players are online.").define("realm.assassination", false);
-    private static final ForgeConfigSpec.BooleanValue PLAYER_WARS = BUILDER.comment("Let kings challenge each other to a war. It starts only when the other king accepts the stakes.").define("realm.playerWars", true);
+    private static final ForgeConfigSpec.BooleanValue ASSASSINATION = reg(BUILDER.comment("Let players of one colony have each other's character assassinated. Only characters with a lifespan can die, and only while both players are online.").define("realm.assassination", false));
+    private static final ForgeConfigSpec.BooleanValue PLAYER_WARS = reg(BUILDER.comment("Let kings challenge each other to a war. It starts only when the other king accepts the stakes.").define("realm.playerWars", true));
 
-    private static final ForgeConfigSpec.BooleanValue PLAYER_FOUNDING = BUILDER.comment("Let players found new colonies. Existing colonies stay as they are, and operators can still use the MineColonies commands.").define("realm.playerFounding", true);
-    private static final ForgeConfigSpec.BooleanValue PLAYER_KINGS = BUILDER.comment("Let players become the ruler of a place that already exists. Off: no throne by abdication, succession or rebellion, and no neighbor by inheritance, plot or war. Players can still live there and rise up to noble or minister. Players who already rule stay rulers. Founding a colony has its own option.").define("realm.playerKings", true);
+    private static final ForgeConfigSpec.BooleanValue PLAYER_FOUNDING = reg(BUILDER.comment("Let players found new colonies. Existing colonies stay as they are, and operators can still use the MineColonies commands.").define("realm.playerFounding", true));
+    private static final ForgeConfigSpec.BooleanValue PLAYER_KINGS = reg(BUILDER.comment("Let players become the ruler of a place that already exists. Off: no throne by abdication, succession or rebellion, and no neighbor by inheritance, plot or war. Players can still live there and rise up to noble or minister. Players who already rule stay rulers. Founding a colony has its own option.").define("realm.playerKings", true));
 
-    private static final ForgeConfigSpec.BooleanValue LANDS = BUILDER.comment("Turn vanilla villages into neighbors ruled by NPCs that grow on their own. Their villagers are replaced.").define("lands.enabled", true);
-    private static final ForgeConfigSpec.BooleanValue LAND_BUILDINGS = BUILDER.comment("Let neighbors put up MineColonies buildings while a player is near.").define("lands.buildings", true);
-    private static final ForgeConfigSpec.IntValue SAFE_DISTANCE = whole("lands.safeDistance", "Blocks around the world spawn and player colonies in which only small neighbors are found. Empires are found only beyond 2.5 times this distance.", 1500);
-    private static final ForgeConfigSpec.IntValue LAND_CROWD = whole("lands.crowd", "Most people of one neighbor that walk around at the same time.", 24);
-    private static final ForgeConfigSpec.BooleanValue LAND_WARS = BUILDER.comment("Let neighbors conquer each other.").define("lands.wars", true);
-    private static final ForgeConfigSpec.BooleanValue RAIDS = BUILDER.comment("Let hostile neighbors declare war on players and send soldiers to their colonies. Only while the player is online.").define("lands.raids", true);
-    private static final ForgeConfigSpec.EnumValue<Horses.Trade> HORSE_TRADE = BUILDER.comment("When towns and larger neighbors have a stable with a horse trader. MOD: only with Icy's Better Horses. ALWAYS: also without it, selling vanilla horses.").defineEnum("lands.horseTraders", Horses.Trade.MOD);
-    private static final ForgeConfigSpec.EnumValue<Horses.Trade> STABLE_CARE = BUILDER.comment("When the stablemaster of a colony looks after every horse in the stable: feeds hurt horses and foals, never turns a horse with an owner into a cavalry mount, and sells one horse without an owner a day when it is not needed. MOD: only with Icy's Better Horses. ALWAYS: also without it.").defineEnum("colony.stableCare", Horses.Trade.MOD);
-    private static final ForgeConfigSpec.BooleanValue SECRETS = BUILDER.comment("Let someone ask well-known players for a secret favor now and then. It is never listed anywhere and can be ignored.").define("lands.secrets", true);
-    private static final ForgeConfigSpec.BooleanValue SECRET_KILLINGS = BUILDER.comment("Let some of these favors be about killing a person of a neighbor. Players, their citizens and their family are never the target.").define("lands.secretKillings", true);
-    private static final ForgeConfigSpec.BooleanValue START_KINGDOM = BUILDER.comment("When a new world is created, build a kingdom ruled by an NPC on a flat coast near the center of the world and start players on its pier. Needs lands.enabled and lands.buildings. Existing worlds do not change.").define("start.kingdom", false);
-    private static final ForgeConfigSpec.EnumValue<Scale> START_SCALE = BUILDER.comment("Size of the starting kingdom.").defineEnum("start.scale", Scale.REALM);
-    private static final ForgeConfigSpec.IntValue START_BORDER = BUILDER.comment("Width of the world border in blocks, centered on the starting kingdom. 0 leaves the world border alone.").defineInRange("start.border", 0, 0, 59_999_968);
-    private static final ForgeConfigSpec.BooleanValue START_PROTECTION = BUILDER.comment("Protect the starting kingdom. Nothing can be broken or built there. Blocks and items that may still be used are listed in the tags colonydynasty:kingdom_usable and colonydynasty:kingdom_placeable.").define("start.protection", true);
+    private static final ForgeConfigSpec.BooleanValue LANDS = reg(BUILDER.comment("Turn vanilla villages into neighbors ruled by NPCs that grow on their own. Their villagers are replaced.").define("lands.enabled", true));
+    private static final ForgeConfigSpec.BooleanValue LAND_BUILDINGS = reg(BUILDER.comment("Let neighbors put up MineColonies buildings while a player is near.").define("lands.buildings", true));
+    private static final ForgeConfigSpec.IntValue SAFE_DISTANCE = reg(whole("lands.safeDistance", "Blocks around the world spawn and player colonies in which only small neighbors are found. Empires are found only beyond 2.5 times this distance.", 1500));
+    private static final ForgeConfigSpec.IntValue LAND_CROWD = reg(whole("lands.crowd", "Most people of one neighbor that walk around at the same time.", 24));
+    private static final ForgeConfigSpec.BooleanValue LAND_WARS = reg(BUILDER.comment("Let neighbors conquer each other.").define("lands.wars", true));
+    private static final ForgeConfigSpec.BooleanValue RAIDS = reg(BUILDER.comment("Let hostile neighbors declare war on players and send soldiers to their colonies. Only while the player is online.").define("lands.raids", true));
+    private static final ForgeConfigSpec.EnumValue<Horses.Trade> HORSE_TRADE = reg(BUILDER.comment("When towns and larger neighbors have a stable with a horse trader. MOD: only with Icy's Better Horses. ALWAYS: also without it, selling vanilla horses.").defineEnum("lands.horseTraders", Horses.Trade.MOD));
+    private static final ForgeConfigSpec.EnumValue<Horses.Trade> SHIP_TRADE = reg(BUILDER.comment("When towns and larger neighbors on the coast have a harbor with a shipwright. MOD: only with a ship mod (Small Ships or Not So Small Ships). ALWAYS: also without one, selling vanilla boats. NEVER: no harbor.").defineEnum("lands.shipTraders", Horses.Trade.ALWAYS));
+    private static final ForgeConfigSpec.EnumValue<Names.Tongue> LANGUAGE_NAMES = reg(BUILDER.comment("Language of the names of people, families and settlements, and of the citizens of MineColonies colonies. AUTO: in singleplayer the game language, on a dedicated server English. KOREAN: Korean names (choose it on a dedicated server). ENGLISH: English names.").defineEnum("language.names", Names.Tongue.AUTO));
+    private static final ForgeConfigSpec.EnumValue<Horses.Trade> STABLE_CARE = reg(BUILDER.comment("When the stablemaster of a colony looks after every horse in the stable: feeds hurt horses and foals, never turns a horse with an owner into a cavalry mount, and sells one horse without an owner a day when it is not needed. MOD: only with Icy's Better Horses. ALWAYS: also without it.").defineEnum("colony.stableCare", Horses.Trade.MOD));
+    private static final ForgeConfigSpec.BooleanValue SECRETS = reg(BUILDER.comment("Let someone ask well-known players for a secret favor now and then. It is never listed anywhere and can be ignored.").define("lands.secrets", true));
+    private static final ForgeConfigSpec.BooleanValue SECRET_KILLINGS = reg(BUILDER.comment("Let some of these favors be about killing a person of a neighbor. Players, their citizens and their family are never the target.").define("lands.secretKillings", true));
+    private static final ForgeConfigSpec.BooleanValue START_KINGDOM = reg(BUILDER.comment("When a new world is created, build a kingdom ruled by an NPC on a flat coast near the center of the world and start players on its pier. Needs lands.enabled and lands.buildings. Existing worlds do not change.").define("start.kingdom", false));
+    private static final ForgeConfigSpec.EnumValue<Scale> START_SCALE = reg(BUILDER.comment("Size of the starting kingdom.").defineEnum("start.scale", Scale.REALM));
+    private static final ForgeConfigSpec.IntValue START_BORDER = reg(BUILDER.comment("Width of the world border in blocks, centered on the starting kingdom. 0 leaves the world border alone.").defineInRange("start.border", 0, 0, 59_999_968));
+    private static final ForgeConfigSpec.BooleanValue START_PROTECTION = reg(BUILDER.comment("Protect the starting kingdom. Nothing can be broken or built there. Blocks and items that may still be used are listed in the tags colonydynasty:kingdom_usable and colonydynasty:kingdom_placeable.").define("start.protection", true));
 
-    private static final ForgeConfigSpec.BooleanValue START_ADVENTURER = BUILDER.comment("Players who join for the first time start as adventurers, as if they had signed up at a guild. Off: anyone can still sign up at a guild for free.").define("adventurers.start", false);
+    private static final ForgeConfigSpec.BooleanValue START_ADVENTURER = reg(BUILDER.comment("Players who join for the first time start as adventurers, as if they had signed up at a guild. Off: anyone can still sign up at a guild for free.").define("adventurers.start", false));
 
-    private static final ForgeConfigSpec.ConfigValue<List<? extends String>> EXTRA_GOODS = BUILDER.comment("More specialties of neighbors, one per line: item or #item tag, climate, price in gold ingots. Climate is any, cold, mild, hot, a biome or a #biome tag. Example: \"minecraft:honey_bottle, mild, 3\". Data packs can say more: data/<name>/colonydynasty/specialties/<good>.json").defineList("goods.extra", List.of(), line -> line instanceof String);
-    private static final ForgeConfigSpec.DoubleValue GOODS_DISTANCE = BUILDER.comment("How much the distance to the nearest town that makes a specialty raises what other towns pay for it. Precious goods rise faster. 0: distance does not matter.").defineInRange("goods.distance", 1.0, 0.0, 10.0);
+    private static final ForgeConfigSpec.ConfigValue<List<? extends String>> EXTRA_GOODS = reg(BUILDER.comment("More specialties of neighbors, one per line: item or #item tag, climate, price in gold ingots. Climate is any, cold, mild, hot, a biome or a #biome tag. Example: \"minecraft:honey_bottle, mild, 3\". Data packs can say more: data/<name>/colonydynasty/specialties/<good>.json").defineList("goods.extra", List.of(), line -> line instanceof String));
+    private static final ForgeConfigSpec.DoubleValue GOODS_DISTANCE = reg(BUILDER.comment("How much the distance to the nearest town that makes a specialty raises what other towns pay for it. Precious goods rise faster. 0: distance does not matter.").defineInRange("goods.distance", 1.0, 0.0, 10.0));
 
-    private static final ForgeConfigSpec.ConfigValue<List<? extends String>> CURRENCIES = BUILDER.comment("What hamlets take instead of coins, one per line: item or #item tag, value of one. A gold ingot is 100. Prices there are written in the cheapest of them. Exchanges change these too. Items of missing mods are skipped. An empty list makes hamlets use the currency of their region.").defineList("money.currencies", List.of("minecraft:gold_ingot, 100", "minecraft:emerald, 20", "minecraft:diamond, 300"), line -> line instanceof String);
-    private static final ForgeConfigSpec.ConfigValue<List<? extends String>> COINS = BUILDER.comment("Currencies of the regions, one per line: name = item value, item value, ... The item may be a #item tag, and a gold ingot is worth 100. Every region uses one of these currencies, and its towns take nothing else. A currency can have any number of coins, also from other mods. Its name is shown as written unless a resource pack translates currency.colonydynasty.<name>. With one line the whole world shares a currency. An empty list turns coins off: everyone takes money.currencies.").defineList("money.coins", Arrays.stream(Mint.values()).map(Mint::line).toList(), line -> line instanceof String);
-    private static final ForgeConfigSpec.IntValue MONEY_REGION = BUILDER.comment("Width in blocks of a region that shares a currency. Changing this changes the currency of towns that already exist.").defineInRange("money.regionSize", 3000, 256, 100000);
-    private static final ForgeConfigSpec.BooleanValue REFORMS = BUILDER.comment("Kings can reform the currency: every place they rule then uses the currency they chose.").define("money.reforms", true);
-    private static final ForgeConfigSpec.IntValue EXCHANGE_FEE = BUILDER.comment("Percent an exchange keeps. Changing into the currency of its own region is free.").defineInRange("money.exchangeFee", 10, 0, 100);
-    private static final ForgeConfigSpec.BooleanValue EXCHANGES = BUILDER.comment("Towns and larger neighbors have an exchange where players change money. Towns without one take any money. The counter can also be crafted.").define("money.exchanges", true);
+    private static final ForgeConfigSpec.ConfigValue<List<? extends String>> CURRENCIES = reg(BUILDER.comment("What hamlets take instead of coins, one per line: item or #item tag, value of one. A gold ingot is 100. Prices there are written in the cheapest of them. Exchanges change these too. Items of missing mods are skipped. An empty list makes hamlets use the currency of their region.").defineList("money.currencies", List.of("minecraft:gold_ingot, 100", "minecraft:emerald, 20", "minecraft:diamond, 300"), line -> line instanceof String));
+    private static final ForgeConfigSpec.ConfigValue<List<? extends String>> COINS = reg(BUILDER.comment("Currencies of the regions, one per line: name = item value, item value, ... The item may be a #item tag, and a gold ingot is worth 100. Every region uses one of these currencies, and its towns take nothing else. A currency can have any number of coins, also from other mods. Its name is shown as written unless a resource pack translates currency.colonydynasty.<name>. With one line the whole world shares a currency. An empty list turns coins off: everyone takes money.currencies.").defineList("money.coins", Arrays.stream(Mint.values()).map(Mint::line).toList(), line -> line instanceof String));
+    private static final ForgeConfigSpec.IntValue MONEY_REGION = reg(BUILDER.comment("Width in blocks of a region that shares a currency. Changing this changes the currency of towns that already exist.").defineInRange("money.regionSize", 3000, 256, 100000));
+    private static final ForgeConfigSpec.BooleanValue REFORMS = reg(BUILDER.comment("Kings can reform the currency: every place they rule then uses the currency they chose.").define("money.reforms", true));
+    private static final ForgeConfigSpec.IntValue EXCHANGE_FEE = reg(BUILDER.comment("Percent an exchange keeps. Changing into the currency of its own region is free.").defineInRange("money.exchangeFee", 10, 0, 100));
+    private static final ForgeConfigSpec.BooleanValue EXCHANGES = reg(BUILDER.comment("Towns and larger neighbors have an exchange where players change money. Towns without one take any money. The counter can also be crafted.").define("money.exchanges", true));
 
-    private static final ForgeConfigSpec.BooleanValue PHOTO_REACTIONS = BUILDER.comment("With Caught on Camera: people notice when they are photographed up close, answer according to their opinion of the player, and sometimes ask for a photo.").define("photos.reactions", true);
-    private static final ForgeConfigSpec.IntValue PHOTO_DISTANCE = BUILDER.comment("Blocks within which people can notice that they are photographed. They must see the photographer: the farther away, the more directly they have to be looking. Crouching halves this distance.").defineInRange("photos.noticeDistance", 12, 1, 64);
-    private static final ForgeConfigSpec.IntValue PHOTO_OFTEN = BUILDER.comment("Photos of one person a player can take before that person gets tired of it.").defineInRange("photos.often", 3, 1, 1000);
-    private static final ForgeConfigSpec.IntValue PHOTO_DAYS = BUILDER.comment("Days after which that count starts again.").defineInRange("photos.days", 3, 1, 1000);
+    private static final ForgeConfigSpec.BooleanValue PHOTO_REACTIONS = reg(BUILDER.comment("With Caught on Camera: people notice when they are photographed up close, answer according to their opinion of the player, and sometimes ask for a photo.").define("photos.reactions", true));
+    private static final ForgeConfigSpec.IntValue PHOTO_DISTANCE = reg(BUILDER.comment("Blocks within which people can notice that they are photographed. They must see the photographer: the farther away, the more directly they have to be looking. Crouching halves this distance.").defineInRange("photos.noticeDistance", 12, 1, 64));
+    private static final ForgeConfigSpec.IntValue PHOTO_OFTEN = reg(BUILDER.comment("Photos of one person a player can take before that person gets tired of it.").defineInRange("photos.often", 3, 1, 1000));
+    private static final ForgeConfigSpec.IntValue PHOTO_DAYS = reg(BUILDER.comment("Days after which that count starts again.").defineInRange("photos.days", 3, 1, 1000));
 
-    private static final ForgeConfigSpec.IntValue NATION = whole("nation.holdings", "Colonies and conquered neighbors needed to found a nation.", 3);
-    private static final ForgeConfigSpec.IntValue VOYAGES = whole("voyages.limit", "Expeditions of one colony that may be under way at the same time. 0 means no limit.", 0);
+    private static final ForgeConfigSpec.IntValue NATION = reg(whole("nation.holdings", "Colonies and conquered neighbors needed to found a nation.", 3));
+    private static final ForgeConfigSpec.IntValue VOYAGES = reg(whole("voyages.limit", "Expeditions of one colony that may be under way at the same time. 0 means no limit.", 0));
 
-    private static final ForgeConfigSpec.BooleanValue TRAVELERS = BUILDER.comment("Show caravans and ships on their way while a player is near.").define("voyages.visible", true);
+    private static final ForgeConfigSpec.BooleanValue TRAVELERS = reg(BUILDER.comment("Show caravans and ships on their way while a player is near.").define("voyages.visible", true));
 
-    private static final ForgeConfigSpec.IntValue ARCHIVE = whole("records.archiveDays", "Days after a death until the record is reduced to name, parents, house, aptitudes and portrait. The family tree stays complete. 0 disables it.", 100);
+    private static final ForgeConfigSpec.IntValue ARCHIVE = reg(whole("records.archiveDays", "Days after a death until the record is reduced to name, parents, house, aptitudes and portrait. The family tree stays complete. 0 disables it.", 100));
 
-    private static final ForgeConfigSpec.BooleanValue MCA_VILLAGERS = BUILDER.comment("Let MCA turn villagers into MCA villagers and run its own villages (inn visitors, bounty hunters, grim reaper). Off: MCA only provides the looks of citizens.").define("mca.villagers", false);
+    private static final ForgeConfigSpec.BooleanValue MCA_VILLAGERS = reg(BUILDER.comment("Let MCA turn villagers into MCA villagers and run its own villages (inn visitors, bounty hunters, grim reaper). Off: MCA only provides the looks of citizens.").define("mca.villagers", false));
 
     public static final ForgeConfigSpec SPEC = BUILDER.build();
+
 
     private ModConfig() {
     }
@@ -124,7 +142,7 @@ public final class ModConfig {
     public static Rules rules() {
         return new Rules(MUTATION.get(), LEGACY.get(), INBREEDING.get(), BIRTH_LEVELS.get(), LEARNING.get(),
                 PRESTIGE_BIRTH.get(), PRESTIGE_ADULT.get(), PRESTIGE_BUILDING.get(), PRESTIGE_TOP.get(),
-                PRESTIGE_SUCCESSION.get(), CRISIS.get());
+                PRESTIGE_SUCCESSION.get(), CRISIS.get(), FAMILY_SHIELD.get());
     }
 
     public static double commonerMean() {
@@ -269,15 +287,6 @@ public final class ModConfig {
         return START_ADVENTURER.get();
     }
 
-    /** 시작 왕국 설정을 한꺼번에 쓴다. 새 월드를 만들 때만 적용된다. */
-    public static void saveStart(boolean kingdom, Scale scale, int border, boolean protection) {
-        START_KINGDOM.set(kingdom);
-        START_SCALE.set(scale);
-        START_BORDER.set(border);
-        START_PROTECTION.set(protection);
-        SPEC.save();
-    }
-
     public static void setStartAdventurer(boolean value) {
         START_ADVENTURER.set(value);
     }
@@ -383,6 +392,18 @@ public final class ModConfig {
         return START_BORDER.get();
     }
 
+    public static Horses.Trade shipTrade() {
+        return SHIP_TRADE.get();
+    }
+
+    public static Names.Tongue languageNames() {
+        return LANGUAGE_NAMES.get();
+    }
+
+    public static void setLanguageNames(Names.Tongue value) {
+        LANGUAGE_NAMES.set(value);
+    }
+
     public static Horses.Trade horseTrade() {
         return HORSE_TRADE.get();
     }
@@ -431,15 +452,103 @@ public final class ModConfig {
         MCA_VILLAGERS.set(value);
     }
 
-    /** 설정 화면에서 바꾼 값을 저장한다. */
-    public static void save(boolean defaultMortal, int playerDays, int citizenDays, double spread, boolean everyoneAges, boolean deathIsFinal, boolean mcaVillagers) {
-        DEFAULT_MORTAL.set(defaultMortal);
-        PLAYER_DAYS.set(playerDays);
-        CITIZEN_DAYS.set(citizenDays);
-        LIFE_SPREAD.set(spread);
-        EVERYONE_AGES.set(everyoneAges);
-        DEATH_IS_FINAL.set(deathIsFinal);
-        setMcaVillagers(mcaVillagers);
-        SPEC.save();
+    /** 설정의 정의(기본값, 설명, 검사)를 경로로 찾는다. 모르는 경로면 null이다. */
+    private static ForgeConfigSpec.ValueSpec spec(String path) {
+        Object found = SPEC.getSpec().get(path);
+        return found instanceof ForgeConfigSpec.ValueSpec value ? value : null;
+    }
+
+    /** 모든 설정의 경로. 정의한 순서다. */
+    public static List<String> paths() {
+        return List.copyOf(VALUES.keySet());
+    }
+
+    public static Object value(String path) {
+        ForgeConfigSpec.ConfigValue<?> leaf = VALUES.get(path);
+        return leaf == null ? null : leaf.get();
+    }
+
+    public static Object fallback(String path) {
+        ForgeConfigSpec.ValueSpec spec = spec(path);
+        return spec == null ? null : spec.getDefault();
+    }
+
+    public static String comment(String path) {
+        ForgeConfigSpec.ValueSpec spec = spec(path);
+        return spec == null ? null : spec.getComment();
+    }
+
+    /** 값을 글로 쓴다. 목록은 줄마다 하나씩, 열거형은 이름이다. */
+    public static String text(Object value) {
+        if (value instanceof List<?> list) {
+            return list.stream().map(String::valueOf).collect(Collectors.joining("\n"));
+        }
+        if (value instanceof Enum<?> constant) {
+            return constant.name();
+        }
+        return String.valueOf(value);
+    }
+
+    /** 글을 기본값의 형에 맞춰 읽는다. 읽을 수 없거나 범위를 벗어나면 null이다. */
+    public static Object parse(String path, String text) {
+        ForgeConfigSpec.ValueSpec spec = spec(path);
+        Object base = fallback(path);
+        if (spec == null || base == null || text == null) {
+            return null;
+        }
+        Object value;
+        if (base instanceof Boolean) {
+            String word = text.trim();
+            if (!word.equalsIgnoreCase("true") && !word.equalsIgnoreCase("false")) {
+                return null;
+            }
+            value = Boolean.parseBoolean(word);
+        } else if (base instanceof Integer) {
+            try {
+                value = Integer.parseInt(text.trim());
+            } catch (NumberFormatException error) {
+                return null;
+            }
+        } else if (base instanceof Double) {
+            try {
+                value = Double.parseDouble(text.trim());
+            } catch (NumberFormatException error) {
+                return null;
+            }
+            if (!Double.isFinite((Double) value)) {
+                return null;
+            }
+        } else if (base instanceof Enum<?> constant) {
+            String name = text.trim();
+            value = Arrays.stream(constant.getDeclaringClass().getEnumConstants()).filter(c -> ((Enum<?>) c).name().equals(name)).findFirst().orElse(null);
+            if (value == null) {
+                return null;
+            }
+        } else if (base instanceof List<?>) {
+            value = text.lines().map(String::trim).filter(line -> !line.isEmpty()).toList();
+        } else {
+            return null;
+        }
+        return spec.test(value) ? value : null;
+    }
+
+    /** 읽을 수 있는 것만 바꾸고, 바뀐 개수를 돌려준다. 하나라도 바뀌면 파일에 쓴다. */
+    public static int put(Map<String, String> changes) {
+        int changed = 0;
+        for (Map.Entry<String, String> entry : changes.entrySet()) {
+            ForgeConfigSpec.ConfigValue<?> leaf = VALUES.get(entry.getKey());
+            Object value = parse(entry.getKey(), entry.getValue());
+            if (leaf == null || value == null || Objects.equals(leaf.get(), value)) {
+                continue;
+            }
+            @SuppressWarnings("unchecked")
+            ForgeConfigSpec.ConfigValue<Object> typed = (ForgeConfigSpec.ConfigValue<Object>) leaf;
+            typed.set(value);
+            changed++;
+        }
+        if (changed > 0) {
+            SPEC.save();
+        }
+        return changed;
     }
 }

@@ -5,6 +5,9 @@ import com.minecolonies.api.sounds.ModSoundEvents;
 import com.minecolonies.api.util.Tuple;
 import com.neighborsbear.colonydynasty.core.Land;
 import com.neighborsbear.colonydynasty.core.Person;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
@@ -45,6 +48,24 @@ import java.util.UUID;
 
 /** 이웃 마을에 사는 사람. 플레이어가 가까이 있을 때만 있고 저장하지 않는다. */
 public class Townsman extends PathfinderMob {
+    /** 정착지 없이 사는 아이인지. 클라이언트도 알아야 아이 모습으로 그린다. */
+    private static final EntityDataAccessor<Boolean> LODGER_CHILD = SynchedEntityData.defineId(Townsman.class, EntityDataSerializers.BOOLEAN);
+
+    @Override
+    protected void defineSynchedData() {
+        super.defineSynchedData();
+        this.entityData.define(LODGER_CHILD, false);
+    }
+
+    @Override
+    public boolean isBaby() {
+        return this.entityData.get(LODGER_CHILD);
+    }
+
+    void setChild(boolean child) {
+        this.entityData.set(LODGER_CHILD, child);
+    }
+
     /** 사는 이웃. 우리 정착지로 쳐들어온 병사도 고향을 적는다. */
     public UUID land;
     public int slot;
@@ -78,11 +99,11 @@ public class Townsman extends PathfinderMob {
     }
 
     /** 마을에 나타날 때 하는 일에 맞는 행동을 더한다. */
-    void employ(UUID land, int slot, Folk job) {
+    public void employ(UUID land, int slot, Folk job) {
         this.land = land;
         this.slot = slot;
         this.job = job;
-        if (job == Folk.CLERK || job == Folk.WRANGLER || job == Folk.BANKER) {
+        if (job == Folk.CLERK || job == Folk.WRANGLER || job == Folk.BANKER || job == Folk.SHIPWRIGHT) {
             goalSelector.removeAllGoals(goal -> goal instanceof RandomStrollGoal);
         }
         if (job == Folk.GUARD) {
@@ -103,6 +124,24 @@ public class Townsman extends PathfinderMob {
         this.words = words;
         goalSelector.removeAllGoals(goal -> !(goal instanceof FloatGoal) && !(goal instanceof OpenDoorGoal));
         setInvulnerable(true);
+    }
+
+    /** 정착지 없이 사는 사람의 몸. 이웃 마을의 자리와 같은 대화를 쓰지만 Households가 다룬다. */
+    boolean lodger;
+
+    /** 이 이웃 사람의 사람 기록. 정착지 없이 사는 사람이면 그 사람, 아니면 땅에서 자리에 맞는 사람이다. */
+    public Person person(MinecraftServer server) {
+        if (guise != null) {
+            return DynastyData.get(server).state.person(guise);
+        }
+        Land found = WorldData.get(server).lands.get(land);
+        return found == null ? null : Lands.meet(server, found, this);
+    }
+
+    void live(UUID land, UUID guise, Folk job) {
+        employ(land, -1, job);
+        this.guise = guise;
+        this.lodger = true;
     }
 
     /** 길드에 며칠 머무는 모험가가 된다. */
@@ -180,7 +219,9 @@ public class Townsman extends PathfinderMob {
     @Override
     public void die(DamageSource source) {
         super.die(source);
-        if (level().getServer() != null && land != null) {
+        if (level().getServer() != null && lodger) {
+            Households.onDeath(this, level().getServer());
+        } else if (level().getServer() != null && land != null) {
             Villages.onDeath(this, source.getEntity() instanceof ServerPlayer player ? player : null);
         }
     }
@@ -200,7 +241,7 @@ public class Townsman extends PathfinderMob {
     @Override
     protected void actuallyHurt(DamageSource source, float amount) {
         super.actuallyHurt(source, amount);
-        if (source.getEntity() instanceof ServerPlayer player && land != null && !(this instanceof Enemy)) {
+        if (source.getEntity() instanceof ServerPlayer player && land != null && !lodger && !(this instanceof Enemy)) {
             Villages.onHurt(this, player);
         }
     }

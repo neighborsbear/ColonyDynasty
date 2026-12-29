@@ -38,7 +38,9 @@ public enum Trait {
     JEALOUS(Kind.HABIT, -1),
     NIGHT_OWL(Kind.HABIT, 0),
     RAIN_LOVER(Kind.HABIT, 0),
-    HONEST(Kind.HABIT, 0);
+    HONEST(Kind.HABIT, 0),
+    /** 불임을 치료했다. 겪은 일의 흔적이라 물려주지 않는다. */
+    TREATED(Kind.MARK, 0);
 
     public enum Kind {
         /** MCA의 특성. */
@@ -46,10 +48,12 @@ public enum Trait {
         /** 타고난다. */
         BORN,
         /** 버릇. 생활로 얻고 잃으며, 가르쳐서 물려줄 수 있다. */
-        HABIT
+        HABIT,
+        /** 겪은 일의 흔적. 타고나지도 버릇도 아니며, 특성을 뽑거나 물려주는 곳에 들어가지 않는다. */
+        MARK
     }
 
-    public static final List<Trait> OWN = Arrays.stream(values()).filter(trait -> trait.kind != Kind.MCA).toList();
+    public static final List<Trait> OWN = Arrays.stream(values()).filter(trait -> trait.kind != Kind.MCA && trait.kind != Kind.MARK).toList();
     public static final List<Trait> HABITS = OWN.stream().filter(trait -> trait.kind == Kind.HABIT).toList();
 
     public final Kind kind;

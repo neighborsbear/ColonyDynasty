@@ -106,6 +106,8 @@ public final class Views {
             case "shop" -> Market.receive(player, tag);
             case "exchange" -> Exchange.receive(player, tag);
             case "mortal" -> player.sendSystemMessage(PlayerService.setMortal(player, tag.getBoolean("mortal")).message());
+            case "settings" -> Settings.send(player);
+            case "settings_save" -> Settings.save(player, tag);
             default -> {
             }
         }
@@ -184,10 +186,14 @@ public final class Views {
                     Component.translatable("gift.colonydynasty." + Gift.disliked(person.id).key()).withStyle(ChatFormatting.DARK_RED)));
         }
         lines.addAll(Whims.circle(data, citizen.getColony(), person));
-        List<Component> profile = Texts.profile(data.state, person);
-        // 성별과 나이는 맨 위에 둔다
+        ICitizenData partner = citizen.getPartner();
+        String partnerName = partner == null ? null : partner.getName();
+        List<Component> profile = Texts.profile(data.state, person, partnerName);
+        int marriage = Texts.marriage(data.state, person, partnerName).size();
+        // 성별과 나이, 혼인 상태는 맨 위에 둔다
         lines.add(0, profile.get(1));
-        lines.addAll(profile.subList(2, profile.size()));
+        lines.addAll(1, profile.subList(2, 2 + marriage));
+        lines.addAll(profile.subList(2 + marriage, profile.size()));
         tag.put("lines", write(lines));
 
         ListTag deeds = new ListTag();
@@ -217,6 +223,11 @@ public final class Views {
 
     /** 답을 고르기 전이면 choice는 -1이고, 고른 뒤에는 그 번호와 결과를 보낸다. */
     static void sendCourt(ServerPlayer player, IColony colony, House house, int choice, boolean good) {
+        Net.toPlayer(player, courtView(player, colony, house, choice, good));
+    }
+
+    /** 사건 화면의 글을 만든다. 보내는 것은 호출한 쪽이 한다. shrink는 당사자의 가족 몫에 방패를 곱한 값이다. */
+    static CompoundTag courtView(ServerPlayer player, IColony colony, House house, int choice, boolean good) {
         DynastyData data = DynastyData.get(player.server);
         Court court = house.court;
         CompoundTag tag = message("court");
@@ -241,7 +252,8 @@ public final class Views {
             people.add(entry);
         }
         tag.put("people", people);
-        Net.toPlayer(player, tag);
+        tag.putDouble("shrink", CourtService.courtShrink(data, house));
+        return tag;
     }
 
     // ---- 가계도 화면 ----

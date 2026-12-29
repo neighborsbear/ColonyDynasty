@@ -14,6 +14,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.entity.Mob;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /** 시민과 이야기하는 화면. */
@@ -28,6 +29,15 @@ public final class CitizenScreen extends BaseScreen {
     private Component said;
     private int left;
     private int top;
+    /** 글 칸에서 넘긴 줄 수. */
+    private int scroll;
+    /** 글 칸이 있는 자리. 휠은 이 안에서만 글을 넘긴다. */
+    private int boxLeft;
+    private int boxTop;
+    private int boxRight;
+    private int boxBottom;
+    private int pointerX = -1;
+    private int pointerY = -1;
 
     CitizenScreen(CompoundTag view) {
         super(Component.literal(view.getString("name")));
@@ -39,6 +49,10 @@ public final class CitizenScreen extends BaseScreen {
     }
 
     void update(CompoundTag tag) {
+        // 같은 사람이 새로 고쳐질 때는 넘긴 자리를 지키고, 다른 사람이면 맨 위로 간다
+        if (view == null || !shows(tag)) {
+            scroll = 0;
+        }
         view = tag;
         said = tag.contains("said") ? Net.read(tag.getString("said")) : said;
         person = McaLooks.create(Minecraft.getInstance().level, tag.getCompound("look"), tag.getBoolean("child"));
@@ -85,11 +99,16 @@ public final class CitizenScreen extends BaseScreen {
 
     @Override
     protected void drawBack(GuiGraphics g, int mouseX, int mouseY) {
+        pointerX = mouseX;
+        pointerY = mouseY;
+        // 상대의 말은 두 줄까지 그대로 두고, 세 줄 이상이면 글 칸과 초상화 칸을 그만큼 줄인다
+        List<FormattedCharSequence> speech = said == null ? List.of() : font.split(said, WIDTH - 24);
+        int extra = Math.max(0, speech.size() - 2) * 10;
         Paper.panel(g, left, top, WIDTH, HEIGHT);
         int right = left + 8 + PORTRAIT;
-        Paper.inset(g, left + 8, top + 8, PORTRAIT, 118);
+        Paper.inset(g, left + 8, top + 8, PORTRAIT, 118 - extra);
         if (person != null) {
-            drawPerson(g, person, left + 9, top + 9, right - 1, top + 125, top + 118, 48, mouseX, mouseY);
+            drawPerson(g, person, left + 9, top + 9, right - 1, top + 125 - extra, top + 118 - extra, 48, mouseX, mouseY);
         }
         int x = right + 8;
         int y = top + 10;
@@ -97,21 +116,49 @@ public final class CitizenScreen extends BaseScreen {
         y += 13;
         opinion(g, x, y);
         y += 13;
-        int limit = top + 126;
+        int limit = top + 126 - extra;
+        boxLeft = x;
+        boxTop = y;
+        boxRight = left + WIDTH - 8;
+        boxBottom = limit;
+        // 줄을 먼저 모아 두고, 휠로 넘긴 만큼 건너뛰어 그린다
+        List<FormattedCharSequence> pieces = new ArrayList<>();
         for (Component line : ClientViews.lines(view, "lines")) {
-            for (FormattedCharSequence part : font.split(line, left + WIDTH - 8 - x)) {
-                if (y + 9 <= limit) {
-                    g.drawString(font, part, x, y, Paper.SOFT_INK, false);
-                    y += 10;
-                }
-            }
+            pieces.addAll(font.split(line, boxRight - x));
         }
-        if (said != null) {
-            List<FormattedCharSequence> speech = font.split(said, WIDTH - 24);
-            for (int i = 0; i < Math.min(2, speech.size()); i++) {
-                g.drawString(font, speech.get(i), left + 12, top + 131 + i * 10, Paper.INK, false);
-            }
+        scroll = Math.max(0, Math.min(scroll, Math.max(0, pieces.size() - 1)));
+        int shown = scroll;
+        for (int i = scroll; i < pieces.size() && y + 9 <= limit; i++) {
+            g.drawString(font, pieces.get(i), x, y, Paper.SOFT_INK, false);
+            y += 10;
+            shown = i + 1;
         }
+        // 더 있으면 화살표로 알린다
+        if (shown < pieces.size()) {
+            g.drawString(font, "▼", left + WIDTH - 14, limit - 9, Paper.SOFT_INK, false);
+        }
+        if (scroll > 0) {
+            g.drawString(font, "▲", left + WIDTH - 14, boxTop, Paper.SOFT_INK, false);
+        }
+        int at = top + 131 - extra;
+        for (int i = 0; i < speech.size(); i++) {
+            g.drawString(font, speech.get(i), left + 12, at + i * 10, Paper.INK, false);
+        }
+    }
+
+    @Override
+    public boolean scrolled(double amount) {
+        if (pointerX >= boxLeft && pointerX < boxRight && pointerY >= boxTop && pointerY < boxBottom) {
+            // 글 칸 위의 휠은 글을 한 줄씩 넘긴다
+            scroll = Math.max(0, scroll - (int) Math.signum(amount));
+            return true;
+        }
+        return super.scrolled(amount);
+    }
+
+    /** 시험이 볼 수 있게: 글 칸에서 넘긴 줄 수. */
+    int scrolledLines() {
+        return scroll;
     }
 
     /** 호감도 막대. 가운데가 0이고 오른쪽이 호감이다. */

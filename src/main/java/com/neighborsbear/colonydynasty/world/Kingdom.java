@@ -76,6 +76,12 @@ public final class Kingdom {
     /** 땅을 만드는 스레드에서도 읽으므로 통째로 바꾼다. */
     private static volatile Site site;
 
+    /** 시작 왕국의 부두. 왕국이 없으면 null. */
+    public static Harbor harbor() {
+        Site current = site;
+        return current == null ? null : current.harbor();
+    }
+
     private Kingdom() {
     }
 

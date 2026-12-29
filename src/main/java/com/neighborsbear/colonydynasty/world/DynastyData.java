@@ -58,6 +58,8 @@ public class DynastyData extends SavedData {
         public long nextChild;
         /** 이 시각 전에는 다시 반란을 일으키지 못한다. */
         public long truce;
+        /** 발전과제 "우리가 남이가"를 접속할 때 줄 차례인지. */
+        public boolean family;
     }
 
     /** 플레이어 player와 시민 spouse의 아이가 due에 태어난다. */
@@ -96,6 +98,7 @@ public class DynastyData extends SavedData {
         for (Tag entry : tag.getList("houses", Tag.TAG_COMPOUND)) {
             data.state.load(readHouse((CompoundTag) entry));
         }
+        data.state.migrate();
         readMap(tag.getCompound("looks"), data.looks);
         for (Tag entry : tag.getList("roles", Tag.TAG_COMPOUND)) {
             CompoundTag saved = (CompoundTag) entry;
@@ -105,6 +108,7 @@ public class DynastyData extends SavedData {
             role.dead = saved.getBoolean("dead");
             role.nextChild = saved.getLong("nextChild");
             role.truce = saved.getLong("truce");
+            role.family = saved.getBoolean("family");
             data.roles.put(saved.getUUID("player"), role);
         }
         for (Tag entry : tag.getList("bonds", Tag.TAG_COMPOUND)) {
@@ -156,6 +160,7 @@ public class DynastyData extends SavedData {
             saved.putBoolean("dead", role.dead);
             saved.putLong("nextChild", role.nextChild);
             saved.putLong("truce", role.truce);
+        saved.putBoolean("family", role.family);
             savedRoles.add(saved);
         });
         tag.put("roles", savedRoles);
@@ -344,6 +349,27 @@ public class DynastyData extends SavedData {
             }
             tag.put("spouses", spouses);
         }
+        if (!p.past.isEmpty()) {
+            ListTag past = new ListTag();
+            for (Person.Past entry : p.past) {
+                CompoundTag saved = new CompoundTag();
+                saved.putUUID("id", entry.id());
+                saved.putString("name", entry.name());
+                saved.putBoolean("widowed", entry.widowed());
+                saved.putBoolean("inherited", entry.inherited());
+                past.add(saved);
+            }
+            tag.put("past", past);
+        }
+        if (!p.again.isEmpty()) {
+            ListTag again = new ListTag();
+            for (UUID id : p.again) {
+                CompoundTag entry = new CompoundTag();
+                entry.putUUID("s", id);
+                again.add(entry);
+            }
+            tag.put("again", again);
+        }
         putId(tag, "betrothed", p.betrothed);
         putId(tag, "guardianA", p.guardianA);
         if (p.nursed) {
@@ -407,6 +433,13 @@ public class DynastyData extends SavedData {
         p.partner = getId(tag, "partner");
         for (Tag entry : tag.getList("spouses", Tag.TAG_COMPOUND)) {
             p.spouses.add(((CompoundTag) entry).getUUID("s"));
+        }
+        for (Tag entry : tag.getList("past", Tag.TAG_COMPOUND)) {
+            CompoundTag saved = (CompoundTag) entry;
+            p.past.add(new Person.Past(saved.getUUID("id"), saved.getString("name"), saved.getBoolean("widowed"), saved.getBoolean("inherited")));
+        }
+        for (Tag entry : tag.getList("again", Tag.TAG_COMPOUND)) {
+            p.again.add(((CompoundTag) entry).getUUID("s"));
         }
         p.betrothed = getId(tag, "betrothed");
         p.guardianA = getId(tag, "guardianA");

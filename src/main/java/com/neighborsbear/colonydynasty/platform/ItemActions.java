@@ -1,7 +1,10 @@
 package com.neighborsbear.colonydynasty.platform;
 
 import com.neighborsbear.colonydynasty.compat.Citizens;
+import com.neighborsbear.colonydynasty.core.Person;
 import com.neighborsbear.colonydynasty.world.Board;
+import com.neighborsbear.colonydynasty.world.SocialService;
+import com.neighborsbear.colonydynasty.world.Townsman;
 import com.neighborsbear.colonydynasty.world.DynastyData;
 import com.neighborsbear.colonydynasty.world.PlayerService;
 import com.neighborsbear.colonydynasty.world.DynastyService;
@@ -13,7 +16,12 @@ import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 
@@ -28,7 +36,14 @@ public final class ItemActions {
 
     /** 이 아이템이 이 엔티티에게 반응하는지. 클라이언트와 서버가 같은 답을 내야 한다. */
     public static boolean accepts(ItemStack stack, Entity target) {
-        if (!(stack.getItem() instanceof DynastyItem item) || item.kind == DynastyItem.Kind.ELIXIR && !(target instanceof AbstractEntityCitizen)) {
+        if (!(stack.getItem() instanceof DynastyItem item)) {
+            return false;
+        }
+        // 불임 치료제는 시민, 이웃, 플레이어에게 쓴다
+        if (item.kind == DynastyItem.Kind.CURE) {
+            return target instanceof AbstractEntityCitizen || target instanceof Townsman || target instanceof Player;
+        }
+        if (item.kind == DynastyItem.Kind.ELIXIR && !(target instanceof AbstractEntityCitizen)) {
             return false;
         }
         return target instanceof AbstractEntityCitizen;
@@ -43,7 +58,8 @@ public final class ItemActions {
             finish(player, held, PlayerService.rejuvenate(player));
         } else if (kind == DynastyItem.Kind.CURE) {
             ItemStack held = player.getMainHandItem().is(ModItems.CURE.get()) ? player.getMainHandItem() : player.getOffhandItem();
-            finish(player, held, PlayerService.cure(player));
+            DynastyData data = DynastyData.get(player.server);
+            cure(player, held, data, SocialService.personOf(data, player), null, player);
         } else if (player.isShiftKeyDown()) {
             Board.open(player, Board.Tab.REALM);
         } else {
@@ -54,6 +70,10 @@ public final class ItemActions {
     public static void use(ServerPlayer player, ItemStack stack, Entity target) {
         DynastyItem.Kind kind = ((DynastyItem) stack.getItem()).kind;
         DynastyData data = DynastyData.get(player.server);
+        if (kind == DynastyItem.Kind.CURE) {
+            useCure(player, stack, data, target);
+            return;
+        }
         ICitizenData citizen = Citizens.dataOf(target);
         if (citizen == null) {
             fail(player, "not_citizen");
@@ -96,6 +116,46 @@ public final class ItemActions {
         Result result = DynastyService.marry(first, citizen, player);
         StackData.setId(stack, CONTRACT_TAG, null);
         finish(player, stack, result);
+    }
+
+    /** 불임 치료제를 사람, 시민, 이웃에게 쓴다. */
+    private static void useCure(ServerPlayer user, ItemStack stack, DynastyData data, Entity target) {
+        if (target instanceof ServerPlayer patient) {
+            cure(user, stack, data, SocialService.personOf(data, patient), patient, patient);
+            return;
+        }
+        ICitizenData citizen = Citizens.dataOf(target);
+        if (citizen != null) {
+            cure(user, stack, data, Citizens.person(data, citizen), null, target);
+            return;
+        }
+        if (target instanceof Townsman townsman) {
+            cure(user, stack, data, townsman.person(user.server), null, target);
+            return;
+        }
+        fail(user, "not_citizen");
+    }
+
+    /** 불임이면 치료하고 약을 하나 쓴다. 불임이 아니면 글만 보이고 약은 줄지 않는다. */
+    private static void cure(ServerPlayer user, ItemStack stack, DynastyData data, Person person, ServerPlayer patient, Entity where) {
+        if (person == null || !SocialService.treat(data, person)) {
+            user.sendSystemMessage(Component.translatable("message.colonydynasty.not_infertile", person == null ? "" : person.name).withStyle(ChatFormatting.GRAY));
+            return;
+        }
+        ServerLevel level = user.serverLevel();
+        level.playSound(null, where.getX(), where.getY(), where.getZ(), SoundEvents.GENERIC_DRINK, SoundSource.PLAYERS, 1f, 1f);
+        level.sendParticles(ParticleTypes.HAPPY_VILLAGER, where.getX(), where.getY() + 1, where.getZ(), 12, 0.4, 0.4, 0.4, 0.0);
+        if (person.id.equals(SocialService.personOf(data, user).id)) {
+            user.sendSystemMessage(Component.translatable("message.colonydynasty.cured"));
+        } else {
+            user.sendSystemMessage(Component.translatable("message.colonydynasty.cured_other", person.name));
+            if (patient != null) {
+                patient.sendSystemMessage(Component.translatable("message.colonydynasty.cured"));
+            }
+        }
+        if (!user.getAbilities().instabuild) {
+            stack.shrink(1);
+        }
     }
 
     private static void finish(ServerPlayer player, ItemStack stack, Result result) {

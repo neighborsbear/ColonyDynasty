@@ -10,6 +10,7 @@
     "CitizenAIMixin",
     "CitizenDataMixin",
     "CitizenHappinessMixin",
+    "CitizenNamesMixin",
     "CitizenSkillHandlerMixin",
     "CivilianMixin",
     "CreateColonyMixin",
@@ -27,7 +28,10 @@
     "client.AbstractWindowCitizenMixin",
     "client.EntityAccessor",
     "client.LivingEntityAccessor",
-    "client.RenderBipedCitizenMixin"
+    "client.RenderBipedCitizenMixin",
+    "client.GridLayoutTabAccessor",
+    "client.WorldTabMixin",
+    "client.BlockUiTextMixin"
   ],
   "injectors": {
     "defaultRequire": 1

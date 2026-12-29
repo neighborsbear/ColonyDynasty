@@ -1,5 +1,7 @@
 package com.neighborsbear.colonydynasty.gametest;
 
+import java.util.stream.Collectors;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import forge.net.conczin.mca.entity.ai.relationship.AgeState;
 import forge.net.conczin.mca.server.world.data.PlayerSaveData;
 import com.neighborsbear.colonydynasty.world.Skills;
@@ -22,6 +24,11 @@ import com.neighborsbear.colonydynasty.core.Whim;
 import com.neighborsbear.colonydynasty.world.Whims;
 import com.neighborsbear.colonydynasty.core.Youth;
 import java.lang.reflect.Method;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.lang.reflect.Field;
 import com.minecolonies.core.entity.citizen.EntityCitizen;
 import com.minecolonies.core.entity.ai.minimal.EntityAICitizenChild;
@@ -57,6 +64,7 @@ import com.neighborsbear.colonydynasty.platform.ModItems;
 import com.neighborsbear.colonydynasty.world.Archive;
 import com.neighborsbear.colonydynasty.world.CourtService;
 import com.neighborsbear.colonydynasty.world.DynastyData;
+import com.neighborsbear.colonydynasty.world.Families;
 import com.neighborsbear.colonydynasty.world.DynastyService;
 import com.neighborsbear.colonydynasty.world.DynastyService.Result;
 import com.neighborsbear.colonydynasty.world.Looks;
@@ -89,6 +97,7 @@ import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
 import java.util.Arrays;
+import net.minecraft.server.MinecraftServer;
 import java.util.List;
 import java.util.UUID;
 
@@ -1176,7 +1185,7 @@ public class DynastyGameTests {
             Realm.rise(s.data, s.colony, lion, guest);
             s.check(DynastyData.load(s.data.save(new CompoundTag())).state.house(lion.id).rebellion.player.equals(id), "The rebellion was not saved");
             s.check(!Realm.resolve(s.data, s.colony, lion, guest), "An unpopular rebel won");
-            s.check(lion.rebellion == null && Realm.isKing(s.player, s.colony) && wolf.prestige == 70 && !Citizens.canManage(guest, s.colony)
+            s.check(lion.rebellion == null && Realm.isKing(s.player, s.colony) && wolf.prestige == 100 - DynastyState.familyReduce(30, s.data.state.familyShare(me), ModConfig.rules().familyShield()) && !Citizens.canManage(guest, s.colony)
                     && s.data.roles.get(id).truce > 0, "The defeat had no effect");
             for (ICitizenData citizen : folk) {
                 SocialService.bond(s.data, me, s.person(citizen)).opinion = 80;
@@ -1187,9 +1196,10 @@ public class DynastyGameTests {
             king.charm = 1;
             king.influence = 0;
             king.renown = 0;
+            int left = wolf.prestige;
             Realm.rise(s.data, s.colony, lion, guest);
             s.check(Realm.resolve(s.data, s.colony, lion, guest), "A beloved rebel lost");
-            s.check(Realm.isKing(guest, s.colony) && s.house() == wolf && lion.noble && wolf.prestige == 700 && lion.prestige == 70
+            s.check(Realm.isKing(guest, s.colony) && s.house() == wolf && lion.noble && wolf.prestige == 1000 - DynastyState.familyReduce(300, s.data.state.familyShare(me), ModConfig.rules().familyShield()) && lion.prestige == left
                     && permissions.getRank(s.player.getUUID()).equals(permissions.getRankFriend()), "The throne did not change hands");
 
             // 왕위를 돌려준다. 옛 왕은 자기 귀족 가문을 이끌고 있다
@@ -1398,7 +1408,177 @@ public class DynastyGameTests {
             CompoundTag grown = PlayerSaveData.get(s.player).getEntityData();
             s.check(grown.getInt("AgeState") == AgeState.ADULT.ordinal(), "The grown player does not look like an adult");
             s.check(grown.getInt("GrowthAmount") == grown.getInt("Age") && grown.getInt("Age") == 0, "The old growth stayed on the adult");
-            helper.succeed();
+            s.done();
         });
+    }
+
+    /** 모든 설정은 글로 적어 다시 읽을 수 있고, 잘못된 글은 거절된다. 두 언어 파일에는 모든 설정의 이름과 설명이 있다. */
+    @GameTest(template = EMPTY, timeoutTicks = 100, batch = "everySettingCanBeRead")
+    public static void everySettingCanBeRead(GameTestHelper helper) {
+        for (String path : ModConfig.paths()) {
+            helper.assertTrue(ModConfig.parse(path, ModConfig.text(ModConfig.value(path))) != null, "cannot read the value of " + path);
+            helper.assertTrue(ModConfig.parse(path, ModConfig.text(ModConfig.fallback(path))) != null, "cannot read the default of " + path);
+        }
+        helper.assertTrue(ModConfig.parse("life.playerDays", "-1") == null, "a value below the range was accepted");
+        helper.assertTrue(ModConfig.parse("life.playerDays", "abc") == null, "text was accepted as a number");
+        helper.assertTrue(ModConfig.parse("no.such.setting", "1") == null, "an unknown path was accepted");
+        for (String lang : new String[] {"en_us", "ko_kr"}) {
+            try (InputStream stream = DynastyGameTests.class.getResourceAsStream("/assets/colonydynasty/lang/" + lang + ".json")) {
+                helper.assertTrue(stream != null, "missing language file " + lang);
+                JsonObject text = JsonParser.parseReader(new InputStreamReader(stream, StandardCharsets.UTF_8)).getAsJsonObject();
+                for (String path : ModConfig.paths()) {
+                    helper.assertTrue(text.has("config.colonydynasty." + path), lang + " has no name for " + path);
+                    helper.assertTrue(text.has("config.colonydynasty." + path + ".tip"), lang + " has no tip for " + path);
+                }
+            } catch (java.io.IOException error) {
+                helper.fail("cannot read language file " + lang);
+            }
+        }
+        helper.succeed();
+    }
+
+    /** 불임 치료제는 불임인 사람을 낫게 하고 약을 하나 쓴다. 불임이 아니면 글만 보이고 약은 줄지 않는다. 나은 사람의 특성에는 불임치료가 보인다. */
+    @GameTest(template = EMPTY, timeoutTicks = 200, batch = "medicineCuresInfertility")
+    public static void medicineCuresInfertility(GameTestHelper helper) {
+        Scene s = scene(helper);
+        s.ok(PlayerService.found(s.player, "Wren", false, true));
+        Person me = s.data.played(s.player.getUUID());
+        McaBridge.wear(s.player, McaBridge.withTrait(s.level, McaBridge.newLook(s.level, false, null, null), "infertile"), 1);
+        s.data.looks.put(me.id, McaBridge.withTrait(s.level, McaBridge.newLook(s.level, false, null, null), "infertile"));
+        s.check(SocialService.infertile(s.data, me), "The player is not infertile to begin with");
+        // 연구와 제작법이 데이터에 있다
+        s.check(DynastyGameTests.class.getResource("/data/colonydynasty/researches/fertility.json") != null, "The fertility research is missing");
+        s.check(DynastyGameTests.class.getResource("/data/colonydynasty/crafterrecipes/alchemist/cure_draught.json") != null, "The alchemist recipe is missing");
+
+        ItemStack stack = new ItemStack(ModItems.CURE.get(), 2);
+        ItemActions.use(s.player, stack, s.player);
+        s.check(me.cured && !SocialService.infertile(s.data, me), "The medicine did not cure the player");
+        s.check(stack.getCount() == 1, "The medicine was not used up once");
+        s.check(Looks.traits(s.data, me).contains(Trait.TREATED) && !Looks.traits(s.data, me).contains(Trait.INFERTILE), "The cure does not show on the traits");
+        // 저장하고 다시 읽어도 나은 채다
+        DynastyData again = DynastyData.load(s.data.save(new CompoundTag()));
+        Person back = again.state.person(me.id);
+        s.check(back.cured && !SocialService.infertile(again, back) && Looks.traits(again, back).contains(Trait.TREATED), "The cure was lost on a save");
+
+        // 이미 나은 사람에게는 약이 줄지 않는다
+        ItemActions.use(s.player, stack, s.player);
+        s.check(stack.getCount() == 1, "The medicine was used on someone who is not infertile");
+        s.done();
+    }
+
+    /** 혼인 기록: 두 배우자, 사별, 재혼, 이혼이 글에 나오고, 저장하고 읽어도 같다. 아이에게는 혼인 줄이 없다. */
+    @GameTest(template = EMPTY, timeoutTicks = 200, batch = "marriageLines")
+    public static void marriageLines(GameTestHelper helper) {
+        Scene s = scene(helper);
+        s.ok(PlayerService.found(s.player, "Lion", false, false));
+        Person me = s.data.played(s.player.getUUID());
+        Person ann = s.person(gifted(s, "Ann Reed", true, 60, 1));
+        Person mira = s.person(gifted(s, "Mira Reed", true, 60, 2));
+        me.spouses.add(ann.id);
+        ann.partner = me.id;
+        me.spouses.add(mira.id);
+        mira.partner = me.id;
+        s.check(marriageStatus(s, me).equals("text.colonydynasty.marriage_married") && marriageText(s, me).contains("Ann Reed") && marriageText(s, me).contains("Mira Reed"), "Two spouses are not both shown");
+
+        // 한 명이 죽으면 전 배우자로 옮겨지고 기혼으로 남는다
+        s.data.state.die(ann, ModConfig.rules());
+        s.check(marriageStatus(s, me).equals("text.colonydynasty.marriage_married") && marriageText(s, me).contains("Ann Reed"), "The widow was not kept as a former spouse");
+
+        // 이혼하면 두 사람 모두 이혼이다
+        s.data.state.part(me, mira);
+        s.check(marriageStatus(s, me).equals("text.colonydynasty.marriage_divorced") && marriageStatus(s, mira).equals("text.colonydynasty.marriage_divorced"), "A divorce is not shown on both");
+
+        // 시민이 사별 뒤 다시 혼인하면 재혼이다
+        Person husband = s.person(gifted(s, "Ned Reed", false, 60, 3));
+        Person wife = s.person(gifted(s, "Eve Reed", true, 60, 4));
+        Person next = s.person(gifted(s, "Frank Reed", false, 60, 5));
+        wife.partner = husband.id;
+        husband.partner = wife.id;
+        s.data.state.die(husband, ModConfig.rules());
+        s.data.state.marry(wife, next);
+        s.check(marriageStatus(s, wife).equals("text.colonydynasty.marriage_again") && marriageText(s, wife).contains("Ned Reed"), "A remarriage is not shown");
+
+        // 두 배우자 가운데 한 명과 이혼해도, 혼인 뒤에 다시 맺은 상대가 아니면 기혼이다
+        Person hana = s.person(gifted(s, "Hana Reed", true, 60, 7));
+        Person ivan = s.person(gifted(s, "Ivan Reed", false, 60, 8));
+        Person jun = s.person(gifted(s, "Jun Reed", false, 60, 9));
+        s.data.state.marry(hana, ivan);
+        hana.spouses.add(jun.id);
+        jun.spouses.add(hana.id);
+        s.data.state.part(hana, ivan);
+        s.check(marriageStatus(s, hana).equals("text.colonydynasty.marriage_married"), "A divorce from one of two spouses is not still married");
+
+        // 예전 월드에서 이어받은 이혼이나 사별 기록은 재혼으로 치지 않는다
+        Person kai = s.person(gifted(s, "Kai Reed", false, 60, 10));
+        Person lia = s.person(gifted(s, "Lia Reed", true, 60, 11));
+        kai.past.add(new Person.Past(lia.id, lia.name, true, true));
+        s.data.state.marry(kai, s.person(gifted(s, "Mo Reed", true, 60, 12)));
+        s.check(marriageStatus(s, kai).equals("text.colonydynasty.marriage_married"), "An inherited record counted as a remarriage");
+
+        // 아이에게는 혼인 줄이 없다
+        Person kid = s.person(gifted(s, "Tim Reed", false, 60, 6));
+        kid.adult = false;
+        s.check(Texts.marriage(s.data.state, kid, null).isEmpty(), "A child has a marriage line");
+
+        // 저장하고 읽어도 같다
+        DynastyData again = DynastyData.load(s.data.save(new CompoundTag()));
+        s.check(marriageText(again.state, again.state.person(me.id)).equals(marriageText(s, me)), "The marriage lines changed on a save");
+        s.check(marriageText(again.state, again.state.person(wife.id)).equals(marriageText(s, wife)), "The remarriage changed on a save");
+        s.done();
+    }
+
+    /** 가족 몫과 발전과제. 가족뿐인 정착지는 위신이 줄지 않고, 발전과제는 당사자 플레이어에게만 간다. */
+    @GameTest(template = EMPTY, timeoutTicks = 200, batch = "familyKeepsPrestige")
+    public static void familyKeepsPrestige(GameTestHelper helper) {
+        Scene s = scene(helper);
+        s.ok(PlayerService.found(s.player, "Lion", false, false));
+        DynastyState state = s.data.state;
+        Person me = s.data.played(s.player.getUUID());
+        Person wife = state.addWild(UUID.randomUUID(), "Wren Lion", true, false, genome(40, 0));
+        me.partner = wife.id;
+        wife.partner = me.id;
+        Person child = state.addChild(UUID.randomUUID(), "Leo Lion", false, genome(40, 0), me, wife);
+        Person adopted = state.addWild(UUID.randomUUID(), "Ada Lion", true, false, genome(40, 0));
+        adopted.guardianA = me.id;
+        Person stranger = state.addWild(UUID.randomUUID(), "Stranger Hill", false, false, genome(40, 0));
+
+        // 가족은 배우자와 입양한 아이까지 센다. 남이 한 명이 섞이면 몫이 1보다 작다
+        List<Person> family = List.of(me, wife, child, adopted);
+        List<Person> mixed = List.of(me, wife, child, adopted, stranger);
+        s.check(state.family(me, family).size() == 3, "Spouse or adopted child is not counted as family");
+        s.check(state.familyShare(me, family) == 1.0, "An all-family settlement has no full share");
+        s.check(!state.family(me, mixed).contains(stranger), "A stranger was counted as family");
+        s.check(DynastyState.familyReduce(8, state.familyShare(me, family), 1.0) == 0, "All family did not lose 0 prestige");
+        s.check(DynastyState.familyReduce(8, state.familyShare(me, mixed), 1.0) == 2, "A mixed settlement lost the wrong prestige");
+        s.check(DynastyState.familyReduce(8, state.familyShare(me, mixed), 0.0) == 8, "The shield 0 still reduced the loss");
+        s.check(DynastyState.familyReduce(8, state.familyShare(me, List.of(me, stranger)), 1.0) == 8, "A lone stranger reduced the loss");
+        s.check(state.familyShare(me, List.of(me)) == 0, "A settlement of one has a share");
+
+        // 발전과제는 당사자 플레이어만 받는다. NPC가 당사자면 같은 정착지의 플레이어도 받지 않는다
+        MinecraftServer server = s.level.getServer();
+        DynastyData.Role firstRole = s.data.roles.get(s.player.getUUID());
+        UUID second = UUID.randomUUID();
+        DynastyData.Role secondRole = new DynastyData.Role();
+        secondRole.person = stranger.id;
+        s.data.roles.put(second, secondRole);
+        Families.grantFor(server, s.data, child);
+        s.check(!firstRole.family && !secondRole.family, "An NPC party gave the advancement");
+        Families.grantFor(server, s.data, stranger);
+        s.check(!firstRole.family && secondRole.family, "The advancement went to the wrong player");
+        Families.grantFor(server, s.data, me);
+        s.check(firstRole.family && secondRole.family, "The party player did not get the advancement");
+        s.done();
+    }
+
+    private static String marriageStatus(Scene s, Person person) {
+        return ((TranslatableContents) Texts.marriage(s.data.state, person, null).get(0).getContents()).getKey();
+    }
+
+    private static String marriageText(Scene s, Person person) {
+        return marriageText(s.data.state, person);
+    }
+
+    private static String marriageText(DynastyState state, Person person) {
+        return Texts.marriage(state, person, null).stream().map(Component::getString).collect(Collectors.joining("|"));
     }
 }

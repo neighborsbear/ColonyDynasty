@@ -2,7 +2,9 @@ package com.neighborsbear.colonydynasty.world;
 
 import net.minecraft.network.chat.MutableComponent;
 import com.minecolonies.api.entity.citizen.Skill;
+import com.neighborsbear.colonydynasty.core.Lodger;
 import com.neighborsbear.colonydynasty.core.Scale;
+import com.neighborsbear.colonydynasty.core.Spot;
 import com.neighborsbear.colonydynasty.core.Trait;
 import com.neighborsbear.colonydynasty.core.CourtEvent;
 import com.neighborsbear.colonydynasty.core.Court;
@@ -152,6 +154,12 @@ public final class Board {
     public static void openFolk(ServerPlayer player, Townsman townsman) {
         Land land = WorldData.get(player.server).lands.get(townsman.land);
         if (land == null) {
+            // 땅이 사라진 정착지 없는 사람도 인사할 수 있다
+            if (!townsman.lodger) {
+                return;
+            }
+            townsman.speak(EventType.GREETING);
+            send(player, Tab.FOLK, "person", SocialService.say("folk.hello", new Random(), 0), townsman);
             return;
         }
         Lands.meetLand(player, land);
@@ -162,6 +170,7 @@ public final class Board {
                 : relation.hostile() ? SocialService.say("folk.hate", new Random(), 0) : townsman.job == Folk.ADVENTURER ? SocialService.say("folk.adventurer", new Random(), 0)
                 : townsman.job == Folk.WRANGLER ? SocialService.say("folk.wrangler", new Random(), 0)
                 : townsman.job == Folk.BANKER ? SocialService.say("folk.banker", new Random(), 0)
+                : townsman.job == Folk.SHIPWRIGHT ? SocialService.say("folk.shipwright", new Random(), 0)
                 : Secrets.hushed(player.server, land) ? SocialService.say("folk.hush", new Random(), 0) : SocialService.say(Guilds.famous(player) && new Random().nextInt(3) == 0 ? "folk.renown" : "folk.hello", new Random(), 0);
         if (townsman.job == Folk.CLERK && Guilds.at(player) != null) {
             send(player, Tab.GUILD, "guild", said, townsman);
@@ -269,6 +278,11 @@ public final class Board {
     /** 글로 돌려줄 답. 다른 화면을 열었으면 null. */
     private static Component act(ServerPlayer player, Tab tab, String id, String act, String text, Townsman townsman) {
         WorldData data = WorldData.get(player.server);
+        if (tab == Tab.LIFE && act.equals("my_tree")) {
+            // 가계도는 따로 연다. 닫으면 이 화면으로 돌아온다
+            Views.openTree(player, SocialService.personOf(DynastyData.get(player.server), player));
+            return null;
+        }
         IColony colony = Citizens.colonyFor(player);
         if (id.startsWith(WISH)) {
             // 줄은 마을의 번호와 그 마을이 바라는 것의 차례로 되어 있다
@@ -344,7 +358,7 @@ public final class Board {
                 }
                 yield answer(act.startsWith("team_") ? Trade.teamAct(player, own, citizen, act) : Trade.send(player, own, citizen, act));
             }
-            case LIFE -> land(player, data.lands.get(Residents.home(player).land), act);
+            case LIFE -> act.equals("home_here") ? Households.hearth(player) : land(player, data.lands.get(Residents.home(player).land), act);
             case STORY -> null;
         };
     }
@@ -378,9 +392,39 @@ public final class Board {
 
     // ---- 이웃 사람 ----
 
+    /** 땅이 사라진 정착지 없는 사람의 대화 화면. 땅과 관계된 줄은 빼고, 대화와 행동만 보인다. */
+    private static void lodgerFolk(ServerPlayer player, Page page, Townsman townsman) {
+        DynastyData data = DynastyData.get(player.server);
+        Person other = data.state.person(townsman.guise);
+        if (other == null) {
+            return;
+        }
+        Component job = Component.translatable("folk.colonydynasty." + townsman.job.key());
+        page.header.add(Component.literal(other.name));
+        if (page.row("person", other.name, job, GREEN, false)) {
+            Bond bond = SocialService.bond(data, SocialService.personOf(data, player), other);
+            page.tag.putInt("opinion", bond.opinion);
+            page.tag.put("look", Villages.look(player.serverLevel(), townsman));
+            page.tag.putBoolean("child", townsman.isBaby());
+            page.lines.add(Component.literal(other.name));
+            page.line("personality", Component.translatable("personality.colonydynasty." + other.personality().key()));
+            Lodger lodger = Households.lodgerOf(player.server, townsman.guise);
+            if (lodger != null) {
+                page.lines.add(text(lodger.mode == Lodger.FOLLOW ? "lodger_follow" : lodger.mode == Lodger.WAIT ? "lodger_wait" : "lodger_home"));
+            }
+            List<Component> profile = Texts.profile(data.state, other);
+            page.lines.addAll(profile.subList(1, profile.size()));
+            Residents.folkActs(player, null, townsman).forEach(page::act);
+        }
+    }
+
     private static void folk(ServerPlayer player, Page page, Townsman townsman) {
         DynastyData data = DynastyData.get(player.server);
         Land land = WorldData.get(player.server).lands.get(townsman.land);
+        if (land == null) {
+            lodgerFolk(player, page, townsman);
+            return;
+        }
         Person other = Lands.meet(player.server, land, townsman);
         Component job = Component.translatable("folk.colonydynasty." + townsman.job.key());
         page.header.add(Component.literal(other.name));
@@ -390,10 +434,18 @@ public final class Board {
             Bond bond = SocialService.bond(data, SocialService.personOf(data, player), other);
             page.tag.putInt("opinion", bond.opinion);
             page.tag.put("look", Villages.look(player.serverLevel(), townsman));
+            page.tag.putBoolean("child", townsman.isBaby());
             page.lines.add(Component.literal(other.name));
-            page.line("personality", Component.translatable("personality.colonydynasty." + other.personality().key()));
+            // 성별과 나이, 혼인 상태를 성격보다 먼저 보인다. 시민 창과 같은 순서다
             List<Component> profile = Texts.profile(data.state, other);
-            page.lines.addAll(profile.subList(1, profile.size()));
+            int marriage = Texts.marriage(data.state, other, null).size();
+            page.lines.addAll(profile.subList(1, 2 + marriage));
+            page.line("personality", Component.translatable("personality.colonydynasty." + other.personality().key()));
+            Lodger lodger = townsman.lodger ? Households.lodgerOf(player.server, townsman.guise) : null;
+            if (lodger != null) {
+                page.lines.add(text(lodger.mode == Lodger.FOLLOW ? "lodger_follow" : lodger.mode == Lodger.WAIT ? "lodger_wait" : "lodger_home"));
+            }
+            page.lines.addAll(profile.subList(2 + marriage, profile.size()));
             Component wish = Portraits.wish(player, bond, other);
             if (wish != null) {
                 page.lines.add(1, wish);
@@ -502,9 +554,13 @@ public final class Board {
             page.line("profile_house", house.name, person.houseGeneration);
             page.line("prestige_max", house.prestige);
         }
-        Person partner = person == null ? null : data.state.person(person.partner);
-        if (partner != null) {
-            page.line("profile_partner", partner.name);
+        if (person != null) {
+            page.lines.addAll(Texts.marriage(data.state, person, null));
+            DynastyService.meetAll(data, colony);
+            if (!data.state.residents(person).isEmpty()) {
+                page.line("family_share", Texts.percent(data.state.familyShare(person)));
+                page.line("family_share_tip");
+            }
         }
         if (throne != null && id.equals(throne.successor)) {
             page.lines.add(text("successor").copy().withStyle(ChatFormatting.DARK_GREEN));
@@ -603,10 +659,11 @@ public final class Board {
             page.line("court_person", person.name, String.format("%+d", SocialService.bond(data, SocialService.personOf(data, player), person).opinion));
         }
         int gold = CourtService.gold(player);
+        double shrink = CourtService.courtShrink(data, throne);
         for (int i = 0; i < court.event().choices.size(); i++) {
             CourtEvent.Choice choice = court.event().choices.get(i);
             Component price = CourtTexts.price(choice);
-            Component tip = Component.empty().append(price).append(price.getString().isEmpty() ? "" : "\n").append(CourtTexts.details(choice, names));
+            Component tip = Component.empty().append(price).append(price.getString().isEmpty() ? "" : "\n").append(CourtTexts.details(choice, names, shrink));
             boolean poor = gold < choice.gold();
             page.button("answer/" + i, Component.translatable(key + "." + choice.key()), poor ? Act.why("gold", Money.gold(choice.gold())) : tip, !poor, false);
         }
@@ -1089,6 +1146,12 @@ public final class Board {
             if (land == null) {
                 page.line("life_how");
             }
+            page.act(Act.of("my_tree", null));
+        }
+        page.act(Households.hearthAct(player));
+        Spot hearth = WorldData.get(player.server).hearths.get(player.getUUID());
+        if (hearth != null) {
+            page.lines.add(text("hearth_line", hearth.pos().getX(), hearth.pos().getY(), hearth.pos().getZ()));
         }
         if (page.row("ability", text("ability"), text("ability_sub", me.charisma(), (int) me.influence), GREEN, false)) {
             ability(player, page, data, me);

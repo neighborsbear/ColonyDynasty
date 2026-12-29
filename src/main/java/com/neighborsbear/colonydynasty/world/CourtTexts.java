@@ -27,19 +27,25 @@ public final class CourtTexts {
         return line;
     }
 
-    public static Component details(Choice choice, List<String> names) {
+    public static Component details(Choice choice, List<String> names, double shrink) {
         if (choice.chance() >= 1) {
-            return effects(choice, true, names);
+            return effects(choice, true, names, shrink, null);
         }
-        return Component.translatable("gui.colonydynasty.court.good").append("\n").append(effects(choice, true, names))
-                .append("\n").append(Component.translatable("gui.colonydynasty.court.bad")).append("\n").append(effects(choice, false, names));
+        return Component.translatable("gui.colonydynasty.court.good").append("\n").append(effects(choice, true, names, shrink, null))
+                .append("\n").append(Component.translatable("gui.colonydynasty.court.bad")).append("\n").append(effects(choice, false, names, shrink, null));
     }
 
-    public static Component effects(Choice choice, boolean good, List<String> names) {
+    /** actual이 있으면 실제로 바뀐 위신이고, 없으면 가족 몫(shrink)만큼 줄인 미리보기다. */
+    /** 가족 몫만큼 줄어든 미리보기 위신. 음수 위신에만 적용하며 DynastyState.familyReduce와 같은 식이다. */
+    static int shown(int prestige, double shrink) {
+        return prestige >= 0 ? prestige : -(int) Math.round(-prestige * (1 - shrink));
+    }
+
+    public static Component effects(Choice choice, boolean good, List<String> names, double shrink, Integer actual) {
         Effect effect = choice.effect(good);
         List<Component> parts = new ArrayList<>();
         if (effect.prestige() != 0) {
-            parts.add(effect("prestige", signed(effect.prestige())));
+            parts.add(effect("prestige", signed(actual != null ? actual : shown(effect.prestige(), shrink))));
         }
         for (int i = 0; i < names.size(); i++) {
             if (effect.opinion(i) != 0) {

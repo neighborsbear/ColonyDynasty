@@ -1,0 +1,10 @@
+{
+  "blockui.container_gui.client_side_only": "컨테이너 내용은 싱글플레이(LAN 미개방)에서만 볼 수 있습니다.",
+  "blockui.container_gui.empty": "이 컨테이너는 비어 있습니다.",
+  "blockui.tooltip.item_additional_info": "%s 키를 누르고 있으면 추가 정보를 표시합니다",
+  "blockui.tooltip.properties": "블록 상태 속성:",
+  "blockui.config.default.boolean": "[기본값: %s]",
+  "blockui.config.default.string": "[기본값: %s]",
+  "blockui.config.default.enum": "[기본값: %s, 값: %s]",
+  "blockui.config.default.number": "[기본값: %s, 최소: %s, 최대: %s]"
+}
