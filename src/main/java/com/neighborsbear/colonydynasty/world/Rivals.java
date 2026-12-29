@@ -170,6 +170,12 @@ public final class Rivals {
                 both(player.server, rivalry, Component.translatable("message.colonydynasty.rival_peace").withStyle(ChatFormatting.GOLD));
             }
             case "surrender" -> conclude(player.server, rivalry, other);
+            case "marry" -> {
+                return Unions.marry(player, other);
+            }
+            case "child" -> {
+                return Unions.child(player, other);
+            }
             default -> {
                 return Result.fail("not_now");
             }

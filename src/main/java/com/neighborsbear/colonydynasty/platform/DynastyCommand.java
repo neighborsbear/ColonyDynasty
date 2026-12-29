@@ -1,6 +1,7 @@
 package com.neighborsbear.colonydynasty.platform;
 
 import com.neighborsbear.colonydynasty.compat.Citizens;
+import com.neighborsbear.colonydynasty.core.Bond;
 import com.neighborsbear.colonydynasty.core.CourtEvent;
 import com.neighborsbear.colonydynasty.core.House;
 import com.neighborsbear.colonydynasty.core.Law;
@@ -15,6 +16,7 @@ import com.neighborsbear.colonydynasty.world.DynastyData;
 import com.neighborsbear.colonydynasty.world.DynastyService;
 import com.neighborsbear.colonydynasty.world.Goods;
 import com.neighborsbear.colonydynasty.world.Realm;
+import com.neighborsbear.colonydynasty.world.SocialService;
 import com.neighborsbear.colonydynasty.world.Texts;
 import com.neighborsbear.colonydynasty.world.WorldData;
 import com.minecolonies.api.colony.ICitizenData;
@@ -107,6 +109,11 @@ public final class DynastyCommand {
                             data.setDirty();
                             return ok(player, "renamed", name);
                         }))))
+                // 테스트용. 진행자만 쓴다: /dynasty opinion <citizen id> <amount>
+                .then(Commands.literal("opinion").requires(source -> source.hasPermission(2))
+                        .then(Commands.argument("citizen", IntegerArgumentType.integer(1))
+                                .then(Commands.argument("amount", IntegerArgumentType.integer(-100, 100))
+                                        .executes(c -> opinion(c.getSource().getPlayerOrException(), IntegerArgumentType.getInteger(c, "citizen"), IntegerArgumentType.getInteger(c, "amount"))))))
                 .then(Commands.literal("prestige").requires(source -> source.hasPermission(2))
                         .then(Commands.argument("amount", IntegerArgumentType.integer(-100000, 100000))
                                 .executes(c -> run(c.getSource(), false, (player, colony, data, house) -> {
@@ -221,6 +228,20 @@ public final class DynastyCommand {
         DynastyData data = DynastyData.get(player.server);
         Texts.profile(data.state, Citizens.person(data, citizen)).forEach(player::sendSystemMessage);
         return 1;
+    }
+
+    /** 테스트용: 시민이 나를 보는 호감도를 바로 올리거나 내린다. */
+    private static int opinion(ServerPlayer player, int id, int amount) {
+        IColony colony = Citizens.colonyFor(player);
+        ICitizenData citizen = colony == null ? null : colony.getCitizenManager().getCivilian(id);
+        if (citizen == null) {
+            return fail(player, colony == null ? "no_colony" : "not_citizen");
+        }
+        DynastyData data = DynastyData.get(player.server);
+        Bond bond = SocialService.bond(data, SocialService.personOf(data, player), Citizens.person(data, citizen));
+        bond.change(amount);
+        data.setDirty();
+        return ok(player, "opinion_set", citizen.getName(), bond.opinion);
     }
 
     private static int chooseHeir(ServerPlayer player, IColony colony, DynastyData data, House house, int id) {

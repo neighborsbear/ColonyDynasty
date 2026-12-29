@@ -275,8 +275,9 @@ public final class Views {
         List<Person> parents = center.parents().map(state::person).filter(p -> p != null).toList();
         List<Person> siblings = parents.stream().flatMap(p -> state.childrenOf(p.id).stream()).distinct().filter(p -> p != center).toList();
         List<Person> children = state.childrenOf(center.id);
-        // 이혼하거나 사별했어도 아이의 다른 부모는 배우자 자리에 보여 준다
-        List<Person> partners = Stream.concat(Stream.ofNullable(state.person(center.partner)),
+        // 이혼하거나 사별했어도 아이의 다른 부모는 배우자 자리에 보여 준다. 플레이어끼리의 배우자도 함께 보여 준다
+        List<Person> partners = Stream.concat(Stream.concat(Stream.ofNullable(state.person(center.partner)),
+                center.spouses.stream().map(state::person).filter(p -> p != null)),
                 children.stream().flatMap(Person::parents).map(state::person).filter(p -> p != null && p != center)).distinct().toList();
         row(player, data, tag, "grandparents", parents.stream().flatMap(Person::parents).map(state::person).filter(p -> p != null).distinct().toList());
         row(player, data, tag, "parents", parents);

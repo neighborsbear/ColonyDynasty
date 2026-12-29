@@ -372,9 +372,26 @@ public final class PlayerService {
             Wanderers.newDay(server);
             Wars.newDay(server);
         }
+        if (server.getTickCount() % INTERVAL == 0) {
+            growOutside(data);
+        }
         for (Pregnancy pregnancy : List.copyOf(data.pregnancies)) {
             if (now >= pregnancy.due()) {
                 SocialService.birth(data, server, pregnancy);
+            }
+        }
+    }
+
+    /** 정착지 밖의 아이, 곧 플레이어끼리 낳은 아이가 자란다. */
+    private static void growOutside(DynastyData data) {
+        int days = ModConfig.citizenDays();
+        if (days <= 0) {
+            return;
+        }
+        for (Person person : List.copyOf(data.state.people())) {
+            if (person.alive && !person.adult && person.colony == null && Life.grow(person, days, ModConfig.lifeSpread(), INTERVAL)) {
+                person.adult = true;
+                data.setDirty();
             }
         }
     }

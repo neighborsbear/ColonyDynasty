@@ -300,6 +300,15 @@ public class DynastyData extends SavedData {
         putId(tag, "parentA", p.parentA);
         putId(tag, "parentB", p.parentB);
         putId(tag, "partner", p.partner);
+        if (!p.spouses.isEmpty()) {
+            ListTag spouses = new ListTag();
+            for (UUID spouse : p.spouses) {
+                CompoundTag entry = new CompoundTag();
+                entry.putUUID("s", spouse);
+                spouses.add(entry);
+            }
+            tag.put("spouses", spouses);
+        }
         putId(tag, "betrothed", p.betrothed);
         putId(tag, "guardianA", p.guardianA);
         if (p.nursed) {
@@ -347,6 +356,9 @@ public class DynastyData extends SavedData {
             p.youth.lesson = Aptitude.byKey(youth.getString("lesson"));
         }
         p.partner = getId(tag, "partner");
+        for (Tag entry : tag.getList("spouses", Tag.TAG_COMPOUND)) {
+            p.spouses.add(((CompoundTag) entry).getUUID("s"));
+        }
         p.betrothed = getId(tag, "betrothed");
         p.guardianA = getId(tag, "guardianA");
         p.nursed = tag.getBoolean("nursed");

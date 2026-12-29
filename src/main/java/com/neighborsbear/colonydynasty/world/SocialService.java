@@ -6,8 +6,10 @@ import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
 import com.neighborsbear.colonydynasty.ColonyDynasty;
 import com.neighborsbear.colonydynasty.compat.Citizens;
 import com.neighborsbear.colonydynasty.compat.McaBridge;
+import com.neighborsbear.colonydynasty.core.Aptitude;
 import com.neighborsbear.colonydynasty.core.Bond;
 import com.neighborsbear.colonydynasty.core.Deed;
+import com.neighborsbear.colonydynasty.core.Genome;
 import com.neighborsbear.colonydynasty.core.DynastyState;
 import com.neighborsbear.colonydynasty.core.Gift;
 import com.neighborsbear.colonydynasty.core.Heredity;
@@ -159,9 +161,7 @@ public final class SocialService {
             case CHILD -> !married(me, other) || me.female == other.female ? hidden
                     : data.pregnancies.stream().anyMatch(p -> p.player().equals(me.id)) ? why("expecting")
                     : now(player.server) < data.roles.get(player.getUUID()).nextChild ? why("too_soon")
-                    : bond.opinion < Bond.CHILD ? why("opinion", Bond.CHILD)
-                    : infertile(data, me) || infertile(data, other) ? why("infertile")
-                    : full(citizen.getColony()) ? why("full") : null;
+                    : infertile(data, me) || infertile(data, other) ? why("infertile") : null;
             case DIVORCE -> married(me, other) ? null : hidden;
             case HEIR -> led == null || !led.id.equals(other.house) || other.id.equals(led.ruler)
                     ? hidden : other.id.equals(led.chosenHeir) ? why("is_heir") : null;
@@ -186,9 +186,6 @@ public final class SocialService {
         return server.overworld().getGameTime();
     }
 
-    private static boolean full(IColony colony) {
-        return colony.getCitizenManager().getCurrentCitizenCount() >= colony.getCitizenManager().getMaxCitizens();
-    }
 
     private static final TagKey<Item> ENGAGEMENT = TagKey.create(Registries.ITEM, Ids.of(ColonyDynasty.MOD_ID, "engagement_rings"));
     private static final TagKey<Item> WEDDING = TagKey.create(Registries.ITEM, Ids.of(ColonyDynasty.MOD_ID, "wedding_rings"));
@@ -400,8 +397,60 @@ public final class SocialService {
         return change == 0 ? line : line.append(Component.literal(String.format(" (%+d)", change)).withStyle(change > 0 ? ChatFormatting.DARK_GREEN : ChatFormatting.DARK_RED));
     }
 
+    /** 플레이어끼리 낳은 아이는 정착지 없이 기록으로 태어난다. 정착지 밖에서도 자란다. */
+    private static void birthOfPlayers(DynastyData data, MinecraftServer server, Pregnancy pregnancy) {
+        data.pregnancies.remove(pregnancy);
+        data.setDirty();
+        Person mother = data.state.person(pregnancy.player());
+        Person father = data.state.person(pregnancy.spouse());
+        if (mother == null || father == null || !mother.alive || !father.alive) {
+            return;
+        }
+        Map.Entry<UUID, Role> role = data.roleOf(mother);
+        if (role != null) {
+            role.getValue().nextChild = now(server) + ModConfig.childCooldownDays() * Life.DAY;
+        }
+        var rules = ModConfig.rules();
+        Genome genome = data.state.conceive(mother, father, trainingOf(data, server, mother), trainingOf(data, server, father), rules, new Random());
+        boolean female = new Random().nextBoolean();
+        Person child = data.state.addChild(UUID.randomUUID(), childName(data, mother, father), female, genome, mother, father);
+        child.adult = false;
+        data.setDirty();
+        Component message = Component.translatable("message.colonydynasty.your_child", child.name).withStyle(ChatFormatting.LIGHT_PURPLE);
+        for (Person parent : List.of(mother, father)) {
+            Map.Entry<UUID, Role> parentRole = data.roleOf(parent);
+            ServerPlayer online = parentRole == null ? null : server.getPlayerList().getPlayer(parentRole.getKey());
+            if (online != null) {
+                online.sendSystemMessage(message);
+            }
+        }
+    }
+
+    private static final String[] FIRST_NAMES = {"Ann", "Bob", "Cid", "Dan", "Eve", "Fay", "Gil", "Hal", "Ivy", "Jon", "Kai", "Lea", "Max", "Nia", "Oto", "Pia"};
+
+    /** 정착지의 이름 목록 없이 정한 이름. 가문이 있으면 가문 이름을 붙인다. */
+    private static String childName(DynastyData data, Person mother, Person father) {
+        String first = FIRST_NAMES[new Random().nextInt(FIRST_NAMES.length)];
+        UUID houseId = mother.house != null ? mother.house : father.house;
+        House house = houseId == null ? null : data.state.house(houseId);
+        return house == null ? first : first + " " + house.name;
+    }
+
+    /** 플레이어가 아이에게 물려주는 숙련. 온라인이 아니면 0이다. */
+    private static double[] trainingOf(DynastyData data, MinecraftServer server, Person person) {
+        Map.Entry<UUID, Role> role = data.roleOf(person);
+        ServerPlayer online = role == null ? null : server.getPlayerList().getPlayer(role.getKey());
+        return online != null ? PlayerService.training(online) : new double[Aptitude.COUNT];
+    }
+
     /** 플레이어의 아이가 배우자 곁에서 시민으로 태어난다. */
     static void birth(DynastyData data, MinecraftServer server, Pregnancy pregnancy) {
+        Person mother0 = data.state.person(pregnancy.player());
+        Person father0 = data.state.person(pregnancy.spouse());
+        if (mother0 != null && father0 != null && mother0.player && father0.player) {
+            birthOfPlayers(data, server, pregnancy);
+            return;
+        }
         Person me = data.state.person(pregnancy.player());
         Person spouse = data.state.person(pregnancy.spouse());
         IColony colony = spouse == null || !spouse.alive ? null : Citizens.byKey(spouse.colony);
@@ -413,8 +462,8 @@ public final class SocialService {
             return;
         }
         BlockPos pos = partner.getEntity().map(e -> e.blockPosition()).orElse(null);
-        if (pos == null || full(colony)) {
-            return; // 자리가 날 때까지 기다린다
+        if (pos == null) {
+            return; // 배우자가 가까이 있을 때까지 기다린다. 정착지 인구는 따지지 않는다
         }
         data.pregnancies.remove(pregnancy);
         Map.Entry<UUID, Role> role = data.roleOf(me);

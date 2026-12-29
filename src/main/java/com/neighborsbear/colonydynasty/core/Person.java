@@ -2,8 +2,10 @@ package com.neighborsbear.colonydynasty.core;
 
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -29,7 +31,10 @@ public final class Person {
     public boolean adult = true;
     /** 어른이 된 뒤로 산 시간(틱). */
     public long age;
+    /** 시민과의 혼인에서 정해지는 배우자. 플레이어끼리의 혼인은 spouses에만 쌓는다. */
     public UUID partner;
+    /** 플레이어끼리 맺은 혼인의 상대 전부. 중혼이 되고 제약은 없다. */
+    public final Set<UUID> spouses = new LinkedHashSet<>();
     /** 약혼한 사람. */
     public UUID betrothed;
     /** 입양한 부모. 낳은 부모의 기록은 그대로 남는다. */
