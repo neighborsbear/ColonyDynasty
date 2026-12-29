@@ -52,7 +52,7 @@ public final class Goods {
      * 특산품 하나.
      *
      * @param lot    한 번에 사고파는 묶음
-     * @param value  나는 곳에서 묶음 하나의 값(금화). 클수록 먼 길에서 더 많이 오른다
+     * @param value  나는 곳에서 묶음 하나의 값(금괴). 클수록 먼 길에서 더 많이 오른다
      * @param hidden 직접 가 보기 전에는 알려 주지 않는지
      */
     public record Specialty(String id, ItemStack lot, String kind, List<String> climate, float coldest, float hottest, int value, int weight, boolean hidden) {
@@ -312,7 +312,7 @@ public final class Goods {
         return StackData.save(server.registryAccess(), good.lot.copyWithCount(1));
     }
 
-    /** 이 마을이 그 특산품 한 묶음을 사들이는 값(금화). */
+    /** 이 마을이 그 특산품 한 묶음을 사들이는 값(금괴). */
     public static double price(MinecraftServer server, Land land, Specialty good, boolean lack) {
         return Haul.price(good.value, lack, source(server, land, good), ModConfig.goodsDistance());
     }

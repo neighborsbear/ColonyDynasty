@@ -156,10 +156,14 @@ public final class BoardScreen extends BaseScreen {
         }, Component.translatable("gui.colonydynasty.realm.confirm", Net.read(act.getString("name")), selectedName()), Net.read(act.getString("tip"))));
     }
 
+    private static String label(CompoundTag row) {
+        return row.contains("label") ? Net.read(row.getString("label")).getString() : row.getString("name");
+    }
+
     private String selectedName() {
         for (Tag row : rows()) {
             if (((CompoundTag) row).getString("id").equals(view.getString("selected"))) {
-                return ((CompoundTag) row).getString("name");
+                return label((CompoundTag) row);
             }
         }
         return "";
@@ -271,7 +275,7 @@ public final class BoardScreen extends BaseScreen {
         g.fill(x, y, x + LIST, y + ROW - 2, chosen ? 0xFFB28019 : hovered ? Paper.INK : Paper.EDGE);
         g.fill(x + 1, y + 1, x + LIST - 1, y + ROW - 3, chosen ? 0xFFF7EDD0 : 0xFFDDCDA4);
         g.fill(x + 4, y + 4, x + 8, y + 8, row.getInt("dot"));
-        g.drawString(font, font.plainSubstrByWidth(row.getString("name"), LIST - 22), x + 11, y + 2, Paper.INK, false);
+        g.drawString(font, font.plainSubstrByWidth(label(row), LIST - 22), x + 11, y + 2, Paper.INK, false);
         List<FormattedCharSequence> sub = font.split(Net.read(row.getString("sub")), LIST - 14);
         if (!sub.isEmpty()) {
             g.drawString(font, sub.get(0), x + 11, y + 12, Paper.SOFT_INK, false);

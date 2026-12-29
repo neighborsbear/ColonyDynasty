@@ -65,9 +65,9 @@ public final class ModEvents {
             });
             bus.addListener((ItemTooltipEvent event) -> {
                 Portraits.describe(event.getItemStack(), event.getToolTip());
-                Money.describe(event.getItemStack(), event.getToolTip());
             });
         }
+        bus.addListener((ItemTooltipEvent event) -> Money.describe(event.getItemStack(), event.getToolTip()));
         KingdomEvents.register(bus);
         // 다른 모드가 죽음을 취소할 수 있으므로 마지막에 듣는다
         bus.addListener(EventPriority.LOWEST, (LivingDeathEvent event) -> {

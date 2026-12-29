@@ -358,11 +358,12 @@ public final class Residents {
     /** 일을 끝내고 삯을 받는다. */
     private static Result finish(ServerPlayer player, Land land, Residence home) {
         Residence.Place risen = home.finish(Stories.day(player.server));
-        Money.give(player, Money.emeralds(home.place().wage));
+        Money.Tender tender = Money.at(player.server, land);
+        Money.give(player, Money.emeralds(home.place().wage), tender);
         land.relation(player.getUUID()).change(2);
         WorldData.get(player.server).setDirty();
         if (risen == null) {
-            return Result.ok("worked", Money.text(Money.emeralds(home.place().wage)));
+            return Result.ok("worked", tender.text(Money.emeralds(home.place().wage)));
         }
         String name = PlayerService.nameOf(player);
         Stories.tell(player.server, "place_" + risen.key(), land.name, name);

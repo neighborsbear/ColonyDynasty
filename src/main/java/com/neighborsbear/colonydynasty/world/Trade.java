@@ -8,7 +8,6 @@ import com.neighborsbear.colonydynasty.compat.Citizens;
 import com.neighborsbear.colonydynasty.core.Aptitude;
 import com.neighborsbear.colonydynasty.core.Heredity;
 import com.neighborsbear.colonydynasty.core.House;
-import com.neighborsbear.colonydynasty.core.Coin;
 import com.neighborsbear.colonydynasty.core.Land;
 import com.neighborsbear.colonydynasty.core.Life;
 import com.neighborsbear.colonydynasty.core.Names;
@@ -57,6 +56,9 @@ public final class Trade {
     // ---- 교역로 ----
 
     /** 상단이 떠나는 곳. land는 정착지에서 떠나면 null이다. */
+    /** 같은 돈을 쓰는 곳만 이은 교역로는 돈을 바꿀 일이 없어 더 번다. */
+    private static final double SHARED = 1.15;
+
     record Home(ServerLevel level, double x, double z, String name, IColony colony, Land land) {
     }
 
@@ -70,6 +72,15 @@ public final class Trade {
         IColony colony = Citizens.byKey(route.home);
         ServerLevel level = colony == null ? null : DynastyService.level(colony);
         return level == null ? null : new Home(level, colony.getCenter().getX(), colony.getCenter().getZ(), colony.getName(), colony, null);
+    }
+
+    /** 떠나는 곳과 들르는 곳이 모두 같은 돈을 쓰는지. */
+    static boolean shared(MinecraftServer server, Home home, List<Land> lands) {
+        if (home == null || lands.isEmpty()) {
+            return false;
+        }
+        Money.Currency coin = home.land == null ? Money.coin(server, home.colony) : Money.at(server, home.land).money();
+        return lands.stream().allMatch(land -> Money.at(server, land).money().equals(coin));
     }
 
     static Route through(WorldData data, UUID player, Land land) {
@@ -135,7 +146,8 @@ public final class Trade {
             }
         }
         Home home = home(server, route);
-        return Route.profit(length(server, route), lands.size(), matches, home == null || home.colony == null ? 0 : Offices.skill(DynastyData.get(server), home.colony, Office.STEWARD));
+        int gold = Route.profit(length(server, route), lands.size(), matches, home == null || home.colony == null ? 0 : Offices.skill(DynastyData.get(server), home.colony, Office.STEWARD));
+        return shared(server, home, lands) ? (int) Math.ceil(gold * SHARED) : gold;
     }
 
     /** 상단이 돌아왔다. 주인이 접속해 있을 때만 닿는다. */
@@ -160,7 +172,7 @@ public final class Trade {
         Wars.gold(player, gold);
         Land last = data.lands.get(route.stops.get(route.stops.size() - 1));
         List<Goods.Specialty> made = Goods.made(player.server, last);
-        ItemStack good = made.isEmpty() ? new ItemStack(ModItems.coin(Coin.GOLD)) : made.get(0).worth(1 + route.stops.size());
+        ItemStack good = made.isEmpty() ? new ItemStack(Money.at(player.server, last).money().kinds().get(0).item()) : made.get(0).worth(1 + route.stops.size());
         Component name = good.getHoverName();
         int amount = good.getCount();
         player.getInventory().placeItemBackInInventory(good);

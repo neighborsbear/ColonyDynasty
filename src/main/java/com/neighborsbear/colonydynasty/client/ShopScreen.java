@@ -40,6 +40,8 @@ public final class ShopScreen extends BaseScreen {
     private CompoundTag view;
     /** 0은 살 수 있는 것, 1은 사 주는 것. */
     private final List<List<Deal>> columns = List.of(new ArrayList<>(), new ArrayList<>());
+    /** 이곳에서 값을 적는 돈. */
+    private final List<Parchment.Unit> units = new ArrayList<>();
     private final int[] scroll = new int[2];
     private int left;
     private int top;
@@ -53,6 +55,10 @@ public final class ShopScreen extends BaseScreen {
     void update(CompoundTag tag) {
         view = tag;
         columns.forEach(List::clear);
+        units.clear();
+        for (Tag unit : tag.getList("units", Tag.TAG_COMPOUND)) {
+            units.add(new Parchment.Unit(stack((CompoundTag) unit), ((CompoundTag) unit).getLong("value")));
+        }
         ListTag list = tag.getList("deals", Tag.TAG_COMPOUND);
         for (int i = 0; i < list.size(); i++) {
             CompoundTag each = list.getCompound(i);
@@ -113,12 +119,13 @@ public final class ShopScreen extends BaseScreen {
         Parchment.sheet(g, left, top);
         int right = left + Parchment.WIDTH - EDGE;
         long purse = view.getLong("purse");
-        int wide = Parchment.coinsWidth(font, purse);
+        int wide = Parchment.moneyWidth(font, units, purse);
         g.drawString(font, Parchment.clip(font, Net.read(view.getString("title")), right - left - EDGE - wide - 10), left + EDGE, top + 16, Parchment.INK, false);
-        Parchment.coins(g, font, purse, right - wide + 4, top + 16, Parchment.INK);
-        g.drawString(font, view.getString("place"), left + EDGE, top + 27, Parchment.SOFT, false);
+        Parchment.money(g, font, units, purse, right - wide + 4, top + 16, Parchment.INK);
         Component hint = view.contains("said") ? Net.read(view.getString("said")) : Component.translatable("gui.colonydynasty.shop.hint");
         g.drawString(font, hint, right - font.width(hint), top + 27, Parchment.SOFT, false);
+        Component place = Component.literal(view.getString("place") + "  ").append(Net.read(view.getString("money")));
+        g.drawString(font, Parchment.clip(font, place, right - left - EDGE - font.width(hint) - 8), left + EDGE, top + 27, Parchment.SOFT, false);
         for (int column = 0; column < 2; column++) {
             List<Deal> deals = columns.get(column);
             MutableComponent name = Component.translatable("gui.colonydynasty.shop.column_" + column);
@@ -147,7 +154,7 @@ public final class ShopScreen extends BaseScreen {
         long money = deal.gives.isEmpty() ? deal.pays : deal.price;
         if (money > 0) {
             boolean poor = !deal.gives.isEmpty() && !deal.can && view.getLong("purse") < money;
-            at += Parchment.coins(g, font, money, at, y + 13, poor ? Parchment.RED : Parchment.INK);
+            at += Parchment.money(g, font, units, money, at, y + 13, poor ? Parchment.RED : Parchment.INK);
         }
         // 돈 말고도 내야 하는 물건, 또는 파는 쪽이면 함께 내는 물건
         for (Item want : deal.wants) {

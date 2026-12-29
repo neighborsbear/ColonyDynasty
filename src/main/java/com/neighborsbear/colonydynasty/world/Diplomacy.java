@@ -127,8 +127,10 @@ public final class Diplomacy {
             case "tax" -> {
                 int gold = due(land, today);
                 land.taxed = today;
-                Wars.gold(player, gold);
-                return Result.ok("taxed", Money.gold(gold));
+                // 세금은 그 땅의 돈으로 걷힌다
+                Money.Tender tender = Money.at(player.server, land);
+                Money.give(player, gold * Money.GOLD, tender);
+                return Result.ok("taxed", tender.text(gold * Money.GOLD));
             }
             case "free" -> {
                 land.owner = null;

@@ -1,8 +1,6 @@
 package com.neighborsbear.colonydynasty.client;
 
-import com.neighborsbear.colonydynasty.core.Coin;
 import com.neighborsbear.colonydynasty.platform.Ids;
-import com.neighborsbear.colonydynasty.platform.ModItems;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -54,28 +52,32 @@ final class Parchment {
         return parts.isEmpty() ? FormattedCharSequence.EMPTY : parts.get(0);
     }
 
-    /** 값을 동전 그림과 수로 그리고 그 너비를 돌려준다. */
-    static int coins(GuiGraphics g, Font font, long amount, int x, int y, int color) {
-        long[] counts = Coin.split(amount);
+    /** 돈 하나의 그림과 값. */
+    record Unit(ItemStack stack, long value) {
+    }
+
+    /** 값을 돈의 그림과 수로 그리고 그 너비를 돌려준다. units는 비싼 것부터다. */
+    static int money(GuiGraphics g, Font font, List<Unit> units, long amount, int x, int y, int color) {
         int at = x;
-        for (int i = counts.length - 1; i >= 0; i--) {
-            if (counts[i] > 0 || amount == 0 && i == 0) {
-                small(g, new ItemStack(ModItems.coin(Coin.values()[i])), at, y - 1);
-                at += 11;
-                String count = String.valueOf(counts[i]);
-                g.drawString(font, count, at, y, color, false);
-                at += font.width(count) + 4;
+        for (int i = 0; i < units.size(); i++) {
+            long count = amount / units.get(i).value;
+            amount %= units.get(i).value;
+            if (count > 0 || at == x && i == units.size() - 1) {
+                small(g, units.get(i).stack, at, y - 1);
+                g.drawString(font, String.valueOf(count), at + 11, y, color, false);
+                at += 15 + font.width(String.valueOf(count));
             }
         }
         return at - x;
     }
 
-    static int coinsWidth(Font font, long amount) {
-        long[] counts = Coin.split(amount);
+    static int moneyWidth(Font font, List<Unit> units, long amount) {
         int width = 0;
-        for (int i = 0; i < counts.length; i++) {
-            if (counts[i] > 0 || amount == 0 && i == 0) {
-                width += 15 + font.width(String.valueOf(counts[i]));
+        for (int i = 0; i < units.size(); i++) {
+            long count = amount / units.get(i).value;
+            amount %= units.get(i).value;
+            if (count > 0 || width == 0 && i == units.size() - 1) {
+                width += 15 + font.width(String.valueOf(count));
             }
         }
         return width;

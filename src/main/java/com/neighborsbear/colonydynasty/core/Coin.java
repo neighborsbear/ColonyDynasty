@@ -2,45 +2,31 @@ package com.neighborsbear.colonydynasty.core;
 
 import java.util.Locale;
 
-/** 이 모드의 화폐. 값은 동화를 1로 센다. 금화 하나가 금괴 하나와 같은 값이다. */
+/** 화폐 한 벌에 드는 동전. 어느 화폐든 네 닢이 있고, 이름과 모양은 {@link Mint}마다 다르다. */
 public enum Coin {
     COPPER(1), SILVER(10), GOLD(100), PLATINUM(1000);
 
-    public final int value;
+    /** 동화 몇 닢의 값인지. */
+    public final int pieces;
 
-    Coin(int value) {
-        this.value = value;
+    Coin(int pieces) {
+        this.pieces = pieces;
     }
 
     public String key() {
         return name().toLowerCase(Locale.ROOT);
     }
 
-    /** 아이템의 이름. */
-    public String item() {
-        return key() + "_coin";
-    }
-
-    /** 이 값을 가장 적은 닢으로 나눈 수. 순서는 {@link #values()}와 같다. */
-    public static long[] split(long amount) {
-        long[] counts = new long[values().length];
-        for (int i = counts.length - 1; i >= 0; i--) {
-            counts[i] = amount / values()[i].value;
-            amount %= values()[i].value;
-        }
-        return counts;
-    }
-
     /**
      * 환전할 때 내는 것.
      *
      * @param pieces 내는 개수
-     * @param change 거스름(동화)
+     * @param change 거스름(값)
      */
     public record Swap(long pieces, long change) {
     }
 
-    /** 하나의 값이 to인 것을 count개 받는 데 드는 값(동화). 수수료는 끝자리를 올린다. */
+    /** 하나의 값이 to인 것을 count개 받는 데 드는 값. 수수료는 끝자리를 올린다. */
     public static long cost(long to, long count, int fee) {
         return (to * count * (100 + fee) + 99) / 100;
     }

@@ -67,9 +67,9 @@ public final class Wants {
         Want want = post.want;
         boolean near = Residents.near(player, land);
         if (!post.favor.taken()) {
-            acts.add(Act.of("wish", Act.need(near || board, "far"), Money.text(Money.emeralds(want.kind().emeralds))));
+            acts.add(Act.of("wish", Act.need(near || board, "far"), Money.at(player.server, land).text(Money.emeralds(want.kind().emeralds))));
         } else {
-            acts.add(Act.of("wish_grant", !near ? Act.why("far") : Act.need(done(player, post), "wish_" + want.kind().key()), Money.text(Money.emeralds(want.kind().emeralds))));
+            acts.add(Act.of("wish_grant", !near ? Act.why("far") : Act.need(done(player, post), "wish_" + want.kind().key()), Money.at(player.server, land).text(Money.emeralds(want.kind().emeralds))));
             acts.add(Act.of("wish_drop", null));
         }
         return acts;
@@ -99,7 +99,7 @@ public final class Wants {
                 favor.close(today);
                 relation.change(want.kind().opinion);
                 relation.remember(Relation.Memory.HELPED);
-                Money.give(player, Money.emeralds(want.kind().emeralds));
+                Money.give(player, Money.emeralds(want.kind().emeralds), Money.at(player.server, land));
                 Residence home = Residents.home(player);
                 if (home != null && home.land.equals(land.id)) {
                     home.standing += 4;
@@ -110,7 +110,7 @@ public final class Wants {
                     // 이야기에는 이야기로 답한다
                     player.sendSystemMessage(Component.translatable("rumor.colonydynasty.said", asker, Rumors.pick(player, new Random())).withStyle(ChatFormatting.AQUA));
                 }
-                return Result.ok("wish_granted", asker, Money.text(Money.emeralds(want.kind().emeralds)));
+                return Result.ok("wish_granted", asker, Money.at(player.server, land).text(Money.emeralds(want.kind().emeralds)));
             }
             default -> {
                 favor.close(today);

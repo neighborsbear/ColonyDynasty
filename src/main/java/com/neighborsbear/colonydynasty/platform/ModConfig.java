@@ -1,5 +1,7 @@
 package com.neighborsbear.colonydynasty.platform;
 
+import java.util.Arrays;
+import com.neighborsbear.colonydynasty.core.Mint;
 import com.neighborsbear.colonydynasty.core.Rules;
 import com.neighborsbear.colonydynasty.core.Scale;
 import com.neighborsbear.colonydynasty.world.Horses;
@@ -68,12 +70,15 @@ public final class ModConfig {
 
     private static final ModConfigSpec.BooleanValue START_ADVENTURER = BUILDER.comment("Players who join for the first time start as adventurers, as if they had signed up at a guild. Off: anyone can still sign up at a guild for free.").define("adventurers.start", false);
 
-    private static final ModConfigSpec.ConfigValue<List<? extends String>> EXTRA_GOODS = BUILDER.comment("More specialties of neighbors, one per line: item or #item tag, climate, price in gold coins. Climate is any, cold, mild, hot, a biome or a #biome tag. Example: \"minecraft:honey_bottle, mild, 3\". Data packs can say more: data/<name>/colonydynasty/specialties/<good>.json").defineList("goods.extra", List.of(), line -> line instanceof String);
+    private static final ModConfigSpec.ConfigValue<List<? extends String>> EXTRA_GOODS = BUILDER.comment("More specialties of neighbors, one per line: item or #item tag, climate, price in gold ingots. Climate is any, cold, mild, hot, a biome or a #biome tag. Example: \"minecraft:honey_bottle, mild, 3\". Data packs can say more: data/<name>/colonydynasty/specialties/<good>.json").defineList("goods.extra", List.of(), line -> line instanceof String);
     private static final ModConfigSpec.DoubleValue GOODS_DISTANCE = BUILDER.comment("How much the distance to the nearest town that makes a specialty raises what other towns pay for it. Precious goods rise faster. 0: distance does not matter.").defineInRange("goods.distance", 1.0, 0.0, 10.0);
 
-    private static final ModConfigSpec.ConfigValue<List<? extends String>> CURRENCIES = BUILDER.comment("Items accepted as money besides the four coins, one per line: item or #item tag, value of one in copper coins. A silver coin is 10, a gold coin 100, a platinum coin 1000. They are spent in this order after the coins. Items of missing mods are skipped. An empty list allows only coins.").defineList("money.currencies", List.of("minecraft:gold_ingot, 100", "minecraft:emerald, 20", "minecraft:diamond, 300"), line -> line instanceof String);
-    private static final ModConfigSpec.IntValue EXCHANGE_FEE = BUILDER.comment("Percent an exchange keeps when it hands out something other than coins. Changing into coins is always free.").defineInRange("money.exchangeFee", 10, 0, 100);
-    private static final ModConfigSpec.BooleanValue EXCHANGES = BUILDER.comment("Towns and larger neighbors have an exchange where players change money. The counter can also be crafted.").define("money.exchanges", true);
+    private static final ModConfigSpec.ConfigValue<List<? extends String>> CURRENCIES = BUILDER.comment("What hamlets take instead of coins, one per line: item or #item tag, value of one. A gold ingot is 100. Prices there are written in the cheapest of them. Exchanges change these too. Items of missing mods are skipped. An empty list makes hamlets use the currency of their region.").defineList("money.currencies", List.of("minecraft:gold_ingot, 100", "minecraft:emerald, 20", "minecraft:diamond, 300"), line -> line instanceof String);
+    private static final ModConfigSpec.ConfigValue<List<? extends String>> COINS = BUILDER.comment("Currencies of the regions, one per line: name = item value, item value, ... The item may be a #item tag, and a gold ingot is worth 100. Every region uses one of these currencies, and its towns take nothing else. A currency can have any number of coins, also from other mods. Its name is shown as written unless a resource pack translates currency.colonydynasty.<name>. With one line the whole world shares a currency. An empty list turns coins off: everyone takes money.currencies.").defineList("money.coins", Arrays.stream(Mint.values()).map(Mint::line).toList(), line -> line instanceof String);
+    private static final ModConfigSpec.IntValue MONEY_REGION = BUILDER.comment("Width in blocks of a region that shares a currency. Changing this changes the currency of towns that already exist.").defineInRange("money.regionSize", 3000, 256, 100000);
+    private static final ModConfigSpec.BooleanValue REFORMS = BUILDER.comment("Kings can reform the currency: every place they rule then uses the currency they chose.").define("money.reforms", true);
+    private static final ModConfigSpec.IntValue EXCHANGE_FEE = BUILDER.comment("Percent an exchange keeps. Changing into the currency of its own region is free.").defineInRange("money.exchangeFee", 10, 0, 100);
+    private static final ModConfigSpec.BooleanValue EXCHANGES = BUILDER.comment("Towns and larger neighbors have an exchange where players change money. Towns without one take any money. The counter can also be crafted.").define("money.exchanges", true);
 
     private static final ModConfigSpec.BooleanValue PHOTO_REACTIONS = BUILDER.comment("With Caught on Camera: people notice when they are photographed up close, answer according to their opinion of the player, and sometimes ask for a photo.").define("photos.reactions", true);
     private static final ModConfigSpec.IntValue PHOTO_DISTANCE = BUILDER.comment("Blocks within which people can notice that they are photographed. They must see the photographer: the farther away, the more directly they have to be looking. Crouching halves this distance.").defineInRange("photos.noticeDistance", 12, 1, 64);
@@ -219,11 +224,32 @@ public final class ModConfig {
     }
 
     public static List<? extends String> currencies() {
-        return CURRENCIES.get();
+        return trialCurrencies != null ? trialCurrencies : CURRENCIES.get();
     }
 
+    /** 시험에서만 쓴다. 설정 파일은 고치지 않는다. 파일을 고치면 게임이 늦게 다시 읽어 시험 중간에 값이 되돌아갈 수 있다. null이면 설정대로 한다. */
     public static void setCurrencies(List<String> value) {
-        CURRENCIES.set(value);
+        trialCurrencies = value;
+    }
+
+    private static List<String> trialCoins;
+    private static List<String> trialCurrencies;
+
+    public static List<? extends String> coins() {
+        return trialCoins != null ? trialCoins : COINS.get();
+    }
+
+    /** 시험에서만 쓴다. {@link #setCurrencies}와 같다. */
+    public static void setCoins(List<String> value) {
+        trialCoins = value;
+    }
+
+    public static int moneyRegion() {
+        return MONEY_REGION.get();
+    }
+
+    public static boolean reforms() {
+        return REFORMS.get();
     }
 
     public static int exchangeFee() {

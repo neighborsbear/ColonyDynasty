@@ -3,6 +3,7 @@ package com.neighborsbear.colonydynasty.platform;
 import com.neighborsbear.colonydynasty.ColonyDynasty;
 import com.neighborsbear.colonydynasty.core.Coin;
 import com.neighborsbear.colonydynasty.core.Good;
+import com.neighborsbear.colonydynasty.core.Mint;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
@@ -17,6 +18,7 @@ import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.Map;
 
 /** 아이템과 블록 등록. */
@@ -34,14 +36,16 @@ public final class ModItems {
     public static final DeferredBlock<Block> EXCHANGE = BLOCKS.register("exchange_counter", () -> new ExchangeBlock(BlockBehaviour.Properties.ofFullCopy(Blocks.DARK_OAK_PLANKS).noOcclusion()));
     public static final DeferredItem<Item> EXCHANGE_ITEM = ITEMS.register("exchange_counter", () -> new BlockItem(EXCHANGE.get(), new Item.Properties()));
     private static final Map<Good, DeferredItem<Item>> GOODS = new EnumMap<>(Good.class);
-    private static final Map<Coin, DeferredItem<Item>> COINS = new EnumMap<>(Coin.class);
+    private static final Map<String, DeferredItem<Item>> COINS = new HashMap<>();
 
     static {
         for (Good good : Good.values()) {
             GOODS.put(good, ITEMS.register(good.key(), () -> new Item(new Item.Properties())));
         }
-        for (Coin coin : Coin.values()) {
-            COINS.put(coin, ITEMS.register(coin.item(), () -> new Item(new Item.Properties())));
+        for (Mint mint : Mint.values()) {
+            for (Coin coin : Coin.values()) {
+                COINS.put(mint.item(coin), ITEMS.register(mint.item(coin), () -> new Item(new Item.Properties())));
+            }
         }
     }
 
@@ -56,8 +60,8 @@ public final class ModItems {
         return GOODS.get(good).get();
     }
 
-    public static Item coin(Coin coin) {
-        return COINS.get(coin).get();
+    public static Item coin(Mint mint, Coin coin) {
+        return COINS.get(mint.item(coin)).get();
     }
 
     public static Item elixir() {

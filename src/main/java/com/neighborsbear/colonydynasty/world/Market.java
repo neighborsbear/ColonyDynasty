@@ -1,6 +1,5 @@
 package com.neighborsbear.colonydynasty.world;
 
-import com.neighborsbear.colonydynasty.core.Coin;
 import com.neighborsbear.colonydynasty.core.Haul;
 import com.neighborsbear.colonydynasty.core.Land;
 import com.neighborsbear.colonydynasty.core.Relation;
@@ -26,7 +25,7 @@ import java.util.UUID;
 
 /**
  * 이웃 사람과의 거래. 상인은 특산품을, 직업이 있는 사람은 바닐라 주민의 거래표에 있는 물건을 사고판다.
- * 값은 모두 돈으로 치르고, 바닐라 거래표의 에메랄드도 돈으로 바꾼다.
+ * 값은 모두 그 마을에서 통하는 돈으로 치르고, 바닐라 거래표의 에메랄드도 그 돈으로 바꾼다.
  */
 public final class Market {
     /** 물건을 새로 들여오는 간격(날). 이 사이에는 다시 만나도 남은 수가 그대로다. */
@@ -40,11 +39,11 @@ public final class Market {
     public static final class Deal {
         /** 플레이어가 내는 물건. 없으면 빈 목록이다. */
         public final List<ItemStack> wants;
-        /** 플레이어가 내는 돈(동화). */
+        /** 플레이어가 내는 돈의 값. */
         public final long price;
         /** 플레이어가 받는 물건. 돈만 받으면 비어 있다. */
         public final ItemStack gives;
-        /** 플레이어가 받는 돈(동화). */
+        /** 플레이어가 받는 돈의 값. */
         public final long pays;
         /** 가장 가까운 산지까지의 거리. 알려진 산지가 없으면 -1, 특산품이 아니면 -2. */
         final int far;
@@ -60,7 +59,8 @@ public final class Market {
         }
     }
 
-    private record Stock(long day, List<Deal> deals) {
+    /** @param tender 값을 매긴 돈. 마을이 커져 돈이 바뀌면 값을 다시 매긴다 */
+    private record Stock(long day, Money.Tender tender, List<Deal> deals) {
     }
 
     private static final Map<UUID, Stock> STOCKS = new HashMap<>();
@@ -85,38 +85,34 @@ public final class Market {
     public static List<Deal> deals(ServerPlayer player, Land land, Townsman townsman) {
         UUID id = land.slot(townsman.slot);
         long day = day(player.server);
+        Money.Tender tender = Money.at(player.server, land);
         Stock stock = STOCKS.get(id);
-        if (stock == null || stock.day != day) {
+        if (stock == null || stock.day != day || !stock.tender.equals(tender)) {
             // 발전한 마을일수록 높은 단계의 물건을 판다
             int level = Math.max(1, Math.min(5, 1 + (int) (land.growth / 20)));
-            stock = new Stock(day, townsman.job == Folk.TRADER ? goods(player.server, land) : craft(townsman, level, land.seed + townsman.slot));
+            stock = new Stock(day, tender, townsman.job == Folk.TRADER ? goods(player.server, land, tender) : craft(townsman, level, land.seed + townsman.slot, tender));
             STOCKS.put(id, stock);
         }
         return stock.deals;
     }
 
     /** 특산품은 싸게 팔고, 모자란 물건은 비싸게 산다. 사는 값은 가장 가까운 산지가 멀수록 비싸다. */
-    private static List<Deal> goods(MinecraftServer server, Land land) {
+    private static List<Deal> goods(MinecraftServer server, Land land, Money.Tender tender) {
         List<Deal> deals = new ArrayList<>();
         for (Goods.Specialty good : Goods.made(server, land)) {
-            deals.add(new Deal(List.of(), good.value() * (long) Coin.GOLD.value, good.lot().copy(), 0, -2, 8));
+            deals.add(new Deal(List.of(), tender.price(good.value() * Money.GOLD), good.lot().copy(), 0, -2, 8));
         }
         boolean lack = true;
         for (Goods.Specialty good : Goods.wanted(server, land)) {
             double source = Goods.source(server, land, good);
-            deals.add(new Deal(List.of(good.lot().copy()), 0, ItemStack.EMPTY, round(Goods.price(server, land, good, lack)), source == Haul.UNKNOWN ? -1 : (int) source, lack ? 12 : 4));
+            deals.add(new Deal(List.of(good.lot().copy()), 0, ItemStack.EMPTY, tender.price(Goods.price(server, land, good, lack) * Money.GOLD), source == Haul.UNKNOWN ? -1 : (int) source, lack ? 12 : 4));
             lack = false;
         }
         return deals;
     }
 
-    /** 금화로 센 값을 은화까지만 남긴다. */
-    private static long round(double gold) {
-        return Math.max(1, Math.round(gold * Coin.GOLD.value / Coin.SILVER.value)) * Coin.SILVER.value;
-    }
-
     /** 바닐라 주민의 거래표. */
-    private static List<Deal> craft(Townsman townsman, int level, long seed) {
+    private static List<Deal> craft(Townsman townsman, int level, long seed, Money.Tender tender) {
         List<Deal> deals = new ArrayList<>();
         for (MerchantOffer offer : Offers.vanilla(townsman, townsman.job.profession, level, seed)) {
             List<ItemStack> wants = new ArrayList<>();
@@ -130,11 +126,11 @@ public final class Market {
             }
             boolean paid = offer.getResult().is(Items.EMERALD);
             long pays = paid ? Money.emeralds(offer.getResult().getCount()) : 0;
-            // 돈으로 쓰는 물건을 그 값보다 싸게 사들이는 거래는 뺀다
-            if (paid && wants.stream().mapToLong(want -> want.getCount() * Money.worth(want)).sum() > pays) {
+            // 돈으로 쓰는 물건을 그 값보다 싸게 사들이거나 파는 거래는 뺀다
+            if (paid ? wants.stream().mapToLong(want -> want.getCount() * Money.worth(want)).sum() > pays : offer.getResult().getCount() * Money.worth(offer.getResult()) > 0) {
                 continue;
             }
-            deals.add(new Deal(wants, price, paid ? ItemStack.EMPTY : offer.getResult().copy(), pays, -2, offer.getMaxUses()));
+            deals.add(new Deal(wants, price == 0 ? 0 : tender.price(price), paid ? ItemStack.EMPTY : offer.getResult().copy(), paid ? tender.pays(pays) : 0, -2, offer.getMaxUses()));
         }
         return deals;
     }
@@ -152,7 +148,16 @@ public final class Market {
         tag.putLong("day", day(player.server));
         tag.putString("title", Net.write(Component.translatable("gui.colonydynasty.shop.title", Component.translatable("folk.colonydynasty." + townsman.job.key()), Villages.nameOf(player.server, land, townsman.slot))));
         tag.putString("place", land.name);
-        tag.putLong("purse", Money.held(player));
+        Money.Tender tender = Money.at(player.server, land);
+        tag.putLong("purse", tender.held(player));
+        ListTag units = new ListTag();
+        for (Money.Kind kind : tender.money().kinds()) {
+            CompoundTag unit = save(player, new ItemStack(kind.item()));
+            unit.putLong("value", kind.value());
+            units.add(unit);
+        }
+        tag.put("units", units);
+        tag.putString("money", Net.write(tender.kinds().size() == Money.kinds().size() ? Component.translatable("gui.colonydynasty.shop.any") : Component.translatable("gui.colonydynasty.shop.money", tender.names())));
         ListTag list = new ListTag();
         for (Deal deal : deals(player, land, townsman)) {
             CompoundTag each = new CompoundTag();
@@ -170,7 +175,7 @@ public final class Market {
             each.putLong("pays", deal.pays);
             each.putInt("far", deal.far);
             each.putInt("left", deal.left);
-            each.putBoolean("can", why(player, deal) == null);
+            each.putBoolean("can", why(player, deal, tender) == null);
             list.add(each);
         }
         tag.put("deals", list);
@@ -191,12 +196,12 @@ public final class Market {
     }
 
     /** 지금 할 수 없는 이유. 할 수 있으면 null. */
-    private static Component why(ServerPlayer player, Deal deal) {
+    private static Component why(ServerPlayer player, Deal deal, Money.Tender tender) {
         if (deal.left < 1) {
             return Act.why("sold_out");
         }
-        if (Money.purse(player) < deal.price) {
-            return Act.why("gold", Money.text(deal.price));
+        if (tender.purse(player) < deal.price) {
+            return Act.why("gold", tender.text(deal.price));
         }
         return deal.wants.stream().allMatch(want -> have(player, want) >= want.getCount()) ? null : Act.why("no_goods");
     }
@@ -213,6 +218,7 @@ public final class Market {
         Relation relation = land.relation(player.getUUID());
         townsman.hold(player);
         List<Deal> deals = deals(player, land, townsman);
+        Money.Tender tender = Money.at(player.server, land);
         int index = tag.getInt("deal");
         Component said;
         if (relation.war != null || relation.opinion <= Relation.HOSTILE) {
@@ -221,9 +227,9 @@ public final class Market {
             said = Component.translatable("message.colonydynasty.restocked");
         } else {
             Deal deal = deals.get(index);
-            said = why(player, deal);
-            for (int i = Math.max(1, Math.min(MOST, tag.getInt("count"))); i > 0 && why(player, deal) == null; i--) {
-                close(player, land, deal);
+            said = why(player, deal, tender);
+            for (int i = Math.max(1, Math.min(MOST, tag.getInt("count"))); i > 0 && why(player, deal, tender) == null; i--) {
+                close(player, land, deal, tender);
             }
             if (said == null) {
                 townsman.playSound(SoundEvents.VILLAGER_YES, 0.6F, 1);
@@ -232,8 +238,8 @@ public final class Market {
         send(player, land, townsman, said == null ? null : said.copy().withStyle(ChatFormatting.DARK_RED));
     }
 
-    private static void close(ServerPlayer player, Land land, Deal deal) {
-        Money.take(player, deal.price);
+    private static void close(ServerPlayer player, Land land, Deal deal, Money.Tender tender) {
+        Money.take(player, deal.price, tender);
         for (ItemStack want : deal.wants) {
             int left = want.getCount();
             for (ItemStack stack : player.getInventory().items) {
@@ -247,7 +253,9 @@ public final class Market {
         if (!deal.gives.isEmpty()) {
             player.getInventory().placeItemBackInInventory(deal.gives.copy());
         }
-        Money.give(player, deal.pays);
+        if (deal.pays > 0) {
+            Money.give(player, deal.pays, tender);
+        }
         deal.left--;
         land.wealth += 0.5;
         // 단골이 되면 그 나라의 마음도 조금씩 열린다
