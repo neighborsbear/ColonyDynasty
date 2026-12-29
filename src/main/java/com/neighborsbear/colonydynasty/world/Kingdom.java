@@ -390,7 +390,7 @@ public final class Kingdom {
             return;
         }
         BlockPos pos = here.harbor.at(-9, -4, 1);
-        if (server.overworld().isLoaded(pos)) {
+        if (Villages.ready(server.overworld(), pos.getX() >> 4, pos.getZ() >> 4)) {
             data.kingdom.putBoolean("stone", true);
             data.setDirty();
             WaystoneBridge.place(server.overworld(), pos, land.name);

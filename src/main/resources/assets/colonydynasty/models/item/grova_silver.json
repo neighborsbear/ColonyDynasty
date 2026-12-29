@@ -1,6 +1,6 @@
 {
   "parent": "minecraft:item/generated",
   "textures": {
-    "layer0": "colonydynasty:item/torgen_silver"
+    "layer0": "colonydynasty:item/grova_silver"
   }
 }

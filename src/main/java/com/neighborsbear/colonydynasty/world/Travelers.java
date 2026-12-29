@@ -183,7 +183,7 @@ public final class Travelers {
                 int x = center.getX() + (int) (Math.cos(angle) * distance);
                 int z = center.getZ() + (int) (Math.sin(angle) * distance);
                 // 정착지에서 가까운 물일수록 좋은 항구다
-                water += level.hasChunk(x >> 4, z >> 4) && water(level, x, z) != null ? 132 - distance : 0;
+                water += Villages.ready(level, x >> 4, z >> 4) && water(level, x, z) != null ? 132 - distance : 0;
             }
             if (water > most) {
                 most = water;

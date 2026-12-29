@@ -43,6 +43,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.Optional;
 import java.util.Random;
 import java.util.UUID;
@@ -84,6 +86,8 @@ public final class Villages {
     static final Map<UUID, CompoundTag> LOOKS = new HashMap<>();
     private static final Map<UUID, List<Townsman>> AWAKE = new HashMap<>();
     private static Job job;
+    /** 마을이 깨어난 뒤에 안으로 뻗은 나무를 이미 살핀 건물. */
+    private static final Set<Land.Plot> PRUNED = new HashSet<>();
 
     /** 지금 짓거나 허무는 건물. */
     private static final class Job {
@@ -131,6 +135,7 @@ public final class Villages {
     static void clear() {
         LOOKS.clear();
         AWAKE.clear();
+        PRUNED.clear();
         job = null;
     }
 
@@ -168,6 +173,7 @@ public final class Villages {
             } else if (nearest > FAR) {
                 List<Townsman> folk = AWAKE.remove(land.id);
                 if (folk != null) {
+                    land.built().forEach(PRUNED::remove);
                     folk.forEach(Townsman::discard);
                     Horses.sleep(land);
                 }
@@ -176,8 +182,7 @@ public final class Villages {
     }
 
     private static void wake(ServerLevel level, Land land) {
-        BlockPos center = new BlockPos(land.x, 0, land.z);
-        if (!level.isLoaded(center)) {
+        if (!ready(level, land.x >> 4, land.z >> 4)) {
             return;
         }
         Integer ground = ground(level, land.x, land.z);
@@ -193,7 +198,42 @@ public final class Villages {
         if (job == null) {
             plan(level, land);
         }
+        prune(level, land);
         people(level, land);
+    }
+
+    /**
+     * 집 안으로 뻗은 나무를 걷어 낸다. Dynamic Trees의 나무는 건물이 선 뒤에 가지와 잎을 벽 너머까지 뻗는다.
+     * 지붕 아래의 빈칸만 비우고, 플레이어가 손댄 건물은 그대로 둔다. 한 번에 한 채만 살핀다.
+     */
+    private static void prune(ServerLevel level, Land land) {
+        Land.Plot plot = land.built().stream().filter(p -> p.level > 0 && !p.touched && !PRUNED.contains(p) && loaded(level, p.x, p.z, p.width, p.depth)).findFirst().orElse(null);
+        if (plot == null || land.ruined || job != null && job.plot == plot) {
+            return;
+        }
+        PRUNED.add(plot);
+        Design design = design(level, land.style, plot.kind, plot.level, plot.rotation);
+        if (design == null) {
+            return;
+        }
+        Map<Long, Integer> roof = new HashMap<>();
+        for (BlockInfo info : design.blocks()) {
+            if (placed(info.getState())) {
+                roof.merge(ChunkPos.asLong(info.getPos().getX(), info.getPos().getZ()), info.getPos().getY(), Math::max);
+            }
+        }
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        for (BlockInfo info : design.blocks()) {
+            BlockPos at = info.getPos();
+            if (at.getY() > design.ground() && !placed(info.getState()) && at.getY() < roof.getOrDefault(ChunkPos.asLong(at.getX(), at.getZ()), 0)
+                    && tree(level.getBlockState(pos.set(plot.x + at.getX(), plot.y + at.getY() - design.ground(), plot.z + at.getZ())))) {
+                level.setBlock(pos, Blocks.AIR.defaultBlockState(), FLAGS);
+            }
+        }
+    }
+
+    private static boolean tree(BlockState state) {
+        return state.is(BlockTags.LEAVES) || state.is(BlockTags.LOGS);
     }
 
     /** 땅의 기후와 겉흙에 어울리는 도면 묶음. */
@@ -287,10 +327,15 @@ public final class Villages {
         return loaded(level, plot.x, plot.z, plot.width, plot.depth) && level.players().stream().noneMatch(p -> box.contains(p.position()));
     }
 
+    /** 이 청크가 다 만들어졌는지. hasChunk는 만드는 중이어도 true라서, 그 말만 믿고 블록을 읽으면 다 만들어질 때까지 서버가 멈춘다. */
+    static boolean ready(ServerLevel level, int chunkX, int chunkZ) {
+        return level.getChunkSource().getChunkNow(chunkX, chunkZ) != null;
+    }
+
     static boolean loaded(ServerLevel level, int x, int z, int width, int depth) {
         for (int cx = x >> 4; cx <= x + width >> 4; cx++) {
             for (int cz = z >> 4; cz <= z + depth >> 4; cz++) {
-                if (!level.hasChunk(cx, cz)) {
+                if (!ready(level, cx, cz)) {
                     return false;
                 }
             }
@@ -796,7 +841,7 @@ public final class Villages {
 
     /** 이 칸이 하늘이 보이는 땅이면 서 있을 자리, 아니면 null. */
     static BlockPos open(ServerLevel level, int x, int z) {
-        if (!level.hasChunk(x >> 4, z >> 4)) {
+        if (!ready(level, x >> 4, z >> 4)) {
             return null;
         }
         Integer y = ground(level, x, z);
