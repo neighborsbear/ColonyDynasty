@@ -30,6 +30,7 @@ public final class SettingsScreen extends BaseScreen {
     private boolean mcaVillagers = ModConfig.mcaVillagers();
     private int spread = (int) Math.round(ModConfig.lifeSpread() * 100);
     private int row;
+    private int step;
     private final List<Label> labels = new ArrayList<>();
     /** 시작 왕국 설정 화면. 나갔다 들어와도 고치던 값이 남도록 한 번 만든 것을 계속 쓴다. */
     private StartSettingsScreen start;
@@ -45,6 +46,8 @@ public final class SettingsScreen extends BaseScreen {
     @Override
     protected void init() {
         labels.clear();
+        // 낮은 화면에서도 아래의 단추가 잘리지 않게 줄 사이를 좁힌다
+        step = Math.max(20, Math.min(22, (height - 26 - 24) / 9));
         row = Math.max(26, height / 2 - 100);
         if (minecraft.level == null) {
             mine = null;
@@ -65,12 +68,12 @@ public final class SettingsScreen extends BaseScreen {
             }
             minecraft.setScreen(start);
         }).bounds((width - WIDTH) / 2, row, WIDTH, 20).build());
-        row += 22;
+        row += step;
         addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> {
             save();
             onClose();
-        }).bounds(width / 2 - 130, row + 8, 128, 20).build());
-        addRenderableWidget(Button.builder(CommonComponents.GUI_CANCEL, button -> onClose()).bounds(width / 2 + 2, row + 8, 128, 20).build());
+        }).bounds(width / 2 - 130, row + 2, 128, 20).build());
+        addRenderableWidget(Button.builder(CommonComponents.GUI_CANCEL, button -> onClose()).bounds(width / 2 + 2, row + 2, 128, 20).build());
     }
 
     private void option(String key, Component value, Runnable change) {
@@ -78,7 +81,7 @@ public final class SettingsScreen extends BaseScreen {
             change.run();
             rebuildWidgets();
         }).bounds((width - WIDTH) / 2, row, WIDTH, 20).tooltip(Tooltip.create(Component.translatable("gui.colonydynasty.settings." + key + ".tip"))).build());
-        row += 22;
+        row += step;
     }
 
     /** 숫자를 직접 적는 칸. 비워 두면 0이다. */
@@ -92,7 +95,7 @@ public final class SettingsScreen extends BaseScreen {
         box.setResponder(text -> change.accept(text.isEmpty() ? 0 : Math.min(max, Integer.parseInt(text))));
         box.setTooltip(Tooltip.create(Component.translatable("gui.colonydynasty.settings." + key + ".tip")));
         addRenderableWidget(box);
-        row += 22;
+        row += step;
     }
 
     private static Component mode(boolean mortal) {
