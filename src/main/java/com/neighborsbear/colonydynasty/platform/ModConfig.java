@@ -227,7 +227,7 @@ public final class ModConfig {
         return trialCurrencies != null ? trialCurrencies : CURRENCIES.get();
     }
 
-    /** 시험에서만 쓴다. 설정 파일은 고치지 않는다. 파일을 고치면 게임이 늦게 다시 읽어 시험 중간에 값이 되돌아갈 수 있다. null이면 설정대로 한다. */
+    /** 시험에서만 쓴다. 설정 파일은 고치지 않는다. 시험이 실패해도 파일에 시험의 값이 남지 않는다. null이면 설정대로 한다. */
     public static void setCurrencies(List<String> value) {
         trialCurrencies = value;
     }
