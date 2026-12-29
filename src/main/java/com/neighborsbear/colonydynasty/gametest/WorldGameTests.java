@@ -1,5 +1,6 @@
 package com.neighborsbear.colonydynasty.gametest;
 
+import net.minecraft.world.level.block.Blocks;
 import com.neighborsbear.colonydynasty.core.Mint;
 import com.neighborsbear.colonydynasty.core.Reform;
 import com.neighborsbear.colonydynasty.core.Region;
@@ -168,6 +169,7 @@ public class WorldGameTests {
         data.rivalries.clear();
         data.adventurers.clear();
         data.wanderers.clear();
+        data.turned.clear();
         data.secrets.clear();
         data.goods.clear();
         data.goodsOff.clear();
@@ -1301,6 +1303,47 @@ public class WorldGameTests {
         int opinion = bond.opinion;
         s.check(Ceremonies.crown(s.player(), s.center()) && house.prestige > prestige && bond.opinion == opinion + 8, "The coronation had no effect");
         s.check(!Ceremonies.crown(s.player(), s.center()), "Crowned twice");
+        done(s);
+    }
+
+    /** 다 자란 이웃의 주인은 그 이웃을 정착지로 바꾼다. 사람과 이름과 건물은 남고, 이웃은 장부에서 빠진다. */
+    @GameTest(template = EMPTY, batch = "worldColonize")
+    public static void aGrownNeighborBecomesAColony(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        UUID me = s.player().getUUID();
+        BlockPos at = s.player().blockPosition();
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        Land land = land(s, 10, Scale.TOWN);
+        land.owner = me;
+        land.people = 20;
+        Land.Plot hall = new Land.Plot("hall", at.getX() + 3, at.getY() - 1, at.getZ() + 3, 11, 11, 1);
+        hall.level = 1;
+        land.plots.add(hall);
+        BlockPos mine = new BlockPos(hall.x, hall.y + 3, hall.z);
+        s.level().setBlockAndUpdate(mine, Blocks.DIAMOND_BLOCK.defaultBlockState());
+        String name = land.name;
+        String ruler = Lands.meet(s.level().getServer(), land, 0).name;
+
+        // 작은 마을이나 남의 땅이면 정착지가 되지 않는다
+        land.scale = Scale.HAMLET;
+        press(s, "world", land.id.toString(), "colonize", "");
+        s.check(world(s).lands.containsKey(land.id), "A hamlet became a colony");
+        land.scale = Scale.TOWN;
+
+        press(s, "world", land.id.toString(), "colonize", "");
+        IColony made = IColonyManager.getInstance().getColonies(s.level()).stream().filter(c -> c.getName().equals(name)).findFirst().orElse(null);
+        s.check(made != null, "No colony was made");
+        s.check(!world(s).lands.containsKey(land.id) && world(s).turned.contains(land.id), "The town was not taken off the map");
+        s.check(made.getServerBuildingManager().getBuildings().values().stream().anyMatch(b -> b.getBuildingLevel() == 1 && b.isBuilt()), "The hall was not registered at its level");
+        made.getServerBuildingManager().getBuildings().values().forEach(b -> {
+            BlockPos corner = b.getCorners().getA();
+            BlockPos other = b.getCorners().getB();
+            s.check(Math.min(corner.getX(), other.getX()) == hall.x && Math.min(corner.getZ(), other.getZ()) == hall.z, "The hall lies at " + corner + " and " + other + ", not at " + hall.x + " " + hall.z);
+        });
+        s.check(s.level().getBlockState(mine).is(Blocks.DIAMOND_BLOCK), "A block of the player was replaced");
+        s.check(made.getCitizenManager().getCitizens().stream().anyMatch(c -> c.getName().equals(ruler)), "The ruler did not come along");
+        // 만든 정착지를 지워 다음 시험에 남지 않게 한다
+        IColonyManager.getInstance().deleteColonyByWorld(made.getID(), false, s.level());
         done(s);
     }
 }

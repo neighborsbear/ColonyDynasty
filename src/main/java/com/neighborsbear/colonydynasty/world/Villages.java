@@ -237,7 +237,7 @@ public final class Villages {
     }
 
     /** 땅의 기후와 겉흙에 어울리는 도면 묶음. */
-    private static String style(ServerLevel level, Land land) {
+    static String style(ServerLevel level, Land land) {
         BlockPos pos = new BlockPos(land.x, land.y, land.z);
         float warmth = level.getBiome(pos).value().getBaseTemperature();
         boolean sand = level.getBlockState(pos).is(BlockTags.SAND);
@@ -418,6 +418,25 @@ public final class Villages {
     }
 
     record Design(Size size, int ground, List<BlockInfo> blocks) {
+    }
+
+    /** 이 도면을 쓰는 블루프린트 경로. 읽히는 것이 없으면 null이다. */
+    static String blueprintPath(ServerLevel level, String style, String kind, int stage) {
+        for (String path : PATHS.getOrDefault(kind, PATHS.get("house"))) {
+            String file = path + stage + ".blueprint";
+            if (Blueprints.read(level, style, file) != null) {
+                return file;
+            }
+        }
+        return null;
+    }
+
+    /** 이 마을의 깨어 있던 주민 목록을 버린다. 정착지가 되어 마을이 사라질 때 쓴다. */
+    static void release(Land land) {
+        AWAKE.remove(land.id);
+        if (job != null && job.land == land) {
+            job = null;
+        }
     }
 
     /** 크기는 작아서 계속 기억하고, 블록까지 든 도면은 최근 것만 기억한다. */
@@ -646,6 +665,11 @@ public final class Villages {
         if (level.getBlockState(pos) != state) {
             level.setBlock(pos, state, FLAGS);
         }
+        fill(level, info, pos);
+    }
+
+    /** 놓은 블록에 도면의 내용물을 넣는다. */
+    static void fill(WorldGenLevel level, BlockInfo info, BlockPos pos) {
         if (info.getTileEntityData() != null) {
             CompoundTag tag = info.getTileEntityData().copy();
             tag.putInt("x", pos.getX());
@@ -653,7 +677,7 @@ public final class Villages {
             tag.putInt("z", pos.getZ());
             if (level instanceof ServerLevel world) {
                 PlacementHandlers.handleTileEntityPlacement(tag, world, pos, RotationMirror.NONE);
-                world.sendBlockUpdated(pos, state, state, Block.UPDATE_CLIENTS);
+                world.sendBlockUpdated(pos, info.getState(), info.getState(), Block.UPDATE_CLIENTS);
             } else if (level.getBlockEntity(pos) != null) {
                 Blueprints.fill(level.getBlockEntity(pos), tag, level.getLevel());
             }

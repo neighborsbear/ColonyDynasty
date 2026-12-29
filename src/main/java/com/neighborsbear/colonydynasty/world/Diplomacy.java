@@ -55,6 +55,7 @@ public final class Diplomacy {
             return acts;
         }
         if (id.equals(land.owner)) {
+            Colonize.acts(player, land, acts);
             int due = due(land, today);
             acts.add(Act.of("tax", Act.need(due > 0, "no_tax"), Money.gold(due)));
             acts.add(Act.grave("free", null));

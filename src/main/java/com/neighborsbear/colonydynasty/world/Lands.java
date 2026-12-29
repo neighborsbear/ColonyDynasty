@@ -90,6 +90,10 @@ public final class Lands {
             WorldData data = WorldData.get(found.level.getServer());
             VillagePlan plan = found.plan;
             if (plan != null) {
+                // 정착지가 된 이웃은 청크를 다시 읽어도 되살리지 않는다
+                if (data.turned.contains(idOf(found.level, plan.seed, plan.x, plan.z))) {
+                    continue;
+                }
                 if (at(data, found.level, new BlockPos(plan.x, plan.y, plan.z), 1) == null) {
                     Land land = register(found.level, plan.x, plan.z, plan.seed, plan.scale);
                     land.y = plan.y;
@@ -110,6 +114,9 @@ public final class Lands {
                 continue;
             }
             if (at(data, found.level, center, 48) == null && found.lived < LIVED_IN) {
+                if (data.turned.contains(idOf(found.level, seedAt(found.level, center.getX(), center.getZ()), center.getX(), center.getZ()))) {
+                    continue;
+                }
                 Land land = register(found.level, center.getX(), center.getZ(), null);
                 land.y = found.box.minY();
             }
@@ -118,14 +125,24 @@ public final class Lands {
 
     /** 이웃을 장부에 올린다. scale이 null이면 거리에 따라 정한다. */
     public static Land register(ServerLevel level, int x, int z, Scale scale) {
-        return register(level, x, z, level.getSeed() * 31 + BlockPos.asLong(x >> 4, level.dimension().location().toString().hashCode() & 0xFF, z >> 4), scale);
+        return register(level, x, z, seedAt(level, x, z), scale);
+    }
+
+    /** 이 자리의 이웃이 가질 seed. */
+    static long seedAt(ServerLevel level, int x, int z) {
+        return level.getSeed() * 31 + BlockPos.asLong(x >> 4, level.dimension().location().toString().hashCode() & 0xFF, z >> 4);
+    }
+
+    /** seed와 자리로 정해지는 이웃의 id. 정착지가 된 이웃도 같은 id로 다시 읽힌다. */
+    static UUID idOf(ServerLevel level, long seed, int x, int z) {
+        return new UUID(seed, level.dimension().location().toString().hashCode() * 31L + x * 7L + z);
     }
 
     private static Land register(ServerLevel level, int x, int z, long seed, Scale scale) {
         MinecraftServer server = level.getServer();
         WorldData data = WorldData.get(server);
         String dimension = level.dimension().location().toString();
-        UUID id = new UUID(seed, dimension.hashCode() * 31L + x * 7L + z);
+        UUID id = idOf(level, seed, x, z);
         if (scale == null) {
             scale = Scale.roll(safety(level, x, z), ModConfig.safeDistance(), new Random(seed ^ 0x5CA1E));
         }
