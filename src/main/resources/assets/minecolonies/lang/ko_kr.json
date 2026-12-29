@@ -1,0 +1,18 @@
+{
+  "itemGroup.minecolonies": "마인콜로니",
+  "key.minecolonies.categories.general": "마인콜로니",
+  "tile.blockhuttownhall.deletemessagelink": "[삭제]",
+  "tile.blockhuttownhall.abandonmessagelink": "[포기]",
+  "item.minecolonies.banner_rally_guards.activated": "군대를 소집했습니다! %d명이 응답하고 있습니다!",
+  "com.minecolonies.coremod.item.bannerrallyguards.gui.unstaffed": "배정되지 않음",
+  "block.blockHutTownHall.deletemessagelink": "[삭제]",
+  "block.blockHutTownHall.abandonmessagelink": "[포기]",
+  "com.minecolonies.gui.workerhuts.stable.patroltargets": "순찰 목표",
+  "com.minecolonies.gui.workerhuts.stable.patroltargets.coordinates": "좌표: %s, %s, %s",
+  "com.minecolonies.gui.workerhuts.stable.patroltargets.count": "순찰 목표: %s / %s",
+  "com.minecolonies.gui.workerhuts.stable.patroltargets.distance": "거리: %s 블록",
+  "com.minecolonies.gui.workerhuts.stable.patroltargets.activepatrol": "현재 순찰 목표",
+  "advancements.minecolonies.root.title": "마인콜로니",
+  "com.minecolonies.coremod.citizeninvfull": "시민의 인벤토리가 가득 차서 아이템을 넣을 수 없습니다!",
+  "com.minecolonies.core.toofar": "건물과 너무 멀어서 이 기능을 실행할 수 없습니다."
+}

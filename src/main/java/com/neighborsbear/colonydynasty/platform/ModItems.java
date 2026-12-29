@@ -30,8 +30,8 @@ public final class ModItems {
     public static final DeferredItem<Item> CONTRACT = item("marriage_contract", DynastyItem.Kind.CONTRACT, 1);
     public static final DeferredItem<Item> CHRONICLE = item("dynasty_chronicle", DynastyItem.Kind.CHRONICLE, 1);
     public static final DeferredItem<Item> ELIXIR = ITEMS.register("elixir_herb", () -> new DynastyItem(DynastyItem.Kind.ELIXIR, new Item.Properties().stacksTo(16).rarity(Rarity.EPIC)));
-    /** 테스트용 불임 치유 약. 쓰면 플레이어의 불임 판정이 없어진다. */
-    public static final DeferredItem<Item> CURE = item("cure_draught", DynastyItem.Kind.CURE, 1);
+    /** 불임 치료제. 허공이나 사람에게 쓰면 불임을 치료한다. */
+    public static final DeferredItem<Item> CURE = item("cure_draught", DynastyItem.Kind.CURE, 16);
     public static final DeferredItem<Item> CROWN =ITEMS.register("crown", () -> new CrownItem(new Item.Properties().stacksTo(1).rarity(Rarity.RARE)));
     public static final DeferredBlock<Block> THRONE = BLOCKS.register("throne", () -> new ThroneBlock(BlockBehaviour.Properties.ofFullCopy(Blocks.DARK_OAK_PLANKS).noOcclusion()));
     public static final DeferredItem<Item> THRONE_ITEM = ITEMS.register("throne", () -> new BlockItem(THRONE.get(), new Item.Properties()));

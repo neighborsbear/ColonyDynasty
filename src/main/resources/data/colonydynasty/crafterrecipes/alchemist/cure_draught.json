@@ -1,0 +1,24 @@
+{
+  "type": "recipe",
+  "crafter": "alchemist_crafting",
+  "inputs": [
+    {
+      "id": "minecolonies:large_water_bottle"
+    },
+    {
+      "id": "minecraft:golden_carrot"
+    },
+    {
+      "id": "minecraft:nether_wart"
+    },
+    {
+      "id": "minecraft:honey_bottle"
+    }
+  ],
+  "intermediate": "minecraft:air",
+  "research-id": "colonydynasty:effects/fertility",
+  "result": {
+    "id": "colonydynasty:cure_draught"
+  },
+  "show-tooltip": true
+}

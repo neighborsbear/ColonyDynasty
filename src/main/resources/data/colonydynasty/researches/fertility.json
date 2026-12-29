@@ -1,0 +1,30 @@
+{
+  "branch": "minecolonies:civilian",
+  "costs": [
+    {
+      "count": 16,
+      "item": "minecraft:golden_carrot"
+    },
+    {
+      "count": 8,
+      "item": "minecraft:honey_bottle"
+    }
+  ],
+  "effects": [
+    {
+      "id": "colonydynasty:effects/fertility",
+      "level": 1
+    }
+  ],
+  "icon": "colonydynasty:cure_draught",
+  "parentResearch": "minecolonies:civilian/masks",
+  "requirements": [
+    {
+      "type": "minecolonies:building",
+      "building": "minecolonies:hospital",
+      "level": 3
+    }
+  ],
+  "researchLevel": 4,
+  "subtitle": "com.colonydynasty.research.fertility.subtitle"
+}

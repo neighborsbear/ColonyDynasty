@@ -68,7 +68,7 @@ public final class CourtScreen extends BaseScreen {
             Choice choice = event.choices.get(i);
             int index = i;
             Button button = addRenderableWidget(Button.builder(Component.translatable(key(choice)), pressed -> answer(index))
-                    .bounds(left + 8, row(i), BUTTON, 20).tooltip(Tooltip.create(CourtTexts.details(choice, names))).build());
+                    .bounds(left + 8, row(i), BUTTON, 20).tooltip(Tooltip.create(CourtTexts.details(choice, names, view.getDouble("shrink")))).build());
             button.active = view.getInt("gold") >= choice.gold();
         }
     }
@@ -109,7 +109,8 @@ public final class CourtScreen extends BaseScreen {
         text(g, Component.translatable(chosen == null ? "court.colonydynasty." + event.key() + ".story." + view.getInt("story")
                 : key(chosen) + (good ? ".good" : ".bad"), names()), x + 6, top + 22, left + WIDTH - 10, Paper.INK);
         if (chosen != null) {
-            text(g, CourtTexts.effects(chosen, good, names), left + 12, top + 126, left + WIDTH - 12, Paper.SOFT_INK);
+            Integer actual = view.contains("prestige") ? view.getInt("prestige") : null;
+            text(g, CourtTexts.effects(chosen, good, names, view.getDouble("shrink"), actual), left + 12, top + 126, left + WIDTH - 12, Paper.SOFT_INK);
             return;
         }
         for (int i = 0; i < event.choices.size(); i++) {

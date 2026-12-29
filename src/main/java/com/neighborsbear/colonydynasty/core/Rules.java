@@ -12,7 +12,8 @@ public record Rules(
         int prestigeBuildingLevel,
         int prestigeTopGrade,
         int prestigeSuccession,
-        double crisisLoss) {
+        double crisisLoss,
+        double familyShield) {
 
-    public static final Rules DEFAULT = new Rules(4.0, 8.0, 80.0, 1.0, 1.0, 10, 5, 5, 25, 20, 0.3);
+    public static final Rules DEFAULT = new Rules(4.0, 8.0, 80.0, 1.0, 1.0, 10, 5, 5, 25, 20, 0.3, 1.0);
 }

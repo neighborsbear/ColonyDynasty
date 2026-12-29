@@ -19,9 +19,11 @@ import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.UUID;
 
 /** 채팅에 보여 줄 글. */
 public final class Texts {
@@ -96,9 +98,16 @@ public final class Texts {
 
     /** 한 사람의 혈통. */
     public static List<Component> profile(DynastyState state, Person person) {
+        return profile(state, person, null);
+    }
+
+    /** 한 사람의 혈통. citizenPartner는 시민의 짝 이름이다. 가계도에 살아 있는 배우자가 없을 때 그 이름을 배우자로 보인다. */
+    public static List<Component> profile(DynastyState state, Person person, String citizenPartner) {
         List<Component> lines = new ArrayList<>();
         lines.add(text("profile", person(person)).withStyle(ChatFormatting.GOLD));
         lines.add(sexAndAge(state, person));
+        // 혼인 상태는 성별과 나이 바로 다음에 둔다
+        lines.addAll(marriage(state, person, citizenPartner));
         House house = state.house(person.house);
         if (house != null) {
             lines.add(text("profile_house", house.name, person.houseGeneration));
@@ -123,10 +132,6 @@ public final class Texts {
         if (!guardians.isEmpty()) {
             lines.add(text("profile_guardians", names(guardians)));
         }
-        List<Person> spouses = state.spouses(person);
-        if (!spouses.isEmpty()) {
-            lines.add(text("profile_partner", names(spouses)));
-        }
         Person betrothed = state.person(person.betrothed);
         if (betrothed != null) {
             lines.add(text("profile_betrothed", person(betrothed)));
@@ -146,6 +151,86 @@ public final class Texts {
     static Component sexAndAge(DynastyState state, Person person) {
         String key = !person.alive ? "deceased" : !person.adult ? (person.youth == null ? "baby" : "child") : Life.elder(person, ModConfig.citizenDays(), ModConfig.lifeSpread()) ? "elder" : "adult";
         return text("sex_age", text(person.female ? "female" : "male"), person.days(state.now), text(key));
+    }
+
+    /**
+     * 혼인 상태, 살아 있는 배우자, 전 배우자 줄. 어른에게만 보인다.
+     * 죽은 배우자는 전 배우자 줄에 고인으로 나온다. 지금의 배우자로 다시 혼인한 사람은 전 배우자에 넣지 않는다.
+     */
+    public static List<Component> marriage(DynastyState state, Person person, String citizenPartner) {
+        List<Component> lines = new ArrayList<>();
+        if (!person.adult) {
+            return lines;
+        }
+        List<Person> living = state.spouses(person).stream().filter(p -> p.alive).toList();
+        Set<UUID> current = new HashSet<>();
+        living.forEach(p -> current.add(p.id));
+        boolean spouse = !living.isEmpty() || citizenPartner != null;
+        // 끝난 혼인. 기록에 없는 죽은 배우자는 사별로 덧붙인다
+        List<Person.Past> past = new ArrayList<>(person.past);
+        Set<UUID> recorded = new HashSet<>();
+        person.past.forEach(entry -> recorded.add(entry.id()));
+        for (Person dead : state.spouses(person)) {
+            if (!dead.alive && !recorded.contains(dead.id)) {
+                past.add(new Person.Past(dead.id, dead.name, true, false));
+                recorded.add(dead.id);
+            }
+        }
+        String status;
+        if (spouse) {
+            // 재혼은 끝난 혼인 뒤에 다시 맺은 살아 있는 배우자가 있을 때다
+            boolean again = living.stream().anyMatch(one -> person.again.contains(one.id));
+            status = again ? "marriage_again" : "marriage_married";
+        } else if (!past.isEmpty()) {
+            status = past.get(past.size() - 1).widowed() ? "marriage_widowed" : "marriage_divorced";
+        } else {
+            status = "marriage_single";
+        }
+        lines.add(text(status).withStyle(ChatFormatting.DARK_GREEN));
+        if (spouse) {
+            MutableComponent names = Component.empty();
+            boolean first = true;
+            for (Person one : living) {
+                append(names, person(one), first);
+                first = false;
+            }
+            if (citizenPartner != null && living.isEmpty()) {
+                append(names, Component.literal(citizenPartner), true);
+            }
+            lines.add(text("marriage_spouses", names));
+        }
+        MutableComponent formerly = Component.empty();
+        boolean first = true;
+        for (Person.Past entry : past) {
+            if (current.contains(entry.id())) {
+                continue;
+            }
+            Person old = state.person(entry.id());
+            boolean gone = entry.widowed() || old != null && !old.alive;
+            List<Component> tags = new ArrayList<>();
+            if (!entry.widowed()) {
+                tags.add(text("past_divorced"));
+            }
+            if (gone) {
+                tags.add(text("past_dead"));
+            }
+            MutableComponent item = Component.literal(entry.name());
+            if (!tags.isEmpty()) {
+                MutableComponent tagged = Component.empty();
+                boolean firstTag = true;
+                for (Component tag : tags) {
+                    append(tagged, tag, firstTag);
+                    firstTag = false;
+                }
+                item.append("(").append(tagged).append(")");
+            }
+            append(formerly, item, first);
+            first = false;
+        }
+        if (!first) {
+            lines.add(text("marriage_past", formerly));
+        }
+        return lines;
     }
 
     private static Component names(List<Person> people) {

@@ -19,12 +19,16 @@ import com.neighborsbear.colonydynasty.core.Names;
 import com.neighborsbear.colonydynasty.core.Office;
 import com.neighborsbear.colonydynasty.core.Person;
 import com.neighborsbear.colonydynasty.platform.ModConfig;
+import com.neighborsbear.colonydynasty.platform.Net;
+import net.minecraft.nbt.CompoundTag;
 import com.neighborsbear.colonydynasty.world.DynastyService.Result;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.ArrayList;
@@ -55,7 +59,7 @@ public final class CourtService {
         }
         data.setDirty();
         if (house.court != null && !stands(data, colony, house)) {
-            close(data, house);
+            close(data, colony, house);
             return;
         }
         if (house.court == null && house.courtTicks <= 0) {
@@ -82,9 +86,12 @@ public final class CourtService {
         return Math.max(1, (long) (Math.max(1, ModConfig.courtDays()) * Life.DAY * (0.6 + 0.8 * RANDOM.nextDouble())));
     }
 
-    private static void close(DynastyData data, House house) {
+    private static void close(DynastyData data, IColony colony, House house) {
         if (house.court != null && house.court.event().guest) {
-            house.court.people().stream().map(data.state::person).filter(p -> p != null && p.colony == null).forEach(data.state::forget);
+            // 정착지 없이 사는 사람의 기록은 지우지 않는다
+            ServerLevel level = DynastyService.level(colony);
+            MinecraftServer server = level == null ? null : level.getServer();
+            house.court.people().stream().map(data.state::person).filter(p -> p != null && p.colony == null && (server == null || Households.lodgerOf(server, p.id) == null)).forEach(data.state::forget);
         }
         house.court = null;
         house.courtTicks = pause();
@@ -261,7 +268,7 @@ public final class CourtService {
             return Result.fail("court_over");
         }
         if (!stands(data, colony, house)) {
-            close(data, house);
+            close(data, colony, house);
             data.setDirty();
             return Result.fail("court_over");
         }
@@ -275,15 +282,18 @@ public final class CourtService {
         pay(player, choice.gold());
         boolean good = luck < choice.chance();
         // 혼인이나 레벨이 바뀌기 전의 사람들로 화면을 만든다
-        if (window) {
-            Views.sendCourt(player, colony, house, index, good);
-        }
+        CompoundTag view = window ? Views.courtView(player, colony, house, index, good) : null;
         Component told = outcome(court, choice, good, people(data, court), house);
-        settle(data, colony, house, player, choice, good);
+        int change = settle(data, colony, house, player, choice, good);
+        if (view != null) {
+            view.putInt("prestige", change);
+            Net.toPlayer(player, view);
+        }
         return new Result(true, told);
     }
 
-    private static void settle(DynastyData data, IColony colony, House house, ServerPlayer player, Choice choice, boolean good) {
+    /** 사건의 결과를 적용한다. 돌려주는 값은 가문의 위신이 실제로 바뀐 만큼이다. */
+    private static int settle(DynastyData data, IColony colony, House house, ServerPlayer player, Choice choice, boolean good) {
         Court court = house.court;
         Effect effect = choice.effect(good);
         List<Person> people = people(data, court);
@@ -297,7 +307,7 @@ public final class CourtService {
         if (choice.act() == CourtEvent.Act.RECRUIT) {
             Residents.settle(DynastyService.level(colony).getServer(), colony, first);
         }
-        close(data, house);
+        close(data, colony, house);
         ICitizenData citizen = Citizens.find(colony, first.id);
         if (effect.levels() != 0) {
             Aptitude aptitude = effect.levels() < 0 ? Aptitude.MIGHT : Trade.best(first);
@@ -342,19 +352,28 @@ public final class CourtService {
                 citizen.setPartner(0);
                 spouse.setPartner(0);
                 spouse.markDirty(0);
+                data.state.part(first, people.get(1));
                 first.partner = null;
                 people.get(1).partner = null;
                 DynastyService.marry(citizen, Citizens.find(colony, people.get(2).id));
             }
         }
+        int before = house.prestige;
         if (effect.prestige() > 0) {
             DynastyService.addPrestige(colony, data, house, effect.prestige());
         } else if (effect.prestige() < 0) {
-            DynastyService.lose(colony, data, house, -effect.prestige(), true);
+            DynastyService.lose(colony, data, house, -effect.prestige(), true, first);
         }
+        int change = house.prestige - before;
         if (player != null) {
             king.impress(good ? 1.5 : 0.5);
         }
+        return change;
+    }
+
+    /** 사건의 당사자(첫 사람)의 가족 몫에 방패를 곱한 값. 음수 위신은 이만큼 줄어 보인다. */
+    static double courtShrink(DynastyData data, House house) {
+        return data.state.familyShare(people(data, house.court).get(0)) * ModConfig.rules().familyShield();
     }
 
     /** 모든 어른이 왕에게 품은 마음이 달라진다. */

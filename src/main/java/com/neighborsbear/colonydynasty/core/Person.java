@@ -1,6 +1,8 @@
 package com.neighborsbear.colonydynasty.core;
 
+import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.EnumSet;
 import java.util.Random;
 import java.util.TreeMap;
@@ -47,6 +49,14 @@ public final class Person {
     public UUID partner;
     /** 플레이어끼리 맺은 혼인의 상대 전부. 중혼이 되고 제약은 없다. */
     public final Set<UUID> spouses = new LinkedHashSet<>();
+    /** 끝난 혼인. 차례대로 쌓는다. */
+    public final List<Past> past = new ArrayList<>();
+    /** 끝난 혼인 뒤에 다시 맺은 살아 있는 배우자의 id. 지금 배우자 가운데 여기 든 사람이 있으면 재혼이다. */
+    public final Set<UUID> again = new LinkedHashSet<>();
+
+    /** 끝난 혼인 하나. widowed면 상대가 죽어서 끝났고, 아니면 이혼이다. inherited면 예전 월드에서 이어받은 기록이다. */
+    public record Past(UUID id, String name, boolean widowed, boolean inherited) {
+    }
     /** 약혼한 사람. */
     public UUID betrothed;
     /** 입양한 부모. 낳은 부모의 기록은 그대로 남는다. */

@@ -38,6 +38,11 @@ public final class ClientViews {
                 }
             }
             case "role" -> mortal = tag.getBoolean("known") ? tag.getBoolean("mortal") : null;
+            case "settings" -> {
+                if (mc.screen instanceof SettingsScreen screen) {
+                    screen.receive(tag);
+                }
+            }
             case "citizen" -> {
                 if (mc.screen instanceof CitizenScreen screen && screen.shows(tag)) {
                     screen.update(tag);

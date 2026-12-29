@@ -18,6 +18,7 @@ import com.neighborsbear.colonydynasty.platform.ModConfig;
 import com.neighborsbear.colonydynasty.platform.ModEntities;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.QuartPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -36,6 +37,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.phys.AABB;
 
@@ -97,7 +99,7 @@ public final class Villages {
         /** 이미 있는 자리면 그 자리, 새 자리면 null. */
         Land.Plot plot;
         final int target;
-        final int rotation;
+        int rotation;
         int path;
         CompletableFuture<Blueprint> loading;
         List<BlockInfo> blocks;
@@ -273,9 +275,9 @@ public final class Villages {
             }
         }
         // 서로의 차례를 막지 않게 번갈아 살핀다
-        String mark = List.of(GuildHouse.KIND, Stable.KIND, ExchangeHouse.KIND).get((int) (level.getGameTime() / PlayerService.INTERVAL % 3));
-        if (mark.equals(GuildHouse.KIND) ? Guilds.grand(land) : mark.equals(Stable.KIND) ? Horses.trades(land) : Exchange.trades(land)) {
-            Land.Plot plot = mark.equals(GuildHouse.KIND) ? land.guild : mark.equals(Stable.KIND) ? land.stable : land.exchange;
+        String mark = List.of(GuildHouse.KIND, Stable.KIND, ExchangeHouse.KIND, Wharf.KIND).get((int) (level.getGameTime() / PlayerService.INTERVAL % 4));
+        if (mark.equals(GuildHouse.KIND) ? Guilds.grand(land) : mark.equals(Stable.KIND) ? Horses.trades(land) : mark.equals(Wharf.KIND) ? Wharf.trades(land) : Exchange.trades(land)) {
+            Land.Plot plot = mark.equals(GuildHouse.KIND) ? land.guild : mark.equals(Stable.KIND) ? land.stable : mark.equals(Wharf.KIND) ? land.wharf : land.exchange;
             if (plot == null ? searched(land, mark) < SITES && land.plots.size() > ENOUGH : plot.level < 1 && !plot.touched && free(level, plot)) {
                 job = new Job(land, level, mark, plot, 1);
                 return;
@@ -288,11 +290,12 @@ public final class Villages {
     }
 
     static boolean landmark(String kind) {
-        return kind.equals(GuildHouse.KIND) || kind.equals(Stable.KIND) || kind.equals(ExchangeHouse.KIND);
+        return kind.equals(GuildHouse.KIND) || kind.equals(Stable.KIND) || kind.equals(ExchangeHouse.KIND) || kind.equals(Wharf.KIND);
     }
 
     private static Design landmark(String kind, String style, int rotation) {
-        return kind.equals(Stable.KIND) ? Stable.design(style, rotation) : kind.equals(ExchangeHouse.KIND) ? ExchangeHouse.design(style, rotation) : GuildHouse.design(style, rotation);
+        return kind.equals(Stable.KIND) ? Stable.design(style, rotation) : kind.equals(ExchangeHouse.KIND) ? ExchangeHouse.design(style, rotation)
+                : kind.equals(Wharf.KIND) ? Wharf.design(style, rotation) : GuildHouse.design(style, rotation);
     }
 
     static String kind(int index) {
@@ -414,10 +417,10 @@ public final class Villages {
 
     // ---- 땅과 함께 만들 때 쓰는 도면. 여러 스레드에서 부른다 ----
 
-    record Size(int width, int depth, int height) {
+    public record Size(int width, int depth, int height) {
     }
 
-    record Design(Size size, int ground, List<BlockInfo> blocks) {
+    public record Design(Size size, int ground, List<BlockInfo> blocks) {
     }
 
     /** 이 도면을 쓰는 블루프린트 경로. 읽히는 것이 없으면 null이다. */
@@ -477,6 +480,9 @@ public final class Villages {
 
     /** 새 터를 찾는다. 가운데에서 나선으로 돌며 고른 땅을 고른다. */
     private static boolean site(int width, int depth) {
+        if (job.kind.equals(Wharf.KIND)) {
+            return wharfSite();
+        }
         Land land = job.land;
         for (int tries = 0; tries < 12 && searched(land, job.kind) < SITES; tries++) {
             int[] corner = corner(land, searched(land, job.kind), width, depth);
@@ -495,11 +501,16 @@ public final class Villages {
                 job.plot = new Land.Plot(job.kind, x, y, z, width, depth, job.rotation);
                 if (free(job.level, job.plot)) {
                     if (job.landmark()) {
-                        job.plot = GuildHouse.facing(job.plot, land.x, land.z);
+                        // 항구는 앞이 바다를 보도록 자리를 찾을 때 정했으므로 다시 돌리지 않는다
+                        if (!job.kind.equals(Wharf.KIND)) {
+                            job.plot = GuildHouse.facing(job.plot, land.x, land.z);
+                        }
                         if (job.kind.equals(Stable.KIND)) {
                             land.stable = job.plot;
                         } else if (job.kind.equals(ExchangeHouse.KIND)) {
                             land.exchange = job.plot;
+                        } else if (job.kind.equals(Wharf.KIND)) {
+                            land.wharf = job.plot;
                         } else {
                             land.guild = job.plot;
                         }
@@ -517,8 +528,47 @@ public final class Villages {
         return false;
     }
 
+    /**
+     * 항구의 자리는 물가를 보고 고른다. 앞이 바다를 향하도록 회전도 함께 정한다. 자리는 한 번 찾으면 답이 정해진다.
+     * 불려 오지 않은 청크를 만나면 그 자리는 버리고, 다 불려 온 뒤에 다시 본다(이때는 세지 않는다).
+     */
+    private static boolean wharfSite() {
+        Land land = job.land;
+        ServerLevel level = job.level;
+        int sea = level.getSeaLevel();
+        RandomState random = level.getChunkSource().randomState();
+        if (!Wharf.wanted(land, (x, z) -> level.getChunkSource().getGenerator().getBiomeSource().getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(sea), QuartPos.fromBlock(z), random.sampler()))) {
+            land.wharfSearched = SITES;
+            WorldData.get(level.getServer()).setDirty();
+            return false;
+        }
+        boolean[] unready = {false};
+        Land.Plot plot = Wharf.site(land.x, land.z, (x, z) -> {
+            if (!ready(level, x >> 4, z >> 4)) {
+                unready[0] = true;
+                return Wharf.UNKNOWN;
+            }
+            // 맨 위 블록이 물이면 물이다. 땅이면 그 블록의 높이다
+            int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
+            return level.getBlockState(new BlockPos(x, top, z)).getFluidState().isEmpty() ? top : Wharf.WATER;
+        }, p -> taken(land, p.x, p.z, p.width, p.depth) || land.built().stream().anyMatch(b -> b.overlaps(p.x, p.z, p.width, p.depth, 3)) || Wharf.pierTaken(land, p, sea), sea);
+        if (plot == null) {
+            if (!unready[0]) {
+                land.wharfSearched = SITES;
+                WorldData.get(level.getServer()).setDirty();
+            }
+            return false;
+        }
+        land.wharf = plot;
+        WorldData.get(level.getServer()).setDirty();
+        job.rotation = plot.rotation;
+        job.plot = plot;
+        return true;
+    }
+
     private static int searched(Land land, String kind) {
-        return kind.equals(GuildHouse.KIND) ? land.guildSearched : kind.equals(Stable.KIND) ? land.stableSearched : kind.equals(ExchangeHouse.KIND) ? land.exchangeSearched : land.searched;
+        return kind.equals(GuildHouse.KIND) ? land.guildSearched : kind.equals(Stable.KIND) ? land.stableSearched : kind.equals(ExchangeHouse.KIND) ? land.exchangeSearched
+                : kind.equals(Wharf.KIND) ? land.wharfSearched : land.searched;
     }
 
     private static void skip(Land land, String kind, int step) {
@@ -526,6 +576,7 @@ public final class Villages {
             case GuildHouse.KIND -> land.guildSearched += step;
             case Stable.KIND -> land.stableSearched += step;
             case ExchangeHouse.KIND -> land.exchangeSearched += step;
+            case Wharf.KIND -> land.wharfSearched += step;
             default -> land.searched += step;
         }
     }
@@ -701,6 +752,10 @@ public final class Villages {
     private static void finish(Land.Plot plot) {
         plot.level = job.target;
         WorldData.get(job.level.getServer()).setDirty();
+        if (job.kind.equals(Wharf.KIND) && job.target > 0) {
+            // 판매대가 다 지어진 뒤에 잔교를 놓는다. 이미 있는 블록은 플레이어의 것일 수 있으니 건드리지 않는다
+            WharfPier.build(job.level, WharfPier.at(Wharf.tip(plot), job.level.getSeaLevel(), plot.y), null, true);
+        }
         // 지붕 위나 벽 속에 갇힌 사람은 다시 내보낸다
         AABB box = new AABB(plot.x, plot.y - 8, plot.z, plot.x + plot.width, plot.y + job.height, plot.z + plot.depth);
         job.level.getEntitiesOfClass(Townsman.class, box).forEach(Townsman::discard);
@@ -741,9 +796,11 @@ public final class Villages {
         watch(level, land, folk, random);
         wrangler(level, land, folk);
         banker(level, land, folk);
+        shipwright(level, land, folk);
         for (int slot = 0, added = 0; slot < wanted && all + added < CROWD && added < 3; slot++) {
             int index = slot;
-            if (folk.stream().noneMatch(t -> t.slot == index) && !Secrets.hidden(level.getServer(), land.slot(index))) {
+            // 배 상인의 자리는 항구의 몫이라 보통 주민은 그 번호를 받지 않는다
+            if (index != Folk.BERTH && folk.stream().noneMatch(t -> t.slot == index) && !Secrets.hidden(level.getServer(), land.slot(index))) {
                 BlockPos pos = spot(level, land, slot == 0 ? 14 : 34, random);
                 if (pos == null) {
                     continue;
@@ -793,6 +850,20 @@ public final class Villages {
                 folk.add(enter(level, land, Folk.TILL, pos, banker));
                 banker.settleAt(pos, 1);
             }
+        }
+    }
+
+    /** 항구의 배 상인. 지어진 항구나 시작 왕국의 부두에 선다. 항구가 없으면 없다. */
+    private static void shipwright(ServerLevel level, Land land, List<Townsman> folk) {
+        if (!Wharf.trades(land) || folk.stream().anyMatch(t -> t.slot == Folk.BERTH) || Secrets.hidden(level.getServer(), land.slot(Folk.BERTH))) {
+            return;
+        }
+        Kingdom.Harbor harbor = Kingdom.harbor();
+        BlockPos pos = land.wharf != null && land.wharf.level > 0 ? Wharf.berth(land.wharf) : land.start && harbor != null ? harbor.at(-4, 3, 1) : null;
+        Townsman trader = pos == null ? null : ModEntities.TOWNSMAN.get().create(level);
+        if (trader != null) {
+            folk.add(enter(level, land, Folk.BERTH, pos, trader));
+            trader.settleAt(pos, 1);
         }
     }
 
@@ -882,6 +953,14 @@ public final class Villages {
     /** 이웃 사람의 외형. 만난 사람은 가계도의 외형이고, 아니면 지금만 쓰는 외형이다. */
     static CompoundTag look(ServerLevel level, Townsman townsman) {
         MinecraftServer server = level.getServer();
+        if (townsman.lodger && townsman.guise != null) {
+            DynastyData data = DynastyData.get(server);
+            Person child = data.state.person(townsman.guise);
+            if (child != null && !child.adult) {
+                // 정착지 없는 아이는 아이 옷을 입는다
+                return Looks.dress(level, Looks.of(data, level, child), child.female, "minecraft:none");
+            }
+        }
         if (townsman.job == Folk.ADVENTURER) {
             Person known = DynastyData.get(server).state.person(townsman.guise);
             return look(level, townsman.guise, known == null ? Wanderers.female(townsman.guise) : known.female, townsman.job);

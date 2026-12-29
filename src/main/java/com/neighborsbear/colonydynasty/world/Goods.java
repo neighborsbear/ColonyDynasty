@@ -217,6 +217,11 @@ public final class Goods {
     }
 
     /** 그 땅이 더운 곳인지. */
+    /** 추운 땅인지. 배 상인은 추운 곳에서 드라카르를 판다. */
+    public static boolean cold(MinecraftServer server, Land land) {
+        return biome(server, land).value().getBaseTemperature() < COLD;
+    }
+
     public static boolean hot(MinecraftServer server, Land land) {
         Holder<Biome> biome = biome(server, land);
         return biome != null && biome.value().getBaseTemperature() >= HOT;

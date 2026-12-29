@@ -29,6 +29,8 @@ public enum Folk {
     ADVENTURER("mca:archer", null),
     /** 마구간의 말 상인. */
     WRANGLER("minecraft:leatherworker", null),
+    /** 항구의 배 상인. */
+    SHIPWRIGHT("minecraft:fisherman", null),
     /** 환전소의 환전상. */
     BANKER("minecraft:cartographer", null);
 
@@ -39,6 +41,9 @@ public enum Folk {
 
     /** 말 상인의 자리. */
     public static final int YARD = 37;
+
+    /** 배 상인의 자리. 항구의 판매대 뒤에 선다. */
+    public static final int BERTH = 35;
 
     /** 환전상의 자리. */
     public static final int TILL = 36;
@@ -60,6 +65,6 @@ public enum Folk {
     }
 
     public static Folk of(int slot) {
-        return slot == DESK ? CLERK : slot == WATCH ? GUARD : slot == YARD ? WRANGLER : slot == TILL ? BANKER : ORDER.get(slot % ORDER.size());
+        return slot == DESK ? CLERK : slot == WATCH ? GUARD : slot == YARD ? WRANGLER : slot == BERTH ? SHIPWRIGHT : slot == TILL ? BANKER : ORDER.get(slot % ORDER.size());
     }
 }

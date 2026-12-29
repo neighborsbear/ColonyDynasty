@@ -1,5 +1,7 @@
 package com.neighborsbear.colonydynasty.world;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
 import com.neighborsbear.colonydynasty.compat.Citizens;
 import com.neighborsbear.colonydynasty.core.Aptitude;
 import com.neighborsbear.colonydynasty.core.DynastyState;
@@ -172,6 +174,7 @@ public final class DynastyService {
         Person person = Citizens.person(data, citizen);
         ICitizenData spouse = citizen.getPartner();
         Graves.onDeath(data, colony, person, citizen.getLastPosition());
+        meetAll(data, colony);
         DynastyState.Succession succession = data.state.die(person, ModConfig.rules());
         // 살아남은 배우자는 다시 혼인할 수 있도록 MineColonies 배우자 표시를 지운다
         if (spouse != null && spouse.getPartner() != null && spouse.getPartner().getId() == citizen.getId()) {
@@ -249,15 +252,35 @@ public final class DynastyService {
         }
     }
 
-    /** 위신이 깎인다. 추문이면 가문을 대표하는 사람의 카리스마가, 싸움에서 졌으면 영향력이 막아 준다. 깎인 만큼을 돌려준다. */
+    /** 위신이 깎인다. 추문이면 가문을 대표하는 사람의 카리스마가, 싸움에서 졌으면 영향력이 막아 준다.
+     * 그다음 당사자의 가족 몫만큼 덜 깎인다. 당사자가 null이면 가문의 통치자다. 실제로 깎인 만큼을 돌려준다. */
     static int lose(IColony colony, DynastyData data, House house, int loss, boolean scandal) {
+        return lose(colony, data, house, loss, scandal, null);
+    }
+
+    /** 아직 사람 기록이 없는 시민도 기록해, 정착지의 가족 비율이 모든 주민으로 계산되게 한다. */
+    static void meetAll(DynastyData data, IColony colony) {
+        colony.getCitizenManager().getCitizens().forEach(citizen -> Citizens.person(data, citizen));
+    }
+
+    static int lose(IColony colony, DynastyData data, House house, int loss, boolean scandal, Person of) {
         Person head = data.state.head(house);
+        Person party = of != null ? of : head;
+        meetAll(data, colony);
         int left = DynastyState.soften(loss, head, scandal);
-        addPrestige(colony, data, house, -left);
+        double share = party == null ? 0 : data.state.familyShare(party);
+        int lost = DynastyState.familyReduce(left, share, ModConfig.rules().familyShield());
+        addPrestige(colony, data, house, -lost);
         if (left < loss) {
             announce(colony, Component.translatable("message.colonydynasty.softened", Texts.person(head), Component.translatable("text.colonydynasty." + (scandal ? "charisma" : "influence")), loss - left).withStyle(ChatFormatting.GRAY));
         }
-        return left;
+        if (left > 0 && lost == 0) {
+            announce(colony, Component.translatable("message.colonydynasty.all_family_kept").withStyle(ChatFormatting.GRAY));
+        }
+        if (party != null && share >= 1 && left >= 1) {
+            Families.grantFor(level(colony).getServer(), data, party);
+        }
+        return lost;
     }
 
     static void fillThrone(IColony colony, DynastyData data, House house) {
@@ -351,14 +374,19 @@ public final class DynastyService {
         if (disgrace <= 0) {
             return;
         }
-        Set<House> houses = new HashSet<>();
+        // 두 집안 각자 자기 집안의 신랑이나 신부를 당사자로 삼는다. 한 집안이면 가족 몫이 큰 쪽이다
+        Map<House, Person> parties = new LinkedHashMap<>();
+        meetAll(data, colony);
         for (Person person : List.of(a, b)) {
             House house = data.state.house(person.house);
-            if (house != null) {
-                houses.add(house);
+            if (house != null && (!parties.containsKey(house) || data.state.familyShare(person) > data.state.familyShare(parties.get(house)))) {
+                parties.put(house, person);
             }
         }
-        houses.forEach(house -> lose(colony, data, house, disgrace, true));
+        int shown = 0;
+        for (Map.Entry<House, Person> entry : parties.entrySet()) {
+            shown = Math.max(shown, lose(colony, data, entry.getKey(), disgrace, true, entry.getValue()));
+        }
         Person blamed = matchmaker == null ? null : SocialService.personOf(data, matchmaker);
         for (ICitizenData citizen : colony.getCitizenManager().getCitizens()) {
             Person person = Citizens.person(data, citizen);
@@ -372,7 +400,7 @@ public final class DynastyService {
                 SocialService.bond(data, blamed, person).change(-hurt);
             }
         }
-        announce(colony, Component.translatable("message.colonydynasty.kin_scandal", a.name, b.name, houses.isEmpty() ? 0 : disgrace).withStyle(ChatFormatting.GRAY));
+        announce(colony, Component.translatable("message.colonydynasty.kin_scandal", a.name, b.name, shown).withStyle(ChatFormatting.GRAY));
         data.setDirty();
     }
 

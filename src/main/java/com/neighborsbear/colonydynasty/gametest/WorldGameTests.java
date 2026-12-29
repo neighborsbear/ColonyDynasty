@@ -1,5 +1,17 @@
 package com.neighborsbear.colonydynasty.gametest;
 
+import com.neighborsbear.colonydynasty.world.ShipMod;
+import com.neighborsbear.colonydynasty.world.Wharf;
+import com.neighborsbear.colonydynasty.world.KoreanNames;
+import com.neighborsbear.colonydynasty.core.Names;
+import com.minecolonies.api.colony.CitizenNameFile;
+import com.neighborsbear.colonydynasty.world.WharfPier;
+import com.neighborsbear.colonydynasty.world.Villages;
+import com.ldtteam.structurize.util.BlockInfo;
+import java.util.HashMap;
+import java.util.Map;
+import net.minecraft.world.level.block.state.BlockState;
+import java.util.function.IntBinaryOperator;
 import net.minecraft.world.level.block.Blocks;
 import com.neighborsbear.colonydynasty.core.Mint;
 import com.neighborsbear.colonydynasty.core.Reform;
@@ -78,6 +90,15 @@ import com.neighborsbear.colonydynasty.world.Wanderers;
 import com.neighborsbear.colonydynasty.world.Wants;
 import com.neighborsbear.colonydynasty.world.Wars;
 import com.neighborsbear.colonydynasty.world.WorldData;
+import com.neighborsbear.colonydynasty.core.Deed;
+import com.neighborsbear.colonydynasty.platform.ModEntities;
+import com.neighborsbear.colonydynasty.world.DynastyData;
+import com.neighborsbear.colonydynasty.world.Folk;
+import com.neighborsbear.colonydynasty.world.Townsman;
+import com.neighborsbear.colonydynasty.world.Households;
+import com.neighborsbear.colonydynasty.core.Heredity;
+import com.neighborsbear.colonydynasty.core.Lodger;
+import com.neighborsbear.colonydynasty.core.Spot;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -163,6 +184,8 @@ public class WorldGameTests {
         data.lands.clear();
         data.nations.clear();
         data.homes.clear();
+        data.lodgers.clear();
+        data.hearths.clear();
         data.voyages.clear();
         data.routes.clear();
         data.omens.clear();
@@ -961,6 +984,163 @@ public class WorldGameTests {
     }
 
     /** 마구간지기가 그 일을 하겠다고 할 때까지 묻고, 끝날 때까지 시킨다. */
+    /** 항구: 앞은 바다를 보고 잔교는 바다로 뻗는다. 배 상인은 규모와 기후에 맞는 배를 판다. */
+    @GameTest(template = EMPTY, batch = "worldWharf")
+    public static void harborFacesTheSea(GameTestHelper helper) {
+        // 바다는 x 44부터다. 물은 WATER이고, 땅은 높이 62다. 해수면은 60
+        IntBinaryOperator ground = (x, z) -> x >= 44 ? Wharf.WATER : 62;
+        Land.Plot plot = Wharf.site(20, 20, ground, p -> false, 60);
+        if (plot == null || plot.rotation != Wharf.rotationFor(1, 0) || plot.x != 35 || plot.width != 9 || plot.depth != 11) {
+            helper.fail("The wharf did not find the shore or did not face the sea: " + plot);
+        }
+        if (Wharf.site(20, 20, (x, z) -> 62, p -> false, 60) != null) {
+            helper.fail("A wharf was found with no sea");
+        }
+        for (int rotation = 0; rotation < 4; rotation++) {
+            int[] front = Wharf.front(rotation);
+            if (Wharf.rotationFor(front[0], front[1]) != rotation) {
+                helper.fail("The front does not turn back to rotation " + rotation);
+            }
+        }
+        // 해수면과 같은 높이의 모래밭은 땅이다. 물가로 쓸 수 있어야 한다
+        if (Wharf.site(20, 20, (x, z) -> x >= 44 ? Wharf.WATER : 60, p -> false, 60) == null) {
+            helper.fail("A sandy beach at the sea level was not accepted as land");
+        }
+        // 잔교: 열두 줄은 너비 5, 끝 네 줄은 너비 9
+        int cells = 0;
+        for (int along = -1; along <= Wharf.PIER; along++) {
+            for (int side = -5; side <= 5; side++) {
+                if (Wharf.pierCell(along, side)) {
+                    cells++;
+                }
+            }
+        }
+        if (cells != 12 * 5 + 4 * 9) {
+            helper.fail("The pier has " + cells + " cells");
+        }
+        if (Folk.of(Folk.BERTH) != Folk.SHIPWRIGHT) {
+            helper.fail("The berth is not the ship trader's");
+        }
+        helper.succeed();
+    }
+
+    /** 배 상인이 파는 배는 규모가 커질수록 늘고, 기후에 따라 드라카르나 다우가 된다. 나무는 마을의 양식을 따른다. */
+    @GameTest(template = EMPTY, batch = "worldShips")
+    public static void shipTraderSellsBoats(GameTestHelper helper) {
+        if (ShipMod.boats(Scale.HAMLET, false).size() != 2) {
+            helper.fail("A hamlet does not sell two boats");
+        }
+        if (!ShipMod.boats(Scale.TOWN, true).contains("drakkar") || ShipMod.boats(Scale.TOWN, false).contains("drakkar")) {
+            helper.fail("The cold town boat is wrong");
+        }
+        if (ShipMod.boats(Scale.EMPIRE, false).size() != 10 || !ShipMod.boats(Scale.EMPIRE, false).contains("ship_of_the_line")) {
+            helper.fail("An empire does not sell the biggest boats");
+        }
+        if (!ShipMod.wood("Desert Oasis").equals("acacia") || !ShipMod.wood("Nowhere").equals("oak")) {
+            helper.fail("The boat wood does not follow the village style");
+        }
+        helper.succeed();
+    }
+
+    /** 항구: 판매대 뒤의 배 상인 자리는 비어 있고 그 아래는 바닥이다. 네 회전 모두 같다. */
+    @GameTest(template = EMPTY, batch = "worldWharfDesign")
+    public static void berthStandsOnTheFloor(GameTestHelper helper) {
+        for (int rotation = 0; rotation < 4; rotation++) {
+            Villages.Design design = Wharf.design("Plains", rotation);
+            Land.Plot plot = new Land.Plot(Wharf.KIND, 0, 0, 0, design.size().width(), design.size().depth(), rotation);
+            BlockPos berth = Wharf.berth(plot);
+            Map<BlockPos, BlockState> cells = new HashMap<>();
+            for (BlockInfo info : design.blocks()) {
+                cells.put(info.getPos(), info.getState());
+            }
+            BlockState floor = cells.get(berth.below());
+            if (cells.get(berth) != null && !cells.get(berth).isAir() || cells.get(berth.above()) != null && !cells.get(berth.above()).isAir()) {
+                helper.fail("The berth is not empty at rotation " + rotation);
+            }
+            if (floor == null || floor.isAir()) {
+                helper.fail("The berth has no floor at rotation " + rotation);
+            }
+        }
+        helper.succeed();
+    }
+
+    /** 항구의 자리와 설정을 저장하고 다시 읽으면 그대로 돌아온다. */
+    @GameTest(template = EMPTY, batch = "worldWharfSave")
+    public static void wharfKeepsItsPlace(GameTestHelper helper) {
+        Land.Plot plot = new Land.Plot(Wharf.KIND, 35, 62, 20, 9, 11, 1);
+        plot.level = 1;
+        Land.Plot back = WorldData.readPlot(WorldData.writePlot(plot, new CompoundTag()));
+        if (!Wharf.KIND.equals(back.kind) || back.x != 35 || back.y != 62 || back.z != 20 || back.width != 9 || back.depth != 11 || back.rotation != 1 || back.level != 1) {
+            helper.fail("The wharf plot did not survive saving: " + back.x + "," + back.y + "," + back.z + " rotation " + back.rotation);
+        }
+        helper.succeed();
+    }
+
+    /** 잔교: 땅이 바다 높이와 같으면 널빤지만 깔린다. 땅이 3칸 높으면 앞 세 줄이 계단이다. */
+    @GameTest(template = EMPTY, batch = "worldPier")
+    public static void pierLaysPlanksAndStairs(GameTestHelper helper) {
+        BlockPos start = helper.absolutePos(new BlockPos(8, 2, 2));
+        int[] at = WharfPier.at(new int[]{start.getX(), start.getZ(), 0, 1}, start.getY(), start.getY() + 3);
+        WharfPier.build(helper.getLevel(), at, null, false);
+        int planks = 0;
+        int stairs = 0;
+        BoundingBox box = WharfPier.box(at);
+        for (BlockPos pos : BlockPos.betweenClosed(box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ())) {
+            if (helper.getLevel().getBlockState(pos).is(Blocks.SPRUCE_PLANKS)) {
+                planks++;
+            } else if (helper.getLevel().getBlockState(pos).is(Blocks.SPRUCE_STAIRS)) {
+                stairs++;
+            }
+        }
+        // 앞 세 줄은 계단이라 칸마다 하나씩 15개, 나머지 널빤지는 96 - 15 = 81개다
+        if (stairs != 15 || planks != 81) {
+            helper.fail("The pier has " + planks + " planks and " + stairs + " stairs");
+        }
+        helper.succeed();
+    }
+
+    /** 배 상인이 파는 물건: 모드가 없으면 바닐라 배가 있다. */
+    @GameTest(template = EMPTY, batch = "worldShipWares")
+    public static void shipTraderSellsVanillaBoatWithoutMods(GameTestHelper helper) {
+        if (!ShipMod.present()) {
+            Money.Tender tender = Money.at(helper.getLevel().getServer(), new Land(new UUID(1, 0), "", 0, 0, 1L, Scale.HAMLET));
+            if (ShipMod.wares(tender, Scale.HAMLET, false, "Plains").stream().noneMatch(d -> d.gives.is(Items.OAK_BOAT))) {
+                helper.fail("The ship trader has no oak boat without the ship mod");
+            }
+        }
+        helper.succeed();
+    }
+
+    /** 한국어 이름: 켜면 한글이고 같은 자리의 이름이며, 끄면 영어로 돌아온다. 가문과 성은 같은 표다. 시험이 끝나면 설정을 되돌린다. */
+    @GameTest(template = EMPTY, batch = "worldKorean")
+    public static void koreanNamesKeepTheirPlace(GameTestHelper helper) {
+        boolean before = Names.korean();
+        try {
+            Names.korean(false);
+            String english = Names.person(42L, false, "Ashdown");
+            Names.korean(true);
+            String korean = Names.person(42L, false, "Ashdown");
+            if (korean.chars().anyMatch(c -> c < 128 && Character.isLetter(c)) || !korean.endsWith(" " + KoreanNames.word("dynasty-families", "Ashdown"))) {
+                helper.fail("The Korean person name is wrong: " + korean);
+            }
+            if (Names.place(7L).chars().anyMatch(c -> c < 128 && Character.isLetter(c))) {
+                helper.fail("The Korean place name has Latin letters");
+            }
+            Names.korean(false);
+            if (!Names.person(42L, false, "Ashdown").equals(english) || !english.endsWith(" Ashdown")) {
+                helper.fail("The English names did not come back");
+            }
+            CitizenNameFile file = KoreanNames.file(new CitizenNameFile(1, CitizenNameFile.NameOrder.WESTERN, List.of("Alaric"), List.of("Adela"), List.of("Ashdown")));
+            if (!file.maleFirstNames.get(0).equals(KoreanNames.word(null, "Alaric")) || file.parts != 1 || file.order != CitizenNameFile.NameOrder.WESTERN
+                    || !file.surnames.get(0).equals(KoreanNames.word(null, "Ashdown"))) {
+                helper.fail("The citizen name file was not translated the same way");
+            }
+        } finally {
+            Names.korean(before);
+        }
+        helper.succeed();
+    }
+
     private static boolean work(Object ai, StableCare.State wanted, String doing) {
         for (int i = 0; i < 200; i++) {
             if (ask(ai, "decideWhatToDo") == wanted) {
@@ -1344,6 +1524,68 @@ public class WorldGameTests {
         s.check(made.getCitizenManager().getCitizens().stream().anyMatch(c -> c.getName().equals(ruler)), "The ruler did not come along");
         // 만든 정착지를 지워 다음 시험에 남지 않게 한다
         IColonyManager.getInstance().deleteColonyByWorld(made.getID(), false, s.level());
+        done(s);
+    }
+
+    /** 정착지 없이 사는 사람과 그 집은 저장하고 다시 읽어도 같다. */
+    @GameTest(template = EMPTY, batch = "lodgersSurviveSaving")
+    public static void lodgersSurviveSaving(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        UUID me = s.player().getUUID();
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        WorldData world = world(s);
+        Person wife = s.data().state.addWild(UUID.randomUUID(), "Nia", true, false, Heredity.wild(new Random(3), 20));
+        Spot origin = new Spot(s.level().dimension().location().toString(), s.center());
+        Lodger lodger = new Lodger(wife.id, UUID.randomUUID(), me, origin, origin, "farmer");
+        lodger.mode = Lodger.WAIT;
+        lodger.wait = origin;
+        world.lodgers.put(wife.id, lodger);
+        world.hearths.put(me, origin);
+        WorldData again = WorldData.load(world(s).save(new CompoundTag(), s.level().registryAccess()), s.level().registryAccess());
+        Lodger back = again.lodgers.get(wife.id);
+        s.check(back != null && me.equals(back.keeper) && back.mode == Lodger.WAIT && origin.equals(back.home) && origin.equals(back.origin)
+                && origin.equals(back.wait) && "farmer".equals(back.job), "A lodger was not read back as it was saved");
+        s.check(origin.equals(again.hearths.get(me)), "The home of the player was not read back");
+        world.lodgers.remove(wife.id);
+        world.hearths.remove(me);
+        world.setDirty();
+        done(s);
+    }
+
+    /** 정착지 없는 이웃은 플레이어와 혼인해 집을 옮긴다. 아이에게는 구애와 혼인과 아이 갖기가 나오지 않고, 억지로 해도 아무 일도 없다. */
+    @GameTest(template = EMPTY, batch = "aVillagerMarriesWithoutAColony")
+    public static void aVillagerMarriesWithoutAColony(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        UUID me = s.player().getUUID();
+        MinecraftServer server = s.level().getServer();
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        Land land = land(s, 10, Scale.TOWN);
+        land.owner = me;
+        Townsman townsman = ModEntities.TOWNSMAN.get().create(s.level());
+        s.check(townsman != null, "No villager was made");
+        townsman.moveTo(s.center().getX() + 2.5, s.center().getY(), s.center().getZ() + 2.5, 0, 0);
+        townsman.employ(land.id, 2, Folk.FARMER);
+        s.level().addFreshEntity(townsman);
+        Person person = Lands.meet(server, land, 2);
+        WorldData world = world(s);
+
+        Households.wed(s.player(), land, townsman, person);
+        Lodger lodger = world.lodgers.get(person.id);
+        s.check(lodger != null && me.equals(lodger.keeper), "The villager did not move in with the player");
+        s.check(person.colony == null && !townsman.isAlive(), "The villager still belongs to a colony or still stands on the street");
+
+        // 아이는 구애, 혼인, 키스, 아이 갖기 대상이 아니다
+        Person kid = Lands.meet(server, land, 3);
+        kid.adult = false;
+        Lodger child = new Lodger(kid.id, land.id, me, lodger.home, lodger.origin, "farmer");
+        world.lodgers.put(kid.id, child);
+        DynastyData data = DynastyData.get(server);
+        int pregnancies = data.pregnancies.size();
+        s.check(Households.acts(s.player(), child).stream().noneMatch(a -> a.why() == null
+                && List.of(Deed.FLIRT.key(), Deed.PROPOSE.key(), Deed.KISS.key(), Deed.CHILD.key()).contains(a.key())), "A child is offered courtship");
+        s.check(Households.act(s.player(), land, null, child, Deed.PROPOSE.key()) == null && kid.partner == null, "A child married");
+        s.check(Households.act(s.player(), land, null, child, Deed.CHILD.key()) == null && data.pregnancies.size() == pregnancies, "A child became pregnant");
+        s.check(Households.act(s.player(), land, null, child, Deed.KISS.key()) == null, "A child was kissed");
         done(s);
     }
 }

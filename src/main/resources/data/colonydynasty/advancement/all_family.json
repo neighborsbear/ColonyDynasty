@@ -1,0 +1,24 @@
+{
+  "parent": "minecolonies:minecolonies/place_townhall",
+  "display": {
+    "icon": {
+      "id": "colonydynasty:crown",
+      "count": 1
+    },
+    "title": {
+      "translate": "advancement.colonydynasty.all_family.title"
+    },
+    "description": {
+      "translate": "advancement.colonydynasty.all_family.description"
+    },
+    "frame": "challenge",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "impossible": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

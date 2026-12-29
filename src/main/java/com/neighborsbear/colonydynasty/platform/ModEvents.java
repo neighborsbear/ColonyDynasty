@@ -1,5 +1,6 @@
 package com.neighborsbear.colonydynasty.platform;
 
+import com.neighborsbear.colonydynasty.world.Families;
 import net.neoforged.neoforge.event.enchanting.EnchantmentLevelSetEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerXpEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerWakeUpEvent;
@@ -11,7 +12,12 @@ import com.neighborsbear.colonydynasty.core.Aptitude;
 import com.neighborsbear.colonydynasty.world.Skills;
 import com.neighborsbear.colonydynasty.world.Lifestyle;
 import com.neighborsbear.colonydynasty.compat.McaBridge;
+import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
+import net.neoforged.fml.event.config.ModConfigEvent;
+import net.neoforged.neoforge.server.ServerLifecycleHooks;
+import com.neighborsbear.colonydynasty.world.KoreanNames;
+import com.neighborsbear.colonydynasty.world.NameMigration;
 import net.neoforged.neoforge.event.entity.EntityMountEvent;
 import java.util.Objects;
 import net.minecraft.core.Direction;
@@ -33,6 +39,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -66,8 +73,16 @@ public final class ModEvents {
             ColonyEvents.register();
         }));
         modBus.addListener(Net::register);
+        // 설정 파일은 다른 스레드에서 읽히므로 서버의 차례에 이름을 맞춘다
+        modBus.addListener((ModConfigEvent.Reloading event) -> {
+            MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
+            if (server != null) {
+                server.execute(() -> NameMigration.refresh(server));
+            }
+        });
         IEventBus bus = NeoForge.EVENT_BUS;
         bus.addListener((AddReloadListenerEvent event) -> event.addListener(new Goods.Loader()));
+        bus.addListener((AddReloadListenerEvent event) -> event.addListener(new KoreanNames.Reloader()));
         bus.addListener((RegisterCommandsEvent event) -> DynastyCommand.register(event.getDispatcher()));
         bus.addListener(ModEvents::onInteract);
         bus.addListener((ServerStoppedEvent event) -> PlayerService.clear());
@@ -104,7 +119,10 @@ public final class ModEvents {
                 Cradles.onDismount(event.getEntityMounting(), event.getEntityBeingMounted());
             }
         });
+        bus.addListener((ServerAboutToStartEvent event) -> NameMigration.refresh(event.getServer()));
         bus.addListener((ServerStartedEvent event) -> {
+            // 마을이 다 불려 온 뒤에 한 번 더 맞춘다
+            NameMigration.refresh(event.getServer());
             if (!ModConfig.mcaVillagers()) {
                 McaBridge.keepBooks(false);
             }
@@ -121,6 +139,7 @@ public final class ModEvents {
             if (event.getEntity() instanceof ServerPlayer player) {
                 PlayerService.onRespawn(player);
                 CourtService.remind(player);
+                Families.onLogin(player);
                 Guilds.onLogin(player);
                 Rivals.remind(player);
             }

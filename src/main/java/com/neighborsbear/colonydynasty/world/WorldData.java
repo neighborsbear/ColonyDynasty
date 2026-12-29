@@ -3,6 +3,8 @@ package com.neighborsbear.colonydynasty.world;
 import com.neighborsbear.colonydynasty.core.Adventurer;
 import com.neighborsbear.colonydynasty.core.Errand;
 import com.neighborsbear.colonydynasty.core.Land;
+import com.neighborsbear.colonydynasty.core.Lodger;
+import com.neighborsbear.colonydynasty.core.Spot;
 import com.neighborsbear.colonydynasty.core.Nation;
 import com.neighborsbear.colonydynasty.core.Reform;
 import com.neighborsbear.colonydynasty.core.Omen;
@@ -16,6 +18,7 @@ import com.neighborsbear.colonydynasty.core.Story;
 import com.neighborsbear.colonydynasty.core.Voyage;
 import com.neighborsbear.colonydynasty.core.Wanderer;
 import com.neighborsbear.colonydynasty.core.War;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -74,6 +77,10 @@ public class WorldData extends SavedData {
     public final Map<String, CompoundTag> stalls = new HashMap<>();
     /** 정착지마다의 보육원 자리. */
     public final Map<String, Long> nurseries = new HashMap<>();
+    /** 플레이어가 정한 집. */
+    public final Map<UUID, Spot> hearths = new HashMap<>();
+    /** 정착지 없이 사는 사람. */
+    public final Map<UUID, Lodger> lodgers = new HashMap<>();
     /** 시작 왕국의 자리. 없으면 비어 있다. */
     public CompoundTag kingdom = new CompoundTag();
 
@@ -179,19 +186,27 @@ public class WorldData extends SavedData {
         each(tag, "goods", data.goods::add);
         strings(tag, "goodsOff", data.goodsOff::add);
         data.kingdom = tag.getCompound("kingdom");
+        each(tag, "hearths", t -> data.hearths.put(t.getUUID("player"), readSpot(t)));
+        each(tag, "lodgers", t -> {
+            Lodger lodger = new Lodger(t.getUUID("person"), t.getUUID("land"), t.hasUUID("keeper") ? t.getUUID("keeper") : null, readSpot(t.getCompound("home")),
+                    readSpot(t.getCompound("origin")), t.getString("job"));
+            lodger.mode = t.getInt("mode");
+            lodger.wait = t.contains("wait") ? readSpot(t.getCompound("wait")) : null;
+            data.lodgers.put(lodger.person, lodger);
+        });
         CompoundTag journeys = tag.getCompound("journeys");
         journeys.getAllKeys().forEach(key -> data.journeys.put(UUID.fromString(key), journeys.getCompound(key)));
         return data;
     }
 
-    static Land.Plot readPlot(CompoundTag p) {
+    public static Land.Plot readPlot(CompoundTag p) {
         Land.Plot plot = new Land.Plot(p.getString("kind"), p.getInt("x"), p.getInt("y"), p.getInt("z"), p.getInt("width"), p.getInt("depth"), p.getInt("rotation"));
         plot.level = p.getInt("level");
         plot.touched = p.getBoolean("touched");
         return plot;
     }
 
-    static CompoundTag writePlot(Land.Plot plot, CompoundTag p) {
+    public static CompoundTag writePlot(Land.Plot plot, CompoundTag p) {
         p.putString("kind", plot.kind);
         p.putInt("x", plot.x);
         p.putInt("y", plot.y);
@@ -246,6 +261,8 @@ public class WorldData extends SavedData {
         land.stableSearched = t.getInt("stableSearched");
         land.exchange = t.contains("exchange") ? readPlot(t.getCompound("exchange")) : null;
         land.exchangeSearched = t.getInt("exchangeSearched");
+        land.wharf = t.contains("wharf") ? readPlot(t.getCompound("wharf")) : null;
+        land.wharfSearched = t.getInt("wharfSearched");
         each(t, "relations", r -> {
             Relation relation = new Relation(r.getInt("opinion"));
             relation.allied = r.getBoolean("allied");
@@ -298,6 +315,25 @@ public class WorldData extends SavedData {
         CompoundTag places = new CompoundTag();
         nurseries.forEach(places::putLong);
         tag.put("nurseries", places);
+        tag.put("hearths", list(hearths.entrySet(), (entry, t) -> {
+            t.putUUID("player", entry.getKey());
+            return writeSpot(entry.getValue(), t);
+        }));
+        tag.put("lodgers", list(lodgers.values(), (lodger, t) -> {
+            t.putUUID("person", lodger.person);
+            t.putUUID("land", lodger.land);
+            if (lodger.keeper != null) {
+                t.putUUID("keeper", lodger.keeper);
+            }
+            t.put("home", writeSpot(lodger.home, new CompoundTag()));
+            t.put("origin", writeSpot(lodger.origin, new CompoundTag()));
+            t.putString("job", lodger.job);
+            t.putInt("mode", lodger.mode);
+            if (lodger.wait != null) {
+                t.put("wait", writeSpot(lodger.wait, new CompoundTag()));
+            }
+            return t;
+        }));
         tag.put("nations", list(nations.values(), (nation, t) -> {
             t.putUUID("owner", nation.owner);
             t.putString("name", nation.name);
@@ -475,6 +511,10 @@ public class WorldData extends SavedData {
             t.put("exchange", writePlot(land.exchange, new CompoundTag()));
         }
         t.putInt("exchangeSearched", land.exchangeSearched);
+        if (land.wharf != null) {
+            t.put("wharf", writePlot(land.wharf, new CompoundTag()));
+        }
+        t.putInt("wharfSearched", land.wharfSearched);
         t.put("relations", list(land.relations.entrySet(), (entry, r) -> {
             Relation relation = entry.getValue();
             r.putUUID("player", entry.getKey());
@@ -513,6 +553,16 @@ public class WorldData extends SavedData {
     }
 
     // ---- 도우미 ----
+
+    static Spot readSpot(CompoundTag t) {
+        return new Spot(t.getString("dimension"), BlockPos.of(t.getLong("pos")));
+    }
+
+    static CompoundTag writeSpot(Spot spot, CompoundTag t) {
+        t.putString("dimension", spot.dimension());
+        t.putLong("pos", spot.pos().asLong());
+        return t;
+    }
 
     static void each(CompoundTag tag, String key, Consumer<CompoundTag> reader) {
         for (Tag entry : tag.getList(key, Tag.TAG_COMPOUND)) {

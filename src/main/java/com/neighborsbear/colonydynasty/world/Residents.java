@@ -10,6 +10,7 @@ import com.neighborsbear.colonydynasty.core.Errand;
 import com.neighborsbear.colonydynasty.core.Gift;
 import com.neighborsbear.colonydynasty.core.Kin;
 import com.neighborsbear.colonydynasty.core.Land;
+import com.neighborsbear.colonydynasty.core.Lodger;
 import com.neighborsbear.colonydynasty.core.Lines;
 import com.neighborsbear.colonydynasty.core.Trait;
 import com.neighborsbear.colonydynasty.core.Person;
@@ -43,7 +44,7 @@ public final class Residents {
     /** 통치자가 스스로 자리를 물려줄 만큼의 평판과 믿음. */
     private static final int HEIR_STANDING = 300;
     private static final int HEIR_OPINION = 70;
-    private static final int RECRUIT = 40;
+    static final int RECRUIT = 40;
     private static final Random RANDOM = new Random();
 
     private Residents() {
@@ -57,6 +58,10 @@ public final class Residents {
 
     static List<Act> folkActs(ServerPlayer player, Land land, Townsman townsman) {
         List<Act> acts = new ArrayList<>();
+        if (townsman.lodger) {
+            Lodger lodger = Households.lodgerOf(player.server, townsman.guise);
+            return lodger == null ? acts : Households.acts(player, lodger);
+        }
         DynastyData data = DynastyData.get(player.server);
         Person me = SocialService.personOf(data, player);
         Person other = Lands.meet(player.server, land, townsman);
@@ -104,7 +109,12 @@ public final class Residents {
     /** 데려올 정착지에 자리가 있는지. */
     private static Component room(ServerPlayer player) {
         IColony colony = colony(player);
-        return colony == null ? Act.why("no_colony") : Act.need(colony.getCitizenManager().getCurrentCitizenCount() < colony.getCitizenManager().getMaxCitizens(), "full");
+        return colony == null ? Act.why("no_colony") : room(colony);
+    }
+
+    /** 자리가 있으면 null, 없으면 이유. */
+    static Component room(IColony colony) {
+        return Act.need(colony.getCitizenManager().getCurrentCitizenCount() < colony.getCitizenManager().getMaxCitizens(), "full");
     }
 
     /** 왕으로 있는 정착지, 없으면 시민으로 사는 정착지. */
@@ -117,6 +127,10 @@ public final class Residents {
     static Component folkAct(ServerPlayer player, Land land, Townsman townsman, String act) {
         if (act.startsWith("secret_")) {
             return Secrets.act(player, townsman, act);
+        }
+        if (townsman.lodger) {
+            Lodger lodger = Households.lodgerOf(player.server, townsman.guise);
+            return lodger == null ? null : Households.act(player, land, townsman, lodger, act);
         }
         DynastyData data = DynastyData.get(player.server);
         Person me = SocialService.personOf(data, player);
@@ -143,14 +157,21 @@ public final class Residents {
                 return avoids != null ? SocialService.say("diet_" + avoids.key(), RANDOM, change) : SocialService.say(change > 4 ? "gift.good" : "gift.bad", Lines.Speaker.CITIZEN, RANDOM, change);
             }
             case "propose" -> {
+                // 정착지가 없어도 혼인한다. 배우자는 살던 마을에 그대로 살고, 플레이어의 집이나 정착지로는 따로 데려간다
                 SocialService.contract(player).shrink(1);
                 bond.change(20);
-                ICitizenData citizen = move(player, land, townsman, other);
+                Households.wed(player, land, townsman, other);
                 SocialService.jilt(data, me, other);
                 SocialService.wed(data, me, other);
                 land.relation(player.getUUID()).change(8);
-                DynastyService.announce(citizen.getColony(), Component.translatable("message.colonydynasty.married", me.name, other.name).withStyle(ChatFormatting.LIGHT_PURPLE));
-                DynastyService.scandal(citizen.getColony(), data, me, other, data.state.closeness(me, other), player);
+                Component married = Component.translatable("message.colonydynasty.married", me.name, other.name).withStyle(ChatFormatting.LIGHT_PURPLE);
+                IColony colony = colony(player);
+                if (colony == null) {
+                    player.sendSystemMessage(married);
+                } else {
+                    DynastyService.announce(colony, married);
+                    DynastyService.scandal(colony, data, me, other, data.state.closeness(me, other), player);
+                }
                 Stories.tell(player.server, "wed_abroad", land.name, me.name, other.name);
                 return SocialService.say("propose", RANDOM, 20);
             }

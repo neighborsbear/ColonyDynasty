@@ -104,6 +104,7 @@ public final class Lands {
                     land.guild = plan.guild;
                     land.stable = plan.stable;
                     land.exchange = plan.exchange;
+                    land.wharf = plan.wharf;
                     land.known = plan.start;
                     for (BoundingBox spot : plan.spots()) {
                         // 마을이 자라도 무역소와 부두 위에는 짓지 않는다
@@ -324,6 +325,9 @@ public final class Lands {
             }
             if (land.exchange == null && land.exchangeSearched >= Villages.SITES) {
                 land.exchangeSearched = 0;
+            }
+            if (land.wharf == null && land.wharfSearched >= Villages.SITES) {
+                land.wharfSearched = 0;
             }
             Component scale = Component.translatable("scale.colonydynasty." + land.scale.key());
             Stories.tell(server, "land_grew", land.name, scale);

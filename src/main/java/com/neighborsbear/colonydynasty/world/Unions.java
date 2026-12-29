@@ -103,6 +103,8 @@ public final class Unions {
         Person them = dynasty.played(other);
         me.spouses.add(them.id);
         them.spouses.add(me.id);
+        dynasty.state.noteAgain(me, them);
+        dynasty.state.noteAgain(them, me);
         dynasty.setDirty();
         // 배우자가 접속해 있으면 그 사람에게도 알린다
         ServerPlayer spouse = Realm.online(player.server, other);
