@@ -2,12 +2,14 @@ package com.neighborsbear.colonydynasty.world;
 
 import com.minecolonies.api.colony.IVisitorData;
 import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
+import com.neighborsbear.colonydynasty.compat.PirateMod;
 import com.neighborsbear.colonydynasty.core.Land;
 import com.neighborsbear.colonydynasty.core.Tale;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.Vec2;
 
 import java.util.Comparator;
 import java.util.HashMap;
@@ -55,6 +57,11 @@ public final class Rumors {
             data.setDirty();
             Stories.tell(player.server, "found_by_rumor", unknown.name);
             return text("found", unknown.name, Component.translatable("scale.colonydynasty." + unknown.scale.key()), Board.where(player, unknown));
+        }
+        // 네 번에 한 번쯤은 바다의 소문이다
+        Vec2 pirates = random.nextInt(4) == 0 ? PirateMod.sea(player.serverLevel(), player.getX(), player.getZ()) : null;
+        if (pirates != null) {
+            return text("pirates", Board.where(player, pirates.x, pirates.y));
         }
         List<Land> known = lands.stream().filter(l -> l.known).toList();
         Land angry = known.stream().filter(l -> l.owner == null && l.relation(player.getUUID()).war == null && l.relation(player.getUUID()).opinion <= -60).findFirst().orElse(null);

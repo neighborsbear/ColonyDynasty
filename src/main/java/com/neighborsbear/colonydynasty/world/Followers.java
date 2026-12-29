@@ -85,14 +85,14 @@ public final class Followers {
     /** 시민의 AI가 다음 할 일을 고를 때마다 부른다. 우리가 움직였으면 true이고, 그동안 시민은 다른 일을 하지 않는다. */
     public static boolean move(EntityCitizen citizen) {
         ICitizenData data = citizen.getCitizenData();
-        UUID person = data == null || !data.isChild() && ORDERS.isEmpty() && VISITS.isEmpty() && !Servants.any() ? null : ((PersonHolder) data).colonydynasty$getPerson();
+        UUID person = data == null || !data.isChild() && ORDERS.isEmpty() && VISITS.isEmpty() && !Servants.any() && !Graves.any() ? null : ((PersonHolder) data).colonydynasty$getPerson();
         if (person != null && data.isChild() && Cradles.move(citizen, person)) {
             return true;
         }
         Order order = person == null ? null : ORDERS.get(person);
         if (order == null) {
             Visit visit = person == null ? null : VISITS.get(person);
-            return visit != null ? move(citizen, person, visit) : person != null && (data.isChild() ? Nursery.move(citizen) : Servants.move(citizen, person));
+            return visit != null ? move(citizen, person, visit) : person != null && (Graves.move(citizen, person) || (data.isChild() ? Nursery.move(citizen) : Servants.move(citizen, person)));
         }
         ServerPlayer player = order.player;
         IColony colony = data.getColony();

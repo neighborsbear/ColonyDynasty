@@ -170,6 +170,7 @@ public final class DynastyService {
             return;
         }
         Person person = Citizens.person(data, citizen);
+        Graves.onDeath(data, colony, person, citizen.getLastPosition());
         DynastyState.Succession succession = data.state.die(person, ModConfig.rules());
         data.setDirty();
         if (succession == null) {
@@ -209,6 +210,7 @@ public final class DynastyService {
         }
         Person person = Citizens.person(data, citizen);
         person.alive = true;
+        person.grave = null;
         person.colony = Citizens.key(colony);
         data.setDirty();
         fillThrone(colony, data, local(data.state, person));

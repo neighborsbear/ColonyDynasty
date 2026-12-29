@@ -47,6 +47,8 @@ public final class Person {
     public int houseGeneration;
     /** 지금 사는 정착지. 정착지 밖에 있으면 null. */
     public String colony;
+    /** 이름을 새긴 묘비의 자리(BlockPos.asLong). 없으면 null. */
+    public Long grave;
     /** 죽은 것을 안 게임 시각. 살아 있으면 0. */
     public long died;
     /** 재능마다 배워서 는 값. 타고난 재능과 달리 물려주지 않는다. */

@@ -183,6 +183,10 @@ public final class PlayerService {
                 : house == null ? Citizens.colonyFor(player) : Citizens.byKey(house.colony);
         ICitizenData citizen = next == null || colony == null ? null : Citizens.find(colony, next.id);
 
+        if (colony != null && DynastyService.level(colony) != null) {
+            Looks.adopt(data, player, old);
+            Graves.onDeath(data, colony, old, player.blockPosition());
+        }
         UUID relativeId = UUID.randomUUID();
         String relativeName = player.getGameProfile().getName() + (house == null ? "" : " " + house.name);
         DynastyState.Succession succession = data.state.passOn(old, next, leads, relativeId, relativeName,
@@ -304,6 +308,7 @@ public final class PlayerService {
         Cradles.clear();
         Nursery.clear();
         Servants.clear();
+        Graves.clear();
         Lands.clear();
         Kingdom.clear();
         Villages.clear();
@@ -342,6 +347,7 @@ public final class PlayerService {
                 Cradles.tick(data, colony);
                 Nursery.tick(data, colony);
                 Servants.tick(data, colony);
+                Graves.tick(data, colony);
                 Whims.tick(data, colony);
                 CourtService.tick(data, colony);
                 Realm.tick(data, colony);
