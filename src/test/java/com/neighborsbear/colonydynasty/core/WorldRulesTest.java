@@ -47,7 +47,7 @@ class WorldRulesTest {
             assertEquals(once.people, often.people, 1e-9);
             assertEquals(once.army, often.army, 1e-9);
             assertEquals(once.reign, often.reign);
-            assertTrue(once.people <= Scale.CITY.people && once.growth <= 100);
+            assertTrue(once.people <= once.scale.people && once.growth <= 100);
             assertEquals(once.tales(0, 900, 5), often.tales(0, 900, 5));
         }
     }
@@ -62,7 +62,7 @@ class WorldRulesTest {
             before += land.growth;
             rulers += land.grow(1000);
             after += land.growth;
-            assertTrue(land.buildings() >= 2 && land.buildings() <= Scale.TOWN.buildings);
+            assertTrue(land.buildings() >= 2 && land.buildings() <= land.scale.buildings);
         }
         assertTrue(after > before * 1.4, before + " -> " + after);
         assertTrue(rulers > 600 && rulers < 1800, "rulers " + rulers);
@@ -218,5 +218,26 @@ class WorldRulesTest {
             assertEquals(Haul.price(value, true, 0, 1), Haul.price(value, true, 9000, 0));
         }
         assertTrue(Haul.price(5, true, 5000, 1) / 5 > Haul.price(2, true, 5000, 1) / 2);
+    }
+
+    /** 사람과 발전이 차면 마을은 다음 규모로 자라고, 그 뒤에도 같은 규모로 남는다. */
+    @Test
+    void aHamletGrowsIntoATown() {
+        Land land = land(7, Scale.HAMLET);
+        land.people = Scale.HAMLET.people;
+        land.growth = 70;
+        land.grow(200);
+        assertEquals(Scale.TOWN, land.scale);
+    }
+
+    /** 시작 왕국은 사람과 발전이 차도 자라지 않는다. */
+    @Test
+    void theStartingKingdomDoesNotGrow() {
+        Land land = land(8, Scale.HAMLET);
+        land.start = true;
+        land.people = Scale.HAMLET.people;
+        land.growth = 70;
+        land.grow(200);
+        assertEquals(Scale.HAMLET, land.scale);
     }
 }

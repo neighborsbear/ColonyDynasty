@@ -8,6 +8,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
+import com.neighborsbear.colonydynasty.world.PlayerService;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.InteractionHand;
@@ -33,6 +34,7 @@ import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.level.ExplosionEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
+import net.neoforged.neoforge.event.level.SleepFinishedTimeEvent;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 
@@ -61,6 +63,12 @@ final class KingdomEvents {
         bus.addListener((LevelEvent.Load event) -> {
             if (event.getLevel() instanceof ServerLevel level && level.dimension() == Level.OVERWORLD) {
                 Kingdom.load(level);
+            }
+        });
+        bus.addListener((SleepFinishedTimeEvent event) -> {
+            // 잠으로 건너뛴 밤도 아이의 시간에 든다
+            if (event.getLevel() instanceof ServerLevel level && level.dimension() == Level.OVERWORLD) {
+                PlayerService.slept(level.getServer(), event.getNewTime() - level.getDayTime());
             }
         });
         bus.addListener((LevelEvent.CreateSpawnPosition event) -> {

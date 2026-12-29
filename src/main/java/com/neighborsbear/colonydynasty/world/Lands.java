@@ -295,7 +295,28 @@ public final class Lands {
         long before = land.day;
         DynastyData data = DynastyData.get(server);
         Person old = data.state.person(land.slot(0));
+        Scale was = land.scale;
         int rulers = land.grow(today);
+        if (land.scale != was) {
+            // 규모가 바뀌면 건물 찾기가 끝났던 마을도 새 건물을 찾게 되돌린다
+            if (land.searched >= Villages.SITES) {
+                land.searched = 0;
+            }
+            if (land.stable == null && land.stableSearched >= Villages.SITES) {
+                land.stableSearched = 0;
+            }
+            if (land.exchange == null && land.exchangeSearched >= Villages.SITES) {
+                land.exchangeSearched = 0;
+            }
+            Component scale = Component.translatable("scale.colonydynasty." + land.scale.key());
+            Stories.tell(server, "land_grew", land.name, scale);
+            for (UUID uuid : land.related()) {
+                ServerPlayer player = server.getPlayerList().getPlayer(uuid);
+                if (player != null) {
+                    player.sendSystemMessage(Component.translatable("message.colonydynasty.land_grew", land.name, scale).withStyle(ChatFormatting.GOLD));
+                }
+            }
+        }
         if (rulers > 0) {
             if (old != null) {
                 land.met.remove(old.id);

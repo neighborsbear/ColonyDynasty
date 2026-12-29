@@ -1,5 +1,6 @@
 package com.neighborsbear.colonydynasty.world;
 
+import com.minecolonies.api.sounds.EventType;
 import com.neighborsbear.colonydynasty.compat.FieldGuide;
 import com.neighborsbear.colonydynasty.core.Land;
 import com.neighborsbear.colonydynasty.core.Relation;
@@ -99,7 +100,14 @@ public final class Wants {
                 favor.close(today);
                 relation.change(want.kind().opinion);
                 relation.remember(Relation.Memory.HELPED);
+                land.help();
                 Money.give(player, Money.emeralds(want.kind().emeralds), Money.at(player.server, land));
+                // 부탁을 들어준 사람의 호감도가 오르고, 눈앞의 그 사람은 기뻐한다
+                DynastyData dynasty = DynastyData.get(player.server);
+                int opinion = 2 * want.kind().opinion;
+                SocialService.bond(dynasty, SocialService.personOf(dynasty, player), Lands.meet(player.server, land, want.asker())).change(opinion);
+                dynasty.setDirty();
+                Villages.folk(land).stream().filter(t -> t.slot == want.asker()).findFirst().ifPresent(t -> t.speak(EventType.HAPPY));
                 Residence home = Residents.home(player);
                 if (home != null && home.land.equals(land.id)) {
                     home.standing += 4;
@@ -110,7 +118,7 @@ public final class Wants {
                     // 이야기에는 이야기로 답한다
                     player.sendSystemMessage(Component.translatable("rumor.colonydynasty.said", asker, Rumors.pick(player, new Random())).withStyle(ChatFormatting.AQUA));
                 }
-                return Result.ok("wish_granted", asker, Money.at(player.server, land).text(Money.emeralds(want.kind().emeralds)));
+                return Result.ok("wish_granted", asker, Money.at(player.server, land).text(Money.emeralds(want.kind().emeralds)), String.format("%+d", opinion));
             }
             default -> {
                 favor.close(today);

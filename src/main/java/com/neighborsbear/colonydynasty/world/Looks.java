@@ -88,9 +88,14 @@ public final class Looks {
         if (citizen.isChild() && person != null && person.house != null) {
             // 저장하는 외형에는 적지 않는다
             dressed = dressed.copy();
-            dressed.putInt(STAGE, person.youth == null ? 1 : person.youth.time < Math.max(1, ModConfig.youthDays()) * Life.DAY / 2 ? 2 : 3);
+            dressed.putInt(STAGE, stage(person));
         }
         return dressed;
+    }
+
+    /** 아이의 단계: 1은 아기, 2는 어린이, 3은 청소년 쪽이다. */
+    public static int stage(Person person) {
+        return person.youth == null ? 1 : person.youth.time < Math.max(1, ModConfig.youthDays()) * Life.DAY / 2 ? 2 : 3;
     }
 
     /** MCA의 특성과 이 모드의 특성. */
@@ -130,7 +135,7 @@ public final class Looks {
             look = look.copy();
             // 시민이 되었을 때 이름표가 겹치지 않게 한다
             look.putString("villagerName", "");
-            look.putInt("Age", 0);
+            McaBridge.setAge(look, 0);
             data.looks.put(person.id, look);
             data.setDirty();
         }

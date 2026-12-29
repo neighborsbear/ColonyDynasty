@@ -2,6 +2,7 @@ package com.neighborsbear.colonydynasty.world;
 
 import net.minecraft.network.chat.MutableComponent;
 import com.minecolonies.api.entity.citizen.Skill;
+import com.neighborsbear.colonydynasty.core.Scale;
 import com.neighborsbear.colonydynasty.core.Trait;
 import com.neighborsbear.colonydynasty.core.CourtEvent;
 import com.neighborsbear.colonydynasty.core.Court;
@@ -44,6 +45,8 @@ import net.minecraft.server.level.ServerPlayer;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
+import com.minecolonies.api.sounds.EventType;
 import java.util.Locale;
 import java.util.Random;
 import java.util.Set;
@@ -154,6 +157,7 @@ public final class Board {
         Lands.meetLand(player, land);
         Residents.onTalk(player, land, townsman);
         Relation relation = land.relation(player.getUUID());
+        townsman.speak(relation.war != null || relation.hostile() ? EventType.UNHAPPY : new Random().nextBoolean() ? EventType.GREETING : EventType.INTERACTION);
         Component said = relation.war != null ? SocialService.say("folk.war", new Random(), 0)
                 : relation.hostile() ? SocialService.say("folk.hate", new Random(), 0) : townsman.job == Folk.ADVENTURER ? SocialService.say("folk.adventurer", new Random(), 0)
                 : townsman.job == Folk.WRANGLER ? SocialService.say("folk.wrangler", new Random(), 0)
@@ -331,8 +335,14 @@ public final class Board {
                     yield answer(Result.ok("done"));
                 }
                 IColony own = Nations.colonies(player.server, player.getUUID()).get(0);
+                if (id.equals(Trade.TEAM)) {
+                    yield answer(act.startsWith("team_") ? Trade.teamAct(player, own, null, act) : Trade.send(player, own, null, act));
+                }
                 ICitizenData citizen = Citizens.find(own, UUID.fromString(id));
-                yield answer(citizen == null ? Result.fail("not_citizen") : Trade.send(player, own, citizen, act));
+                if (citizen == null) {
+                    yield answer(Result.fail("not_citizen"));
+                }
+                yield answer(act.startsWith("team_") ? Trade.teamAct(player, own, citizen, act) : Trade.send(player, own, citizen, act));
             }
             case LIFE -> land(player, data.lands.get(Residents.home(player).land), act);
             case STORY -> null;
@@ -678,9 +688,22 @@ public final class Board {
         if (!page.row(person.id.toString(), person.name, stage, orphan ? RED : youth == null ? GRAY : ready ? GREEN : GOLD, mine && youth != null && !ready)) {
             return;
         }
-        page.tag.put("look", self ? Looks.of(data, player.serverLevel(), person) : Looks.of(data, player.serverLevel(), citizen));
+        CompoundTag portrait = self ? Looks.of(data, player.serverLevel(), person) : Looks.of(data, player.serverLevel(), citizen);
+        if (self && !person.adult) {
+            // 자기 초상화도 아이의 단계를 따른다
+            portrait = portrait.copy();
+            portrait.putInt(Looks.STAGE, Looks.stage(person));
+        }
+        page.tag.put("look", portrait);
         page.tag.putBoolean("child", true);
         page.lines.add(Component.literal(person.name));
+        if (self) {
+            // 자란 정도와 어른이 되기까지 남은 날
+            person.days(data.state.now);
+            long total = Math.max(1, ModConfig.youthDays()) * Life.DAY;
+            long left = youth == null ? Math.max(0, Life.DAY - (data.state.now - person.born)) + total : total - youth.time;
+            page.line("grown", Math.round(PlayerService.grown(person, data.state.now) * 100), String.format(Locale.ROOT, "%.1f", left / (double) Life.DAY));
+        }
         if (orphan) {
             page.line("orphan_long");
         }
@@ -819,6 +842,10 @@ public final class Board {
         if (land.ruined) {
             page.line("ruined_long");
             return;
+        }
+        if (!land.start && land.scale != Scale.EMPIRE) {
+            Scale next = land.scale.next();
+            page.line("land_next", Component.translatable("scale.colonydynasty." + next.key()), Math.round(land.people), Math.round(0.9 * land.scale.people), Math.round(land.growth));
         }
         // 자리가 모자라면 아래쪽 글이 잘리므로 오늘의 일을 먼저 보여 준다
         Residence home = Residents.home(player);
@@ -985,15 +1012,16 @@ public final class Board {
         long now = player.server.overworld().getGameTime();
         long today = Stories.day(player.server);
         page.header.add(text("voyage", colony.getName()));
-        page.header.add(text("voyage_out", data.voyages.stream().filter(v -> v.player().equals(player.getUUID())).count(), ModConfig.voyages(), player.getAbilities().instabuild ? "∞" : Money.gold(Money.held(player) / (double) Money.GOLD)));
+        page.header.add(text("voyage_out", data.voyages.stream().filter(v -> v.player().equals(player.getUUID())).count(), ModConfig.voyages() <= 0 ? "∞" : ModConfig.voyages(), player.getAbilities().instabuild ? "∞" : Money.gold(Money.held(player) / (double) Money.GOLD)));
         for (Voyage voyage : data.voyages) {
-            Person person = voyage.people().isEmpty() ? null : dynasty.state.person(voyage.people().get(0));
-            if (person != null && voyage.player().equals(player.getUUID())) {
+            List<Person> people = voyage.people().stream().map(dynasty.state::person).filter(Objects::nonNull).toList();
+            if (!people.isEmpty() && voyage.player().equals(player.getUUID())) {
                 String left = String.format("%.1f", Math.max(0, voyage.end() - now) / (double) Life.DAY);
-                if (page.row("v" + voyage.id(), person.name, text("away", left), GOLD, false)) {
-                    page.lines.add(Component.literal(person.name));
+                List<String> names = people.stream().map(p -> p.name).toList();
+                if (page.row("v" + voyage.id(), Trade.party(names), text("away", left), GOLD, false)) {
+                    page.lines.add(Component.literal(String.join(", ", names)));
                     page.lines.add(text("away_" + voyage.kind().key(), left));
-                    page.tag.put("look", Looks.of(dynasty, player.serverLevel(), person));
+                    page.tag.put("look", Looks.of(dynasty, player.serverLevel(), people.get(0)));
                 }
             }
         }
@@ -1010,12 +1038,17 @@ public final class Board {
                 page.act(Act.grave("route_drop", null));
             }
         }
+        // 꾸리는 팀: 시민 목록 앞에 있고, 여럿을 한꺼번에 보내는 줄이다
+        if (page.row(Trade.TEAM, text("team"), text("team_count", Trade.team(player, colony).size()), GREEN, false)) {
+            page.lines.addAll(Trade.teamLines(player, colony));
+            Trade.teamActs(player, colony).forEach(page::act);
+        }
         List<ICitizenData> citizens = colony.getCitizenManager().getCitizens().stream()
                 .filter(c -> !colony.getTravellingManager().isTravelling(c.getId())).sorted(Comparator.comparing(ICitizenData::isChild)
                         .thenComparingInt(c -> -fitness(Citizens.person(dynasty, c)))).limit(ROWS).toList();
         for (ICitizenData citizen : citizens) {
             Person person = Citizens.person(dynasty, citizen);
-            if (page.row(person.id.toString(), person.name, citizen.isChild() ? text("child") : text("fitness", fitness(person)), GRAY, false)) {
+            if (page.row(person.id.toString(), person.name, citizen.isChild() ? text("child") : text("fitness", fitness(person)), Trade.inTeam(player, person) ? GREEN : GRAY, false)) {
                 page.tag.put("look", Looks.of(dynasty, player.serverLevel(), citizen));
                 page.tag.putBoolean("child", citizen.isChild());
                 page.lines.addAll(Texts.profile(dynasty.state, person));

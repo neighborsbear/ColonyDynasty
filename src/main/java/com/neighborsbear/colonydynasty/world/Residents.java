@@ -215,11 +215,13 @@ public final class Residents {
         if (home == null || !home.land.equals(land.id)) {
             Person me = SocialService.personOf(DynastyData.get(player.server), player);
             if (!player.getUUID().equals(land.owner)) {
-                acts.add(Act.of("join", home != null || me.colony != null || !Nations.colonies(player.server, player.getUUID()).isEmpty() ? Act.why("other_home")
+                // 이미 다른 곳에 살면 어디에서도 옮겨 올 수 없다
+                boolean elsewhere = home != null || me.colony != null || !Nations.colonies(player.server, player.getUUID()).isEmpty();
+                acts.add(Act.of("join", elsewhere ? Act.why("other_home")
                         : relation.opinion < -10 ? Act.why("land_hates") : Act.need(near(player, land), "far")));
                 Residence.Place called = Guilds.called(player, land);
                 if (called != null) {
-                    acts.add(Act.of("join_called", Act.need(near(player, land), "far"), Component.translatable("place.colonydynasty." + called.key())));
+                    acts.add(Act.of("join_called", elsewhere ? Act.why("other_home") : Act.need(near(player, land), "far"), Component.translatable("place.colonydynasty." + called.key())));
                 }
             }
             return acts;
@@ -371,6 +373,7 @@ public final class Residents {
         Money.Tender tender = Money.at(player.server, land);
         Money.give(player, Money.emeralds(home.place().wage), tender);
         land.relation(player.getUUID()).change(2);
+        land.help();
         WorldData.get(player.server).setDirty();
         if (risen == null) {
             return Result.ok("worked", tender.text(Money.emeralds(home.place().wage)));
@@ -460,6 +463,10 @@ public final class Residents {
                 && land.slot(townsman.slot).equals(home.errand.target()) && home.progress == 0) {
             home.progress = 1;
             WorldData.get(player.server).setDirty();
+            // 말을 전한 상대와 가까워진다
+            DynastyData dynasty = DynastyData.get(player.server);
+            SocialService.bond(dynasty, SocialService.personOf(dynasty, player), Lands.meet(player.server, land, townsman)).change(5);
+            dynasty.setDirty();
             player.sendSystemMessage(Component.translatable("message.colonydynasty.told").withStyle(ChatFormatting.GOLD));
         }
     }

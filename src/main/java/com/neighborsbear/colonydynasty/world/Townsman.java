@@ -1,6 +1,15 @@
 package com.neighborsbear.colonydynasty.world;
 
+import com.minecolonies.api.sounds.EventType;
+import com.minecolonies.api.sounds.ModSoundEvents;
+import com.minecolonies.api.util.Tuple;
 import com.neighborsbear.colonydynasty.core.Land;
+import com.neighborsbear.colonydynasty.core.Person;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
+import java.util.List;
+import java.util.Map;
 import com.neighborsbear.colonydynasty.platform.ModConfig;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -121,6 +130,36 @@ public class Townsman extends PathfinderMob {
         }
     }
 
+    /** 이웃 사람이 목소리를 낸다. 같은 사람은 늘 같은 소리를 내고, 목소리가 없는 직업이면 아무것도 안 한다. */
+    void speak(EventType type) {
+        if (level().isClientSide || level().getServer() == null) {
+            return;
+        }
+        MinecraftServer server = level().getServer();
+        UUID who;
+        boolean female;
+        if (guise != null) {
+            Person known = DynastyData.get(server).state.person(guise);
+            who = guise;
+            female = known == null ? Wanderers.female(guise) : known.female;
+        } else {
+            Land home = WorldData.get(server).lands.get(land);
+            if (home == null) {
+                return;
+            }
+            who = home.slot(slot);
+            female = home.female(slot);
+        }
+        Map<EventType, List<Tuple<SoundEvent, SoundEvent>>> byType = ModSoundEvents.CITIZEN_SOUND_EVENTS.getOrDefault(job == Folk.GUARD ? "knight" : "unemployed",
+                ModSoundEvents.CITIZEN_SOUND_EVENTS.get("unemployed"));
+        List<Tuple<SoundEvent, SoundEvent>> sounds = byType == null ? null : byType.get(type);
+        if (sounds == null || sounds.isEmpty()) {
+            return;
+        }
+        Tuple<SoundEvent, SoundEvent> pair = sounds.get(Math.floorMod(who.hashCode(), sounds.size()));
+        level().playSound(null, this, female ? pair.getB() : pair.getA(), SoundSource.NEUTRAL, 1, 1);
+    }
+
     @Override
     protected InteractionResult mobInteract(Player player, InteractionHand hand) {
         if (hand != InteractionHand.MAIN_HAND || land == null && words == null && !level().isClientSide || this instanceof Enemy) {
@@ -129,6 +168,7 @@ public class Townsman extends PathfinderMob {
         if (player instanceof ServerPlayer serverPlayer) {
             if (land == null) {
                 serverPlayer.sendSystemMessage(words);
+                speak(EventType.GREETING);
                 return InteractionResult.SUCCESS;
             }
             hold(player);

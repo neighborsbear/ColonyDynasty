@@ -61,7 +61,7 @@ public final class Land {
     public final int x;
     public final int z;
     public final long seed;
-    public final Scale scale;
+    public Scale scale;
     public final Good good;
     public final Good lack;
     public String name;
@@ -198,6 +198,22 @@ public final class Land {
         return Tale.Kind.QUIET;
     }
 
+    /** 사람과 발전이 차서 다음 규모로 자랄 수 있는지. 시작 왕국과 제국은 자라지 않는다. */
+    public boolean ripe() {
+        return !start && scale != Scale.EMPIRE && people >= 0.9 * scale.people && growth >= 60;
+    }
+
+    /** 플레이어가 도우면 마을이 앞당겨 자란다. */
+    public void help() {
+        people = Math.min(scale.people, people * 1.05 + 0.5);
+        growth = Math.min(100, growth + 3);
+    }
+
+    /** 이 마을과 관계가 있는 플레이어들. */
+    public Set<UUID> related() {
+        return relations.keySet();
+    }
+
     /** today까지 자란다. 그사이 바뀐 통치자의 수를 돌려준다. */
     public int grow(long today) {
         long end = Math.floorDiv(today, STEP) * STEP;
@@ -229,6 +245,10 @@ public final class Land {
             }
             people = Math.max(4, Math.min(scale.people, people));
             growth = Math.max(5, Math.min(100, growth));
+            // 사람과 발전이 차면 한 걸음에 한 번 다음 규모로 자란다
+            if (ripe()) {
+                scale = scale.next();
+            }
         }
         day = end;
         reign += rulers;

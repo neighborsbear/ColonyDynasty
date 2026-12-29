@@ -236,11 +236,6 @@ public final class Person {
         return Math.max(0, (alive || died == 0 ? now : died) - born) / Life.DAY;
     }
 
-    /** 자란 정도: 0은 어른, 1은 아기, 2는 어린이, 3은 다 자라 가는 아이. total은 배우는 시기의 길이(틱)다. */
-    public int stage(long total) {
-        return adult ? 0 : youth == null ? 1 : youth.time < total / 2 ? 2 : 3;
-    }
-
     /** 부모와 자식 사이인지. 입양한 사이도 같다. */
     public boolean parentOrChild(Person other) {
         return family().anyMatch(other.id::equals) || other.family().anyMatch(id::equals);

@@ -142,28 +142,31 @@ public final class McaBridge {
         Config.getInstance().giveAdvancementBooks = give;
     }
 
-    /** 자란 정도에 맞는 MCA의 나이. */
-    private static int age(int stage) {
-        return switch (stage) {
-            case 1 -> AgeState.BABY.toAge();
-            case 2 -> AgeState.CHILD.toAge();
-            case 3 -> AgeState.TEEN.toAge();
-            default -> 0;
-        };
+    /** 자란 정도에 맞는 MCA의 나이. 어른이면 0이고, 아이는 MCA가 나이 사이를 이어서 키를 정하도록 조금씩 달라진다. */
+    private static int age(double grown) {
+        return grown >= 1 ? 0 : Math.min(-1, (int) (-AgeState.getMaxAge() * (1 - grown)) + 1);
     }
 
     /** 플레이어가 MCA의 모습이고 자란 정도에 맞게 보이는지. */
-    public static boolean shown(ServerPlayer player, int stage) {
+    public static boolean shown(ServerPlayer player, double grown) {
         PlayerSaveData data = PlayerSaveData.get(player);
         if (!data.isEntityDataSet()) {
             return false;
         }
         CompoundTag look = data.getEntityData();
-        return look.getInt("PlayerModel") == 0 && look.getInt("Age") == age(stage);
+        int age = age(grown);
+        return look.getInt("PlayerModel") == 0 && look.getInt("Age") == age && look.getInt("AgeState") == AgeState.byCurrentAge(age).ordinal();
     }
 
-    /** 플레이어를 이 외형으로 보이게 한다. look이 null이면 지금 외형을 그대로 쓴다. stage는 자란 정도다. */
-    public static void wear(ServerPlayer player, CompoundTag look, int stage) {
+    /** 나이 표시를 한꺼번에 쓴다. AgeState와 GrowthAmount가 남으면 아기 몸이 어른으로 보인다. */
+    public static void setAge(CompoundTag tag, int age) {
+        tag.putInt("Age", age);
+        tag.putInt("GrowthAmount", age);
+        tag.putInt("AgeState", AgeState.byCurrentAge(age).ordinal());
+    }
+
+    /** 플레이어를 이 외형으로 보이게 한다. look이 null이면 지금 외형을 그대로 쓴다. grown은 자란 정도(1이면 어른)다. */
+    public static void wear(ServerPlayer player, CompoundTag look, double grown) {
         PlayerSaveData data = PlayerSaveData.get(player);
         CompoundTag merged = data.getEntityData();
         if (look != null) {
@@ -171,7 +174,7 @@ public final class McaBridge {
             merged.remove("Traits");
             merged.merge(look);
         }
-        merged.putInt("Age", age(stage));
+        setAge(merged, age(grown));
         merged.putInt("PlayerModel", 0);
         data.setEntityData(merged);
         data.setEntityDataSet(true);
