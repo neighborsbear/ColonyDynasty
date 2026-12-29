@@ -313,6 +313,11 @@ public final class Board {
             case YOUTH -> {
                 DynastyData dynasty = DynastyData.get(player.server);
                 Person child = dynasty.state.person(UUID.fromString(id));
+                // 빙의해서 아이가 된 플레이어 자신은 보육원에 맡기지 않고 바로 배운다
+                Person self = dynasty.played(player.getUUID());
+                if (self != null && self.id.equals(child.id)) {
+                    yield answer(Schooling.act(dynasty, child, act));
+                }
                 Result done = Nursery.act(dynasty, player, colony, child, act);
                 yield answer(done != null ? done : Schooling.act(dynasty, child, act));
             }
@@ -646,52 +651,75 @@ public final class Board {
             colony.getCitizenManager().getCitizens().stream().filter(c -> c.isChild() && !children.contains(c) && (nursery ? Nursery.attends(data, c) : Adoptions.orphan(data, c)
                     || Citizens.person(data, c).family().anyMatch(me.id::equals))).limit(ROWS).forEach(children::add);
         }
+        // 빙의해서 아이가 된 플레이어 자신도 배울 수 있다. 정착지가 없어도 보인다
+        Person self = data.played(player.getUUID());
+        boolean selfLearns = self != null && !self.adult;
         page.header.add(colony == null ? text("no_colony") : text("youth", colony.getName()));
-        page.header.add(text(children.isEmpty() ? nursery ? "nursery_none" : "youth_none" : nursery ? "nursery_how" : "youth_how"));
+        boolean any = !children.isEmpty() || selfLearns;
+        page.header.add(text(any ? nursery ? "nursery_how" : "youth_how" : nursery ? "nursery_none" : "youth_none"));
+        if (selfLearns) {
+            // 스승은 지금 서 있는 곳이 아니라 사는 정착지에서 고른다
+            pupil(player, page, data, Citizens.home(player), nursery, self, null);
+        }
         for (ICitizenData citizen : children) {
-            Person person = Citizens.person(data, citizen);
-            Youth youth = person.youth;
-            boolean orphan = Adoptions.orphan(data, citizen);
-            boolean mine = Schooling.raises(data, player, colony, person);
-            Component stage = orphan ? text("orphan") : youth == null ? text("baby") : text("youth_day", youth.time / Life.DAY + 1, Math.max(1, ModConfig.youthDays()));
-            if (!page.row(person.id.toString(), person.name, stage, orphan ? RED : youth == null ? GRAY : youth.tutor == null || youth.lesson == null ? GOLD : GREEN, mine && youth != null && (youth.tutor == null || youth.lesson == null))) {
-                continue;
-            }
-            page.tag.put("look", Looks.of(data, player.serverLevel(), citizen));
-            page.tag.putBoolean("child", true);
-            page.lines.add(Component.literal(person.name));
-            if (orphan) {
-                page.line("orphan_long");
-            }
-            if (nursery && Nursery.attends(data, citizen)) {
-                page.line(orphan ? "nursery_orphan" : person.nursed ? "nursery_nursed" : "nursery_busy");
-            }
-            if (youth == null) {
-                page.line(person.house == null ? "child_long" : "baby_long");
+            pupil(player, page, data, colony, nursery, Citizens.person(data, citizen), citizen);
+        }
+    }
+
+    /** 교육 탭의 아이 한 줄. citizen이 null이면 빙의해서 아이가 된 플레이어 자신이다. */
+    private static void pupil(ServerPlayer player, Page page, DynastyData data, IColony colony, boolean nursery, Person person, ICitizenData citizen) {
+        boolean self = citizen == null;
+        Youth youth = person.youth;
+        boolean orphan = !self && Adoptions.orphan(data, citizen);
+        boolean mine = self || Schooling.raises(data, player, colony, person);
+        // 배울 재능을 정했고, 스승이 있거나 혼자 배우는 아이는 준비가 됐다
+        boolean ready = youth != null && youth.lesson != null && (self || youth.tutor != null);
+        Component stage = orphan ? text("orphan") : youth == null ? text("baby") : text("youth_day", youth.time / Life.DAY + 1, Math.max(1, ModConfig.youthDays()));
+        if (!page.row(person.id.toString(), person.name, stage, orphan ? RED : youth == null ? GRAY : ready ? GREEN : GOLD, mine && youth != null && !ready)) {
+            return;
+        }
+        page.tag.put("look", self ? Looks.of(data, player.serverLevel(), person) : Looks.of(data, player.serverLevel(), citizen));
+        page.tag.putBoolean("child", true);
+        page.lines.add(Component.literal(person.name));
+        if (orphan) {
+            page.line("orphan_long");
+        }
+        if (!self && nursery && Nursery.attends(data, citizen)) {
+            page.line(orphan ? "nursery_orphan" : person.nursed ? "nursery_nursed" : "nursery_busy");
+        }
+        if (youth == null) {
+            page.line(!self && person.house == null ? "child_long" : "baby_long");
+        } else {
+            Person tutor = data.state.person(youth.tutor);
+            // 스승이 자기 자신이거나 없으면 혼자 배운다
+            boolean alone = self && (tutor == null || tutor.id.equals(person.id));
+            page.line("lesson", youth.lesson == null ? text("not_chosen") : Schooling.name(youth.lesson));
+            if (alone) {
+                page.line("self_taught");
             } else {
-                Person tutor = data.state.person(youth.tutor);
-                page.line("lesson", youth.lesson == null ? text("not_chosen") : Schooling.name(youth.lesson));
                 page.line("tutor", tutor == null ? text("not_chosen") : tutor.name);
-                if (tutor != null && tutor.player) {
-                    page.line("tutor_player");
-                }
-                if (youth.aim != null) {
-                    page.line(person.has(youth.aim) ? "aim_mend" : "aim_pass", Lifestyle.name(youth.aim), (int) Math.round(Schooling.chance(data, person) * 100));
-                }
             }
-            page.line("personality", Component.translatable("personality.colonydynasty." + person.personality().key()));
-            Component nature = Texts.nature(Looks.traits(data, person));
-            if (nature != null) {
-                page.lines.add(nature);
+            if (tutor != null && tutor.player && !tutor.id.equals(person.id)) {
+                page.line("tutor_player");
             }
-            for (Aptitude aptitude : Aptitude.values()) {
-                int learned = (int) person.learned[aptitude.ordinal()];
-                page.line(learned > 0 ? "learned" : "innate", Schooling.name(aptitude), person.effective(aptitude), learned);
+            if (youth.aim != null) {
+                page.line(person.has(youth.aim) ? "aim_mend" : "aim_pass", Lifestyle.name(youth.aim), (int) Math.round(Schooling.chance(data, person) * 100));
             }
+        }
+        page.line("personality", Component.translatable("personality.colonydynasty." + person.personality().key()));
+        Component nature = Texts.nature(Looks.traits(data, person));
+        if (nature != null) {
+            page.lines.add(nature);
+        }
+        for (Aptitude aptitude : Aptitude.values()) {
+            int learned = (int) person.learned[aptitude.ordinal()];
+            page.line(learned > 0 ? "learned" : "innate", Schooling.name(aptitude), person.effective(aptitude), learned);
+        }
+        if (!self) {
             Nursery.acts(data, player, colony, citizen).forEach(page::act);
-            if (mine) {
-                Schooling.acts(data, player, colony, person).forEach(page::act);
-            }
+        }
+        if (mine) {
+            Schooling.acts(data, player, colony, person).forEach(page::act);
         }
     }
 

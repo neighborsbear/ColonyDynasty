@@ -22,6 +22,7 @@ import com.neighborsbear.colonydynasty.world.DynastyData.Role;
 import com.neighborsbear.colonydynasty.world.DynastyService.Result;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -264,6 +265,9 @@ public final class PlayerService {
         Citizens.spawn(colony, left, place);
         refresh(player);
         Body.title(player, Component.literal(next.name), Component.translatable("message.colonydynasty.other_life", old.name));
+        if (next.youth != null && next.youth.lesson == null) {
+            askToLearn(player);
+        }
         DynastyService.announce(colony, Component.translatable("message.colonydynasty.handed_over", Texts.person(old), Texts.person(next)).withStyle(ChatFormatting.LIGHT_PURPLE));
         if (house != null) {
             DynastyService.fillThrone(colony, data, house);
@@ -438,6 +442,12 @@ public final class PlayerService {
         McaBridge.wear(player, look, stage);
     }
 
+    /** 빙의한 아이에게 교육 탭을 알린다. 누르면 교육 탭이 열린다. */
+    static void askToLearn(ServerPlayer player) {
+        player.sendSystemMessage(Component.translatable("message.colonydynasty.self_childhood").withStyle(style -> style
+                .withColor(ChatFormatting.GOLD).withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/dynasty youth"))));
+    }
+
     /** 아이인 플레이어의 하루하루. 아기로 하루를 지내고, 스스로 배우다가 어른이 된다. */
     private static void childhood(DynastyData data, ServerPlayer player, Person person) {
         data.setDirty();
@@ -446,6 +456,7 @@ public final class PlayerService {
                 return;
             }
             person.youth = new Youth();
+            askToLearn(player);
         }
         Schooling.self(data, person, INTERVAL);
         if (person.adult) {
