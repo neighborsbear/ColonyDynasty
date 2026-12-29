@@ -61,10 +61,6 @@ public final class Texts {
                 empty = false;
             }
         }
-        if (person.genome.inbred()) {
-            append(line, Component.translatable("trait.colonydynasty.inbred").withStyle(ChatFormatting.RED), empty);
-            empty = false;
-        }
         if (person.genome.pure()) {
             append(line, Component.translatable("trait.colonydynasty.pure").withStyle(ChatFormatting.GOLD), empty);
             empty = false;

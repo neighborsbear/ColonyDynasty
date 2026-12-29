@@ -273,7 +273,6 @@ public class DynastyData extends SavedData {
         tag.putInt("depth", p.depth);
         tag.putIntArray("base", p.genome.baseArray());
         tag.putIntArray("grades", p.genome.gradeArray());
-        tag.putBoolean("inbred", p.genome.inbred());
         if (p.genome.lineage() > 0) {
             tag.putInt("lineage", p.genome.lineage());
         }
@@ -337,7 +336,7 @@ public class DynastyData extends SavedData {
         if (tag.hasUUID("i")) {
             return readArchived(tag);
         }
-        Genome genome = new Genome(tag.getIntArray("base"), tag.getIntArray("grades"), tag.getBoolean("inbred"), tag.getInt("lineage"));
+        Genome genome = new Genome(tag.getIntArray("base"), tag.getIntArray("grades"), tag.getInt("lineage"));
         Person p = new Person(tag.getUUID("id"), tag.getLong("order"), tag.getString("name"), tag.getBoolean("female"),
                 tag.getBoolean("player"), genome, tag.getInt("depth"), getId(tag, "parentA"), getId(tag, "parentB"));
         p.alive = tag.getBoolean("alive");
