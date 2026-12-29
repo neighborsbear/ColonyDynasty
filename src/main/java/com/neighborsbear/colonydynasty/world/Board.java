@@ -856,7 +856,7 @@ public final class Board {
         }
         if (!land.start && land.scale != Scale.EMPIRE) {
             Scale next = land.scale.next();
-            page.line("land_next", Component.translatable("scale.colonydynasty." + next.key()), Math.round(land.people), Math.round(0.9 * land.scale.people), Math.round(land.growth));
+            page.line("land_next", Component.translatable("scale.colonydynasty." + next.key()), Math.round(land.people), Math.round(0.9 * land.scale.people), Math.min(60, Math.round(land.growth)));
         }
         // 자리가 모자라면 아래쪽 글이 잘리므로 오늘의 일을 먼저 보여 준다
         Residence home = Residents.home(player);

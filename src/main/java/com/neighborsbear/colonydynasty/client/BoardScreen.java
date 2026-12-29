@@ -214,15 +214,10 @@ public final class BoardScreen extends BaseScreen {
         int bottom = top + HEIGHT - 8 - buttonRows() * 21 - (view.contains("input") ? 22 : 0);
         int beside = x;
         if (body != null) {
-            Paper.inset(g, x, y, PORTRAIT, TALL);
-            // 아이는 작아서 더 크게 그린다. 자라면 그림에서도 커진다
-            int scale = 30 + Math.round(Math.max(0, 1.9F - body.getBbHeight()) * 20);
-            drawPerson(g, body, x + 1, y + 1, x + PORTRAIT - 1, y + TALL - 1, y + TALL - 4, scale, mouseX, mouseY);
             beside = x + PORTRAIT + 6;
         }
         int start = y;
         if (view.contains("opinion")) {
-            opinion(g, beside, y + 1);
             y += 12;
         }
         // 답은 늘 보이도록 자리를 먼저 남긴다
@@ -248,6 +243,19 @@ public final class BoardScreen extends BaseScreen {
         detailRight = left + WIDTH - 8;
         detailBottom = room;
         int shift = pieces.isEmpty() ? 0 : pieces.get(detailScroll).y - pieces.get(0).y;
+        // 초상화와 호감도도 글과 함께 넘어간다. 그대로 두면 초상화 아래의 글이 그 위에 겹친다
+        g.enableScissor(left, start, left + WIDTH, Math.max(start, room));
+        if (body != null && shift < TALL) {
+            int up = start - shift;
+            Paper.inset(g, x, up, PORTRAIT, TALL);
+            // 아이는 작아서 더 크게 그린다. 자라면 그림에서도 커진다
+            int scale = 30 + Math.round(Math.max(0, 1.9F - body.getBbHeight()) * 20);
+            drawPerson(g, body, x + 1, up + 1, x + PORTRAIT - 1, up + TALL - 1, up + TALL - 4, scale, mouseX, mouseY);
+        }
+        if (view.contains("opinion")) {
+            opinion(g, beside, start + 1 - shift);
+        }
+        g.disableScissor();
         for (int i = detailScroll; i < pieces.size(); i++) {
             Piece piece = pieces.get(i);
             if (piece.y - shift + 9 > room) {
