@@ -27,7 +27,9 @@ public final class Stories {
         Object[] args = new Object[story.args().size() + 1];
         args[0] = story.place();
         for (int i = 1; i < args.length; i++) {
-            args[i] = story.args().get(i - 1);
+            String word = story.args().get(i - 1);
+            // 화폐의 이름은 보는 사람의 언어로 나온다
+            args[i] = word.startsWith(Reforms.CURRENCY) ? Component.translatableWithFallback(word, word.substring(Reforms.CURRENCY.length())) : word;
         }
         return Component.translatable("story.colonydynasty." + story.key(), args);
     }

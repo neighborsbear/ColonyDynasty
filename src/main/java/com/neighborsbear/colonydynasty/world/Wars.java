@@ -4,7 +4,6 @@ import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.colony.IColony;
 import com.neighborsbear.colonydynasty.compat.Citizens;
 import com.neighborsbear.colonydynasty.core.House;
-import com.neighborsbear.colonydynasty.core.Coin;
 import com.neighborsbear.colonydynasty.core.Land;
 import com.neighborsbear.colonydynasty.core.Life;
 import com.neighborsbear.colonydynasty.core.Office;
@@ -318,7 +317,7 @@ public final class Wars {
     }
 
     static void gold(ServerPlayer player, int amount) {
-        Money.give(player, amount * (long) Coin.GOLD.value);
+        Money.give(player, amount * (long) Money.GOLD);
     }
 
     // ---- 병사 ----

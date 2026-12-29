@@ -4,7 +4,6 @@ import com.neighborsbear.colonydynasty.core.Coin;
 import com.neighborsbear.colonydynasty.platform.BaseScreen;
 import com.neighborsbear.colonydynasty.platform.Net;
 import com.neighborsbear.colonydynasty.world.Exchange;
-import com.neighborsbear.colonydynasty.world.Money;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.nbt.CompoundTag;
@@ -26,11 +25,16 @@ public final class ExchangeScreen extends BaseScreen {
     private static final int ROW = 20;
     private static final int ROWS = 7;
 
-    private record Kind(ItemStack stack, long value, boolean coin, long have) {
+    private record Kind(String id, ItemStack stack, long value, long have) {
     }
 
     private CompoundTag view;
     private final List<Kind> kinds = new ArrayList<>();
+    /** 두 칸에 보이는 돈의 번호. 왼쪽에는 지닌 것만 나온다. */
+    private final List<List<Integer>> shown = List.of(new ArrayList<>(), new ArrayList<>());
+    /** 이 지역의 화폐. */
+    private final List<Parchment.Unit> local = new ArrayList<>();
+    private long purse;
     private final int[] scroll = new int[2];
     /** 고른 줄. 0은 낼 돈, 1은 받을 돈. */
     private final int[] chosen = {-1, -1};
@@ -50,18 +54,29 @@ public final class ExchangeScreen extends BaseScreen {
         ListTag list = tag.getList("kinds", Tag.TAG_COMPOUND);
         for (int i = 0; i < list.size(); i++) {
             CompoundTag each = list.getCompound(i);
-            kinds.add(new Kind(ShopScreen.stack(each), each.getLong("value"), each.getBoolean("coin"), each.getLong("have")));
+            kinds.add(new Kind(each.getString("id"), ShopScreen.stack(each), each.getLong("value"), each.getLong("have")));
         }
-        if (chosen[0] < 0 || chosen[0] >= kinds.size() || chosen[1] >= kinds.size()) {
-            // 지닌 것 가운데 화폐가 아닌 것을 먼저 고른다
-            chosen[0] = 0;
-            for (int i = 0; i < kinds.size(); i++) {
-                if (kinds.get(i).have > 0 && (kinds.get(chosen[0]).have == 0 || kinds.get(chosen[0]).coin && !kinds.get(i).coin)) {
-                    chosen[0] = i;
-                }
+        shown.forEach(List::clear);
+        local.clear();
+        purse = 0;
+        for (int i = 0; i < kinds.size(); i++) {
+            Kind kind = kinds.get(i);
+            shown.get(1).add(i);
+            if (kind.have > 0) {
+                shown.get(0).add(i);
             }
-            int gold = Coin.values().length - 1 - Coin.GOLD.ordinal();
-            chosen[1] = chosen[0] == gold ? gold + 1 : gold;
+            if (i < tag.getInt("local")) {
+                local.add(new Parchment.Unit(kind.stack, kind.value));
+                purse += kind.value * kind.have;
+            }
+        }
+        if (chosen[0] < 0 || chosen[0] >= kinds.size() || chosen[1] >= kinds.size() || kinds.get(chosen[0]).have == 0 && !shown.get(0).isEmpty()) {
+            // 지닌 것 가운데 이곳의 화폐가 아닌 것을 먼저 고른다
+            chosen[0] = shown.get(0).stream().filter(i -> i >= local.size()).findFirst().orElse(shown.get(0).isEmpty() ? kinds.size() - 1 : shown.get(0).get(0));
+            chosen[1] = Math.min(1, local.size() - 1);
+            if (chosen[1] == chosen[0]) {
+                chosen[1] = Math.min(kinds.size() - 1, chosen[0] + 1);
+            }
         }
         count = Math.max(1, Math.min(count, Math.max(1, most())));
         if (minecraft != null) {
@@ -77,16 +92,16 @@ public final class ExchangeScreen extends BaseScreen {
         return kinds.get(chosen[1]);
     }
 
-    private int fee() {
-        return to().coin ? 0 : view.getInt("fee");
+    private int fee(int index) {
+        return index < local.size() ? 0 : view.getInt("fee");
     }
 
     private Coin.Swap swap() {
-        return Coin.swap(from().value, to().value, count, fee());
+        return Coin.swap(from().value, to().value, count, fee(chosen[1]));
     }
 
     private long most() {
-        return Math.min(Exchange.MOST, Coin.most(from().value, from().have, to().value, fee()));
+        return Math.min(Exchange.MOST, Coin.most(from().value, from().have, to().value, fee(chosen[1])));
     }
 
     private int x(int column) {
@@ -102,7 +117,7 @@ public final class ExchangeScreen extends BaseScreen {
         left = (width - Parchment.WIDTH) / 2;
         top = Math.max(-4, (height - Parchment.HEIGHT) / 2);
         for (int column = 0; column < 2; column++) {
-            scroll[column] = Math.max(0, Math.min(scroll[column], kinds.size() - ROWS));
+            scroll[column] = Math.max(0, Math.min(scroll[column], shown.get(column).size() - ROWS));
         }
         int y = top + LIST + ROWS * ROW + 20;
         int[] steps = {-10, -1, 1, 10};
@@ -123,8 +138,8 @@ public final class ExchangeScreen extends BaseScreen {
     private void send() {
         CompoundTag tag = ClientViews.message("exchange");
         tag.put("place", view.getCompound("place"));
-        tag.putInt("from", chosen[0]);
-        tag.putInt("to", chosen[1]);
+        tag.putString("from", from().id);
+        tag.putString("to", to().id);
         tag.putInt("count", (int) count);
         Net.toServer(tag);
     }
@@ -134,15 +149,15 @@ public final class ExchangeScreen extends BaseScreen {
         pointer = mouseX;
         Parchment.sheet(g, left, top);
         int right = left + Parchment.WIDTH - EDGE;
-        long purse = view.getLong("purse");
         g.drawString(font, title, left + EDGE, top + 16, Parchment.INK, false);
-        Parchment.coins(g, font, purse, right - Parchment.coinsWidth(font, purse) + 4, top + 16, Parchment.INK);
-        g.drawString(font, Component.translatable("gui.colonydynasty.exchange.fee", view.getInt("fee")), left + EDGE, top + 27, Parchment.SOFT, false);
+        Parchment.money(g, font, local, purse, right - Parchment.moneyWidth(font, local, purse) + 4, top + 16, Parchment.INK);
+        g.drawString(font, Component.translatable("gui.colonydynasty.exchange.fee", Net.read(view.getString("money")), view.getInt("fee")), left + EDGE, top + 27, Parchment.SOFT, false);
         for (int column = 0; column < 2; column++) {
             g.drawString(font, Component.translatable("gui.colonydynasty.exchange.column_" + column), x(column), top + 40, Parchment.SOFT, false);
             Parchment.line(g, x(column), top + LIST - 2, COLUMN);
-            for (int row = 0; row < Math.min(ROWS, kinds.size()); row++) {
-                row(g, column, row + scroll[column], x(column), y(row), hovered(mouseX, mouseY, column) == row + scroll[column]);
+            for (int row = 0; row < Math.min(ROWS, shown.get(column).size()); row++) {
+                int index = shown.get(column).get(row + scroll[column]);
+                row(g, column, index, x(column), y(row), hovered(mouseX, mouseY, column) == index);
             }
         }
         Parchment.column(g, left + EDGE + COLUMN + GAP / 2 - 1, top + 40, ROWS * ROW + 10);
@@ -159,7 +174,18 @@ public final class ExchangeScreen extends BaseScreen {
         }
         Coin.Swap swap = swap();
         MutableComponent text = Component.translatable("gui.colonydynasty.exchange.result", from().stack.getHoverName(), swap.pieces(), to().stack.getHoverName(), count);
-        return swap.change() == 0 ? text : text.append(Component.translatable("gui.colonydynasty.exchange.change", Money.text(swap.change())));
+        long change = swap.change() / local.get(local.size() - 1).value();
+        if (change > 0) {
+            text.append(Component.translatable("gui.colonydynasty.exchange.change"));
+            long left = swap.change();
+            for (Parchment.Unit unit : local) {
+                if (left >= unit.value()) {
+                    text.append(" ").append(unit.stack().getHoverName()).append(" " + left / unit.value());
+                    left %= unit.value();
+                }
+            }
+        }
+        return text;
     }
 
     private void row(GuiGraphics g, int column, int index, int x, int y, boolean hovered) {
@@ -175,15 +201,17 @@ public final class ExchangeScreen extends BaseScreen {
             Component have = Component.translatable("gui.colonydynasty.shop.have", kind.have);
             g.drawString(font, have, x + COLUMN - 4 - font.width(have), y + 5, kind.have > 0 ? Parchment.INK : Parchment.SOFT, false);
         } else {
-            long price = Coin.cost(kind.value, 1, kind.coin ? 0 : view.getInt("fee"));
-            Parchment.coins(g, font, price, x + COLUMN - Parchment.coinsWidth(font, price), y + 5, Parchment.INK);
+            // 이 지역의 화폐로 얼마인지. 끝자리는 올린다
+            long least = local.get(local.size() - 1).value();
+            long price = (Coin.cost(kind.value, 1, fee(index)) + least - 1) / least * least;
+            Parchment.money(g, font, local, price, x + COLUMN - Parchment.moneyWidth(font, local, price), y + 5, Parchment.INK);
         }
         Parchment.line(g, x, y + ROW - 2, COLUMN);
     }
 
     private int hovered(double mouseX, double mouseY, int column) {
         int row = (int) Math.floor((mouseY - y(0) + 1) / ROW);
-        return mouseX >= x(column) && mouseX < x(column) + COLUMN && row >= 0 && row < ROWS && row + scroll[column] < kinds.size() ? row + scroll[column] : -1;
+        return mouseX >= x(column) && mouseX < x(column) + COLUMN && row >= 0 && row < ROWS && row + scroll[column] < shown.get(column).size() ? shown.get(column).get(row + scroll[column]) : -1;
     }
 
     /** 줄을 고른다. column이 0이면 낼 돈, 1이면 받을 돈이다. */

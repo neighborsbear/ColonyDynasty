@@ -203,7 +203,7 @@ public final class Horses {
         return Math.max(0, Math.min(1.2, (value - low) / (high - low)));
     }
 
-    /** 금괴로 치르는 값. */
+    /** 금괴로 센 값. */
     public static int price(AbstractHorse horse) {
         double quality = quality(horse);
         return (int) Math.round(6 + 34 * quality * quality);
@@ -219,8 +219,15 @@ public final class Horses {
     /** 매물을 만졌다. 어떤 말인지 알려 주고 살 수 있게 한다. */
     public static void look(ServerPlayer player, AbstractHorse horse) {
         LOOKED.put(player.getUUID(), horse.getUUID());
+        Land land = seller(player.server, horse);
         player.sendSystemMessage(Component.translatable("text.colonydynasty.horse", horse.getType().getDescription(), number(speed(horse)), number(jump(horse)),
-                Math.round(horse.getMaxHealth() / 2), Money.gold(price(horse))).withStyle(ChatFormatting.GOLD).append(Texts.button("horse_buy", "/dynasty horse")));
+                Math.round(horse.getMaxHealth() / 2), land == null ? Money.gold(price(horse)) : Money.at(player.server, land).text(price(horse) * Money.GOLD)).withStyle(ChatFormatting.GOLD).append(Texts.button("horse_buy", "/dynasty horse")));
+    }
+
+    /** 이 매물을 파는 마을. */
+    private static Land seller(MinecraftServer server, AbstractHorse horse) {
+        String key = horse.getPersistentData().getString(SALE);
+        return WorldData.get(server).lands.get(UUID.fromString(key.substring(0, key.indexOf('/'))));
     }
 
     private static String number(double value) {
@@ -237,7 +244,7 @@ public final class Horses {
         MinecraftServer server = player.server;
         WorldData data = WorldData.get(server);
         String key = horse.getPersistentData().getString(SALE);
-        Land land = data.lands.get(UUID.fromString(key.substring(0, key.indexOf('/'))));
+        Land land = seller(server, horse);
         if (land == null || OUT.get(key) != horse) {
             return fail(player, Component.translatable("why.colonydynasty.horse_gone"));
         }
@@ -249,8 +256,10 @@ public final class Horses {
             return fail(player, Component.translatable("why.colonydynasty.horse_nobody"));
         }
         int price = price(horse);
-        if (CourtService.gold(player) < price) {
-            return fail(player, Component.translatable("why.colonydynasty.gold", Money.gold(price)));
+        Money.Tender tender = Money.at(server, land);
+        long cost = tender.price(price * Money.GOLD);
+        if (tender.purse(player) < cost) {
+            return fail(player, Component.translatable("why.colonydynasty.gold", tender.text(cost)));
         }
         horse.getPersistentData().remove(SALE);
         horse.tameWithName(player);
@@ -259,7 +268,7 @@ public final class Horses {
             horse.getPersistentData().putString(SALE, key);
             return fail(player, Component.translatable("why.colonydynasty.horse_refuses"));
         }
-        CourtService.pay(player, price);
+        Money.take(player, cost, tender);
         OUT.remove(key);
         LOOKED.remove(player.getUUID());
         horse.setInvulnerable(false);
@@ -271,7 +280,7 @@ public final class Horses {
         relation.change(1);
         data.setDirty();
         horse.playSound(SoundEvents.VILLAGER_YES, 1, 1);
-        player.sendSystemMessage(Component.translatable("text.colonydynasty.horse_bought", horse.getType().getDescription(), Money.gold(price)).withStyle(ChatFormatting.GREEN));
+        player.sendSystemMessage(Component.translatable("text.colonydynasty.horse_bought", horse.getType().getDescription(), tender.text(cost)).withStyle(ChatFormatting.GREEN));
         return true;
     }
 

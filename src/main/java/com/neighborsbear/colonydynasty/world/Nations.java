@@ -5,6 +5,7 @@ import com.minecolonies.api.colony.IColonyManager;
 import com.neighborsbear.colonydynasty.compat.Citizens;
 import com.neighborsbear.colonydynasty.core.Land;
 import com.neighborsbear.colonydynasty.core.Nation;
+import com.neighborsbear.colonydynasty.core.Reform;
 import com.neighborsbear.colonydynasty.platform.Body;
 import com.neighborsbear.colonydynasty.platform.ModConfig;
 import com.neighborsbear.colonydynasty.world.DynastyService.Result;
@@ -151,6 +152,10 @@ public final class Nations {
             }
             r.peace = null;
         });
+        Reform reform = data.reforms.remove(old);
+        if (reform != null) {
+            data.reforms.putIfAbsent(next, reform);
+        }
         Nation nation = data.nations.remove(old);
         if (nation != null && !data.nations.containsKey(next)) {
             Nation moved = new Nation(next, nation.name, nation.founded);

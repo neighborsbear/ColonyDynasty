@@ -4,6 +4,7 @@ import com.neighborsbear.colonydynasty.core.Adventurer;
 import com.neighborsbear.colonydynasty.core.Errand;
 import com.neighborsbear.colonydynasty.core.Land;
 import com.neighborsbear.colonydynasty.core.Nation;
+import com.neighborsbear.colonydynasty.core.Reform;
 import com.neighborsbear.colonydynasty.core.Omen;
 import com.neighborsbear.colonydynasty.core.Relation;
 import com.neighborsbear.colonydynasty.core.Residence;
@@ -43,6 +44,8 @@ public class WorldData extends SavedData {
     public final Map<UUID, Land> lands = new LinkedHashMap<>();
     /** 국가를 세운 플레이어 계정마다 하나. */
     public final Map<UUID, Nation> nations = new HashMap<>();
+    /** 왕마다 마지막으로 한 화폐 개혁. */
+    public final Map<UUID, Reform> reforms = new HashMap<>();
     /** 이웃에서 주민으로 사는 플레이어. */
     public final Map<UUID, Residence> homes = new HashMap<>();
     public final List<Voyage> voyages = new ArrayList<>();
@@ -94,6 +97,7 @@ public class WorldData extends SavedData {
             strings(t, "vassals", nation.vassals::add);
             data.nations.put(nation.owner, nation);
         });
+        each(tag, "reforms", t -> data.reforms.put(t.getUUID("king"), new Reform(t.getString("coin"), t.getLong("day"))));
         each(tag, "homes", t -> {
             Residence home = new Residence(t.getUUID("land"), t.getLong("since"));
             home.standing = t.getInt("standing");
@@ -278,6 +282,12 @@ public class WorldData extends SavedData {
             t.putString("name", nation.name);
             t.putLong("founded", nation.founded);
             t.put("vassals", strings(nation.vassals));
+            return t;
+        }));
+        tag.put("reforms", list(reforms.entrySet(), (entry, t) -> {
+            t.putUUID("king", entry.getKey());
+            t.putString("coin", entry.getValue().coin());
+            t.putLong("day", entry.getValue().day());
             return t;
         }));
         tag.put("homes", list(homes.entrySet(), (entry, t) -> {

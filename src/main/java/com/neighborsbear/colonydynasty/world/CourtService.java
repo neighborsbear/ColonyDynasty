@@ -6,7 +6,6 @@ import com.minecolonies.api.colony.IColonyManager;
 import com.minecolonies.api.entity.citizen.Skill;
 import com.neighborsbear.colonydynasty.compat.Citizens;
 import com.neighborsbear.colonydynasty.core.Aptitude;
-import com.neighborsbear.colonydynasty.core.Coin;
 import com.neighborsbear.colonydynasty.core.Court;
 import com.neighborsbear.colonydynasty.core.CourtEvent;
 import com.neighborsbear.colonydynasty.core.CourtEvent.Choice;
@@ -321,14 +320,14 @@ public final class CourtService {
         }
     }
 
-    /** 낼 수 있는 돈을 금화로 센 것. */
+    /** 낼 수 있는 돈을 금괴로 센 것. 어떤 돈이든 센다. */
     static int gold(ServerPlayer player) {
-        return (int) Math.min(Integer.MAX_VALUE, Money.purse(player) / Coin.GOLD.value);
+        return (int) Math.min(Integer.MAX_VALUE, Money.any(player).purse(player) / Money.GOLD);
     }
 
-    /** 금화로 센 값을 낸다. */
+    /** 금괴로 센 값을 낸다. */
     static void pay(ServerPlayer player, int amount) {
-        Money.take(player, amount * (long) Coin.GOLD.value);
+        Money.take(player, amount * (long) Money.GOLD, Money.any(player));
     }
 
     // ---- 알림 ----

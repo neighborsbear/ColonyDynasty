@@ -1,5 +1,10 @@
 package com.neighborsbear.colonydynasty.gametest;
 
+import com.neighborsbear.colonydynasty.core.Mint;
+import com.neighborsbear.colonydynasty.core.Reform;
+import com.neighborsbear.colonydynasty.core.Region;
+import java.util.HashSet;
+import java.util.Set;
 import com.evandev.fieldguide.server.progress.FieldGuideProgressManager;
 import com.minecolonies.api.blocks.ModBlocks;
 import com.minecolonies.api.colony.ICitizenData;
@@ -275,7 +280,7 @@ public class WorldGameTests {
         s.check(home.standing == 0, "Paid without bread");
         s.player().getInventory().add(new ItemStack(Items.BREAD, 5));
         press(s, "life", "home", "deliver", "");
-        s.check(home.standing == 6 && count(s, Items.BREAD) == 1 && Money.held(s.player()) == 40, "The work was not paid");
+        s.check(home.standing == 6 && count(s, Items.BREAD) == 1 && near(Money.held(s.player()), 400), "The work was not paid");
         press(s, "life", "home", "work", "");
         s.check(home.errand == null, "Two jobs in one day");
         Residence copy = WorldData.load(world(s).save(new CompoundTag())).homes.get(me);
@@ -461,7 +466,7 @@ public class WorldGameTests {
         Relation saved = WorldData.load(world(s).save(new CompoundTag())).lands.get(land.id).relation(me);
         s.check(saved.favor(0).turn == favor.turn, "The wish was not saved");
         press(s, "world", post, "wish_grant", "");
-        s.check(favor.turn < 0 && count(s, item) == 0 && Money.held(s.player()) == 20 * Want.Kind.GOODS.emeralds && relation.opinion == Want.Kind.GOODS.opinion, "The goods were not taken or paid");
+        s.check(favor.turn < 0 && count(s, item) == 0 && near(Money.held(s.player()), 200 * Want.Kind.GOODS.emeralds) && relation.opinion == Want.Kind.GOODS.opinion, "The goods were not taken or paid");
         press(s, "world", post, "wish", "");
         s.check(favor.turn < 0, "They want something again at once");
         favor.last = -1;
@@ -645,51 +650,124 @@ public class WorldGameTests {
         return acts.stream().anyMatch(a -> a.key().equals(key));
     }
 
-    /** 화폐를 먼저 내고 거스름을 받는다. 설정에 적은 물건도 돈이 되고, 환전은 화폐가 아닌 것을 받을 때만 수수료가 붙는다. */
+    /** 지역마다 화폐가 다르고, 마을은 그 화폐만, 작은 마을은 물건만 받는다. 환전은 그 지역의 화폐로 바꿀 때만 공짜다. */
     @GameTest(template = EMPTY, batch = "worldMoney")
     public static void coinsAndExchange(GameTestHelper helper) {
         Scene s = DynastyGameTests.scene(helper);
         ServerPlayer player = s.player();
-        List<? extends String> before = ModConfig.currencies();
-        player.getInventory().clearContent();
-        Money.give(player, 2345);
-        s.check(count(s, ModItems.coin(Coin.PLATINUM)) == 2 && count(s, ModItems.coin(Coin.GOLD)) == 3 && count(s, ModItems.coin(Coin.SILVER)) == 4 && count(s, ModItems.coin(Coin.COPPER)) == 5, "Wrong coins");
-        player.getInventory().add(new ItemStack(Items.GOLD_INGOT, 2));
-        for (int price : new int[]{7, 340, 999, 1}) {
-            long held = Money.held(player);
-            Money.take(player, price);
-            s.check(Money.held(player) == held - price && count(s, Items.GOLD_INGOT) == 2, "Paid the wrong amount for " + price + ": " + Money.held(player));
+        MinecraftServer server = s.level().getServer();
+        // 맞닿은 지역은 화폐가 다르고 네 가지가 모두 나온다
+        Set<Integer> found = new HashSet<>();
+        int changes = 0;
+        int last = -1;
+        for (int x = -12000; x <= 12000; x += 100) {
+            int coin = Region.of(7, x, 40, 3000, 4);
+            found.add(coin);
+            changes += coin == last ? 0 : 1;
+            last = coin;
         }
-        Money.take(player, Money.held(player));
-        s.check(player.getInventory().isEmpty(), "Something was left after paying everything");
-        // 금괴와 에메랄드로도 내고 거스름은 화폐로 받는다
-        player.getInventory().add(new ItemStack(Items.GOLD_INGOT));
-        player.getInventory().add(new ItemStack(Items.EMERALD));
-        Money.take(player, 110);
-        s.check(Money.held(player) == 10 && count(s, ModItems.coin(Coin.SILVER)) == 1, "Wrong change");
-        // 설정에 적은 물건
+        s.check(found.size() == 4 && changes >= 6 && changes <= 20, "Wrong regions: " + found + " " + changes);
+        s.check(Region.of(7, 500, 500, 3000, 1) == 0, "One currency must be used everywhere");
+
+        Land town = land(s, 9000, Scale.TOWN);
+        Land hamlet = land(s, 9400, Scale.HAMLET);
+        Money.Tender open = Money.at(server, town);
+        s.check(open.kinds().size() == 19 && open.money().kinds().size() == 4, "A town without an exchange must take any money");
+        town.exchange = new Land.Plot("exchange", town.x, 64, town.z, 11, 11, 0);
+        town.exchange.level = 1;
+        Money.Tender coin = Money.at(server, town);
+        s.check(coin.kinds().equals(open.money().kinds()), "The town takes more than its own coin");
+        Money.Tender barter = Money.at(server, hamlet);
+        s.check(barter.kinds().stream().noneMatch(Money.Kind::coin) && barter.money().kinds().get(0).item() == Items.EMERALD, "The hamlet does not barter");
+
         player.getInventory().clearContent();
+        player.getInventory().add(new ItemStack(Items.GOLD_INGOT, 3));
+        s.check(coin.held(player) == 0 && barter.held(player) == 3000, "Wrong purse");
+        Money.take(player, 1200, barter);
+        s.check(count(s, Items.GOLD_INGOT) == 1 && count(s, Items.EMERALD) == 4, "Wrong change in the hamlet");
+        player.getInventory().clearContent();
+        // 동화 2345닢의 값을 받으면 네 가지로 나뉘고, 내면 거스름이 딱 맞는다
+        List<Money.Kind> set = coin.money().kinds();
+        long copper = set.get(3).value();
+        for (Money.Kind kind : set) {
+            s.check(kind.value() * 10 == copper * 10 * (long) Math.pow(10, 3 - set.indexOf(kind)), "Wrong worth of " + kind.item());
+        }
+        Money.give(player, 2340 * copper, coin);
+        s.check(count(s, set.get(0).item()) == 2 && count(s, set.get(1).item()) == 3 && count(s, set.get(2).item()) == 4 && count(s, set.get(3).item()) == 0, "Wrong coins");
+        for (int price : new int[]{7, 340, 999, 1}) {
+            long held = coin.held(player);
+            Money.take(player, price * copper, coin);
+            s.check(coin.held(player) == held - price * copper, "Paid the wrong amount for " + price);
+        }
+        // 마을 밖의 일에는 어떤 돈이든 낸다. 화폐로 충분하면 금괴는 그대로다
+        player.getInventory().add(new ItemStack(Items.GOLD_INGOT, 2));
+        Money.take(player, 1000, Money.any(player));
+        s.check(count(s, Items.GOLD_INGOT) == 2, "Spent ingots before coins");
+        Money.take(player, Money.held(player), Money.any(player));
+        s.check(player.getInventory().isEmpty(), "Something was left after paying everything");
+
+        // 화폐 개혁: 다스리는 곳이 모두 새 화폐를 쓰고, 한동안 다시 하지 못한다
+        UUID me = player.getUUID();
+        town.owner = me;
+        hamlet.owner = me;
+        Money.Currency next = Money.coins().stream().filter(c -> !c.equals(open.money())).findFirst().orElseThrow();
+        String row = "coin:" + next.name();
+        press(s, "nation", row, "reform", "");
+        s.check(world(s).reforms.isEmpty(), "Reformed without paying");
+        player.getInventory().add(new ItemStack(Items.DIAMOND, 64));
+        long paid = Money.held(player);
+        int liked = town.relation(me).opinion;
+        press(s, "nation", row, "reform", "");
+        s.check(Money.at(server, town).kinds().equals(next.kinds()) && Money.at(server, hamlet).money().equals(next), "The reform did not reach the towns");
+        s.check(paid - Money.held(player) >= Money.GOLD * Reform.cost(2) && town.relation(me).opinion < liked, "The reform cost nothing: " + (paid - Money.held(player)) + " " + liked + " " + town.relation(me).opinion);
+        s.check(WorldData.load(world(s).save(new CompoundTag())).reforms.equals(world(s).reforms), "The reform was not saved");
+        press(s, "nation", row, "reform_end", "");
+        s.check(Money.at(server, town).money().equals(next), "Two reforms in a row");
+        world(s).reforms.put(me, new Reform(next.name(), -Reform.WAIT));
+        press(s, "nation", row, "reform_end", "");
+        s.check(Money.at(server, town).money().equals(open.money()) && Money.at(server, hamlet).money().kinds().get(0).item() == Items.EMERALD, "The old money did not come back");
+        player.getInventory().clearContent();
+
+        // 설정에 적은 돈
         ModConfig.setCurrencies(List.of("minecraft:apple, 50", "gone:coin, 5", "#minecraft:planks, 2", "broken", "minecraft:stick, -3"));
-        s.check(Money.worth(new ItemStack(Items.APPLE)) == 50 && Money.worth(new ItemStack(Items.OAK_PLANKS)) == 2 && Money.worth(new ItemStack(Items.GOLD_INGOT)) == 0 && Money.worth(new ItemStack(Items.STICK)) == 0, "The money of the config was not read");
-        ModConfig.setCurrencies(List.copyOf(before));
+        s.check(Money.worth(new ItemStack(Items.APPLE)) == 500 && Money.worth(new ItemStack(Items.OAK_PLANKS)) == 20 && Money.worth(new ItemStack(Items.GOLD_INGOT)) == 0 && Money.worth(new ItemStack(Items.STICK)) == 0, "The money of the config was not read");
+        ModConfig.setCurrencies(List.of());
+        s.check(Money.at(server, hamlet).money().equals(open.money()), "The hamlet has nothing to take");
+        ModConfig.setCurrencies(null);
+        ModConfig.setCoins(List.of("clay = minecraft:clay_ball 0.5, minecraft:brick 40, gone:coin 7", "broken", "none = gone:coin 1"));
+        s.check(Money.coins().size() == 1 && Money.at(server, town).money().kinds().stream().map(Money.Kind::item).toList().equals(List.of(Items.BRICK, Items.CLAY_BALL)) && Money.worth(new ItemStack(Items.CLAY_BALL)) == 5, "The coin of the config was not used");
+        ModConfig.setCoins(List.of());
+        s.check(Money.at(server, town).money().kinds().get(0).item() == Items.EMERALD, "The town still wants coins");
+        ModConfig.setCoins(null);
+
         // 환전
         Money.Kind ingot = kind(Items.GOLD_INGOT);
         Money.Kind diamond = kind(Items.DIAMOND);
-        Money.Kind silver = kind(ModItems.coin(Coin.SILVER));
+        Money.Currency ruden = Money.coins().get(0);
+        Money.Kind silver = kind(ModItems.coin(Mint.RUDEN, Coin.SILVER));
+        Money.Kind foreign = kind(ModItems.coin(Mint.SAHAR, Coin.SILVER));
         player.getInventory().add(new ItemStack(Items.GOLD_INGOT, 4));
-        Exchange.swap(player, ingot, silver, 10);
-        s.check(count(s, Items.GOLD_INGOT) == 3 && count(s, ModItems.coin(Coin.SILVER)) == 10, "Changing into coins was not free");
-        Exchange.swap(player, ingot, diamond, 1);
-        s.check(count(s, Items.DIAMOND) == 0 && count(s, Items.GOLD_INGOT) == 3, "Got a diamond without the fee");
+        Exchange.swap(player, ingot, silver, ruden, 10);
+        s.check(count(s, Items.GOLD_INGOT) == 3 && count(s, silver.item()) == 10, "Changing into the local money was not free");
+        Exchange.swap(player, silver, foreign, ruden, 7);
+        s.check(count(s, silver.item()) == 10 && count(s, foreign.item()) == 0, "Got foreign money without the fee");
+        // 사하르 은화 넷은 루덴 은화 여섯의 값이고 수수료가 10%라서 6.6이다. 일곱을 내고 동화 넷을 돌려받는다
+        Exchange.swap(player, silver, foreign, ruden, 4);
+        s.check(count(s, silver.item()) == 3 && count(s, foreign.item()) == 4 && count(s, ModItems.coin(Mint.RUDEN, Coin.COPPER)) == 4, "Wrong fee for foreign money");
         player.getInventory().add(new ItemStack(Items.GOLD_INGOT));
-        Exchange.swap(player, ingot, diamond, 1);
-        s.check(count(s, Items.DIAMOND) == 1 && count(s, Items.GOLD_INGOT) == 0 && Money.held(player) == 300 + 100 + 70, "Wrong fee: " + Money.held(player));
+        Exchange.swap(player, ingot, diamond, ruden, 1);
+        s.check(count(s, Items.DIAMOND) == 1 && count(s, Items.GOLD_INGOT) == 0 && count(s, silver.item()) == 10, "Wrong fee for a diamond");
         for (long have = 0; have < 60; have++) {
             long most = Coin.most(20, have, 300, 10);
             s.check((most == 0 || Coin.swap(20, 300, most, 10).pieces() <= have) && Coin.swap(20, 300, most + 1, 10).pieces() > have, "Wrong maximum for " + have);
         }
         player.getInventory().clearContent();
         done(s);
+    }
+
+    /** 화폐의 개수로 맞추면서 생긴 차이뿐인지. */
+    private static boolean near(long money, long value) {
+        return Math.abs(money - value) <= 80;
     }
 
     private static Money.Kind kind(Item item) {
@@ -923,7 +1001,7 @@ public class WorldGameTests {
             ItemStack coins = body.getInventoryCitizen().getStackInSlot(i);
             gold += (int) (coins.getCount() * Money.worth(coins));
         }
-        s.check(other.isRemoved() && gold == 100 * Math.max(1, Horses.price(other) / 2), "The horse was not sold: " + gold);
+        s.check(other.isRemoved() && near(gold, Money.GOLD * Math.max(1, Horses.price(other) / 2)), "The horse was not sold: " + gold);
         spare.setCustomName(null);
         s.check(StableCare.surplus(house, List.of(ours, spare), true) == null, "Sold two horses in one day");
         ModConfig.setStableCare(Horses.Trade.NEVER);

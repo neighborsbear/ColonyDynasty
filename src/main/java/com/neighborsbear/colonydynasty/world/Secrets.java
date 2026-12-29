@@ -429,7 +429,7 @@ public final class Secrets {
     /** @param rumor 이만큼에 한 번은 이야기도 들려준다. 0이면 없다 */
     private static Component pay(ServerPlayer player, Secret secret, Townsman contact, int emeralds, int rumor) {
         Money.give(player, Money.emeralds(emeralds));
-        Component said = text("paid", Money.text(Money.emeralds(emeralds)));
+        Component said = text("paid", Money.any(player).text(Money.emeralds(emeralds)));
         if (rumor > 0 && RANDOM.nextInt(rumor) == 0) {
             said = said.copy().append(" ").append(Rumors.pick(player, RANDOM));
         }

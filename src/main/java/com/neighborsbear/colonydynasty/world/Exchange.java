@@ -18,9 +18,10 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.item.ItemStack;
 
+import java.util.ArrayList;
 import java.util.List;
 
-/** 환전. 환전대나 환전상 앞에서 돈을 다른 돈으로 바꾼다. 화폐로 바꾸는 것은 공짜이고, 다른 물건으로 바꿀 때만 수수료가 붙는다. */
+/** 환전. 환전대나 환전상 앞에서 돈을 다른 돈으로 바꾼다. 그 지역의 화폐로 바꾸는 것은 공짜이고, 다른 돈으로 바꿀 때만 수수료가 붙는다. */
 public final class Exchange {
     private static final double REACH = 8;
     /** 한 번에 받을 수 있는 개수. */
@@ -32,6 +33,11 @@ public final class Exchange {
     /** 이 마을에 환전소가 있을 수 있는지. */
     static boolean trades(Land land) {
         return ModConfig.exchanges() && (land.start || land.scale.compareTo(Scale.TOWN) >= 0);
+    }
+
+    /** 환전소가 서 있어서 그 지역의 화폐를 구할 수 있는지. */
+    static boolean stands(Land land) {
+        return trades(land) && land.exchange != null && land.exchange.level > 0;
     }
 
     /** 환전상이 설 자리. 지금은 설 수 없으면 null. */
@@ -66,13 +72,19 @@ public final class Exchange {
         tag.putString("type", "exchange");
         tag.put("place", place);
         tag.putInt("fee", ModConfig.exchangeFee());
-        tag.putLong("purse", Money.held(player));
+        List<Money.Kind> local = Money.local(player).kinds();
+        List<Money.Kind> shown = new ArrayList<>(local);
+        // 이곳의 화폐, 금괴 같은 물건, 다른 지역의 화폐 순서로 보여 준다
+        Money.goods().stream().filter(kind -> !local.contains(kind)).forEach(shown::add);
+        Money.kinds().stream().filter(kind -> !shown.contains(kind)).forEach(shown::add);
+        tag.putInt("local", local.size());
+        tag.putString("money", Net.write(Money.local(player).label()));
         ListTag kinds = new ListTag();
-        for (Money.Kind kind : Money.kinds()) {
+        for (Money.Kind kind : shown) {
             CompoundTag each = new CompoundTag();
             each.put("stack", StackData.save(player.server.registryAccess(), new ItemStack(kind.item())));
+            each.putString("id", Reforms.key(kind));
             each.putLong("value", kind.value());
-            each.putBoolean("coin", kind.coin());
             each.putLong("have", Money.count(player, kind.item()));
             kinds.add(each);
         }
@@ -88,26 +100,29 @@ public final class Exchange {
         if (!near(player, place)) {
             return;
         }
-        List<Money.Kind> kinds = Money.kinds();
-        int from = tag.getInt("from");
-        int to = tag.getInt("to");
+        Money.Kind from = kind(tag.getString("from"));
+        Money.Kind to = kind(tag.getString("to"));
         Component said = Component.translatable("message.colonydynasty.not_now").withStyle(ChatFormatting.DARK_RED);
-        if (from >= 0 && to >= 0 && from < kinds.size() && to < kinds.size() && from != to) {
-            said = swap(player, kinds.get(from), kinds.get(to), Math.max(1, Math.min(MOST, tag.getInt("count"))));
+        if (from != null && to != null && !from.equals(to)) {
+            said = swap(player, from, to, Money.local(player), Math.max(1, Math.min(MOST, tag.getInt("count"))));
         }
         send(player, place, said);
     }
 
-    /** 바꾸고 할 말을 돌려준다. */
-    public static Component swap(ServerPlayer player, Money.Kind from, Money.Kind to, int count) {
-        Coin.Swap swap = Coin.swap(from.value(), to.value(), count, to.coin() ? 0 : ModConfig.exchangeFee());
+    private static Money.Kind kind(String id) {
+        return Money.kinds().stream().filter(kind -> Reforms.key(kind).equals(id)).findFirst().orElse(null);
+    }
+
+    /** 바꾸고 할 말을 돌려준다. 거스름은 이 지역의 화폐(local)다. */
+    public static Component swap(ServerPlayer player, Money.Kind from, Money.Kind to, Money.Currency local, int count) {
+        Coin.Swap swap = Coin.swap(from.value(), to.value(), count, local.kinds().contains(to) ? 0 : ModConfig.exchangeFee());
         Component paid = Component.translatable("text.colonydynasty.amount", new ItemStack(from.item()).getHoverName(), swap.pieces());
         if (Money.count(player, from.item()) < swap.pieces()) {
             return Component.translatable("why.colonydynasty.exchange", paid).withStyle(ChatFormatting.DARK_RED);
         }
         Money.remove(player, from.item(), swap.pieces());
-        Money.stacks(to.item(), count).forEach(player.getInventory()::placeItemBackInInventory);
-        Money.give(player, swap.change());
+        Money.put(player, Money.stacks(to.item(), count));
+        Money.change(player, swap.change(), local);
         player.level().playSound(null, player.blockPosition(), SoundEvents.CHAIN_PLACE, SoundSource.PLAYERS, 0.6F, 1.6F);
         return Component.translatable("message.colonydynasty.exchanged", paid, Component.translatable("text.colonydynasty.amount", new ItemStack(to.item()).getHoverName(), count));
     }

@@ -14,6 +14,7 @@ import com.neighborsbear.colonydynasty.core.Office;
 import com.neighborsbear.colonydynasty.core.Person;
 import com.neighborsbear.colonydynasty.core.Personality;
 import com.neighborsbear.colonydynasty.core.Petition;
+import com.neighborsbear.colonydynasty.core.Reform;
 import com.neighborsbear.colonydynasty.core.Relation;
 import com.neighborsbear.colonydynasty.core.RealmDeed;
 import com.neighborsbear.colonydynasty.core.Residence;
@@ -71,6 +72,8 @@ public final class Board {
     private static final int FEAST = 12;
     /** 게시판에 붙은 부탁의 줄. 뒤에 마을의 번호가 붙는다. */
     private static final String WISH = "wish:";
+    /** 국가 화면에서 화폐의 줄. */
+    private static final String COIN = "coin:";
 
     /** 한 화면의 내용. */
     private static final class Page {
@@ -82,6 +85,13 @@ public final class Board {
         String selected = "";
 
         /** 목록에 한 줄을 더한다. 고른 것이 없으면 첫 줄이 고른 줄이 된다. 이 줄이 고른 줄이면 true. */
+        /** 이름이 아이템처럼 보는 사람의 언어로 나와야 하는 줄. */
+        boolean row(String id, Component name, Component sub, int dot, boolean mark) {
+            boolean chosen = row(id, name.getString(), sub, dot, mark);
+            rows.getCompound(rows.size() - 1).putString("label", Net.write(name));
+            return chosen;
+        }
+
         boolean row(String id, String name, Component sub, int dot, boolean mark) {
             CompoundTag row = new CompoundTag();
             row.putString("id", id);
@@ -648,6 +658,7 @@ public final class Board {
         page.tag.put("look", Villages.look(player.serverLevel(), ruler == null ? land.slot(0) : ruler.id, ruler == null ? land.female(0) : ruler.female, Folk.RULER));
         page.line("land_ruler", name, Math.round(land.people), Math.round(land.army));
         page.lines.add(Goods.line(player, land));
+        page.line("land_money", Money.at(player.server, land).names());
         if (id.equals(land.owner)) {
             page.lines.add(text(land.tributary ? "land_tribute" : "land_yours", Money.gold(land.tax())).copy().withStyle(ChatFormatting.DARK_GREEN));
         } else if (land.owner != null) {
@@ -696,7 +707,7 @@ public final class Board {
         int holdings = Nations.holdings(player.server, me);
         page.header.add(own == null ? text("no_nation") : Nations.name(player.server, own));
         page.header.add(text("holdings", holdings));
-        if (page.row("nation", own == null ? text("no_nation").getString() : own.name, text("holdings", holdings), own == null ? GRAY : GOLD, own == null && holdings >= ModConfig.nationHoldings())) {
+        if (page.row("nation", own == null ? text("no_nation") : Component.literal(own.name), text("holdings", holdings), own == null ? GRAY : GOLD, own == null && holdings >= ModConfig.nationHoldings())) {
             page.tag.putString("input", own == null ? "" : own.name);
             if (own == null) {
                 page.line("nation_how", ModConfig.nationHoldings(), holdings);
@@ -716,6 +727,18 @@ public final class Board {
             if (page.row(Citizens.key(colony), colony.getName(), text("holding_colony"), GREEN, false)) {
                 page.lines.add(Component.literal(colony.getName()));
                 page.line("holding_colony_long", colony.getCitizenManager().getCurrentCitizenCount());
+            }
+        }
+        if (ModConfig.reforms() && Nations.king(player.server, me)) {
+            Money.Currency now = Reforms.coin(player.server, me);
+            for (Money.Currency money : Money.coins()) {
+                boolean mine = money.equals(now);
+                if (page.row(COIN + money.name(), money.label(), text(mine ? "coin_mine" : "coin_other"), mine ? GOLD : GRAY, false)) {
+                    page.lines.add(money.label());
+                    money.kinds().forEach(kind -> page.line("coin_worth", Money.name(kind), Money.gold(kind.value() / (double) Money.GOLD)));
+                    page.line("reform_how", Reform.WAIT);
+                    page.act(Act.grave(mine ? "reform_end" : "reform", Reforms.why(player), Money.gold(Reforms.cost(player))));
+                }
             }
         }
         for (Land land : data.lands.values()) {
@@ -752,6 +775,10 @@ public final class Board {
         WorldData data = WorldData.get(player.server);
         return switch (act) {
             case "found_nation", "rename_nation" -> Nations.found(player, text);
+            case "reform", "reform_end" -> {
+                Money.Currency money = Money.coins().stream().filter(c -> id.equals(COIN + c.name())).findFirst().orElse(null);
+                yield money == null ? Result.fail("not_now") : Reforms.reform(player, act.equals("reform") ? money : null);
+            }
             case "release_vassal" -> Nations.release(player.server, data.nations.get(player.getUUID()), id);
             case "swear" -> Nations.swear(player, UUID.fromString(id.substring(7)));
             case "leave_nation" -> {
@@ -781,7 +808,7 @@ public final class Board {
         long now = player.server.overworld().getGameTime();
         long today = Stories.day(player.server);
         page.header.add(text("voyage", colony.getName()));
-        page.header.add(text("voyage_out", data.voyages.stream().filter(v -> v.player().equals(player.getUUID())).count(), ModConfig.voyages(), player.getAbilities().instabuild ? "∞" : Money.text(Money.held(player))));
+        page.header.add(text("voyage_out", data.voyages.stream().filter(v -> v.player().equals(player.getUUID())).count(), ModConfig.voyages(), player.getAbilities().instabuild ? "∞" : Money.gold(Money.held(player) / (double) Money.GOLD)));
         for (Voyage voyage : data.voyages) {
             Person person = voyage.people().isEmpty() ? null : dynasty.state.person(voyage.people().get(0));
             if (person != null && voyage.player().equals(player.getUUID())) {
