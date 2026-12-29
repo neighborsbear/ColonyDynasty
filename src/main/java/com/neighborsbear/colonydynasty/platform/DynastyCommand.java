@@ -94,7 +94,7 @@ public final class DynastyCommand {
                 .then(Commands.literal("horse").executes(c -> Horses.buy(c.getSource().getPlayerOrException()) ? 1 : 0))
                 .then(realm())
                 .then(goods())
-                .then(tab(Board.Tab.COURT, "offices")).then(tab(Board.Tab.WORLD, "world")).then(tab(Board.Tab.NATION, "nation"))
+                .then(tab(Board.Tab.COURT, "offices")).then(tab(Board.Tab.YOUTH, "youth")).then(tab(Board.Tab.WORLD, "world")).then(tab(Board.Tab.NATION, "nation"))
                 .then(tab(Board.Tab.VOYAGE, "voyage")).then(tab(Board.Tab.LIFE, "life")).then(tab(Board.Tab.STORY, "story"))
                 .then(Commands.literal("name").then(Commands.argument("name", StringArgumentType.greedyString())
                         .executes(c -> run(c.getSource(), true, (player, colony, data, house) -> {

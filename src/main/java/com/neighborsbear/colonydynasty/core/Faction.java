@@ -16,8 +16,8 @@ public record Faction(Person leader, List<Person> followers, int adults) {
             return 100;
         }
         int score = Math.floorMod(from.id.hashCode() * 31 + to.id.hashCode(), 61) - 30;
-        Personality mine = Personality.of(from.id);
-        Personality theirs = Personality.of(to.id);
+        Personality mine = from.personality();
+        Personality theirs = to.personality();
         if (mine == theirs) {
             score += 20;
         }
@@ -49,7 +49,7 @@ public record Faction(Person leader, List<Person> followers, int adults) {
         for (int i = 0; i < adults.size(); i++) {
             Person leader = adults.get(i);
             // 야심: 기지가 뛰어나고 왕을 좋아하지 않는 사람
-            if (loyal.contains(leader) || leader.genome.effective(Aptitude.WIT) - opinions.get(i) < 45) {
+            if (loyal.contains(leader) || leader.effective(Aptitude.WIT) - opinions.get(i) < 45) {
                 continue;
             }
             List<Person> followers = new ArrayList<>();

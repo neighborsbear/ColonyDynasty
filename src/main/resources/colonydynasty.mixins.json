@@ -4,6 +4,7 @@
   "package": "com.neighborsbear.colonydynasty.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "ChildAIMixin",
     "CitizenAIMixin",
     "CitizenDataMixin",
     "CitizenSkillHandlerMixin",

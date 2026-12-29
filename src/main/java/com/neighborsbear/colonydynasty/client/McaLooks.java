@@ -1,5 +1,6 @@
 package com.neighborsbear.colonydynasty.client;
 
+import com.neighborsbear.colonydynasty.world.Looks;
 import net.conczin.mca.registry.EntitiesMCA;
 import net.conczin.mca.entity.VillagerEntityMCA;
 import net.conczin.mca.entity.ai.relationship.AgeState;
@@ -18,7 +19,11 @@ final class McaLooks {
             return null;
         }
         villager.readNbtForConversion(look);
-        villager.setAge(child ? AgeState.CHILD.toAge() : 0);
+        villager.setAge(!child ? 0 : switch (look.getInt(Looks.STAGE)) {
+            case 1 -> AgeState.TODDLER.toAge();
+            case 3 -> AgeState.TEEN.toAge();
+            default -> AgeState.CHILD.toAge();
+        });
         villager.refreshDimensions();
         return villager;
     }

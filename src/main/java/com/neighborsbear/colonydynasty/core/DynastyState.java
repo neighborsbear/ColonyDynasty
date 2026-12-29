@@ -327,7 +327,7 @@ public final class DynastyState {
         List<Person> candidates = members(house).stream().filter(p -> canRule(house, p)).toList();
         if (house.law == Law.MERIT) {
             return candidates.stream()
-                    .max(Comparator.<Person>comparingInt(p -> p.genome.total()).thenComparingLong(p -> -p.order))
+                    .max(Comparator.<Person>comparingInt(p -> p.total()).thenComparingLong(p -> -p.order))
                     .orElse(null);
         }
         // 통치자의 자손에서 찾고, 없으면 한 대씩 거슬러 올라가 방계에서 찾는다
@@ -518,18 +518,18 @@ public final class DynastyState {
 
     /** 태어날 때 능력에 더할 레벨. */
     public int birthLevels(Person person, Aptitude aptitude, House ruling, Rules rules) {
-        double levels = Math.max(0, (person.genome.effective(aptitude) - 40) / 5.0) * rules.birthLevelMultiplier();
+        double levels = Math.max(0, (person.effective(aptitude) - 40) / 5.0) * rules.birthLevelMultiplier();
         return (int) Math.round(levels) + (ruling == null ? 0 : ruling.rank().birthLevels);
     }
 
     /** 경험치 배율. nation은 국가가 주는 보너스다. */
     public double learning(Person person, Aptitude aptitude, House ruling, double nation, Rules rules) {
-        double bonus = Math.max(-0.5, Math.min(0.7, (person.genome.effective(aptitude) - 50) / 100.0));
+        double bonus = Math.max(-0.5, Math.min(0.7, (person.effective(aptitude) - 50) / 100.0));
         if (ruling != null) {
             bonus += ruling.rank().learning;
             Person ruler = person(ruling.ruler);
             if (ruler != null) {
-                bonus += Math.max(0, Math.min(0.17, (ruler.genome.effective(aptitude) - 50) / 400.0));
+                bonus += Math.max(0, Math.min(0.17, (ruler.effective(aptitude) - 50) / 400.0));
             }
         }
         return Math.max(0.1, 1 + (bonus + nation) * rules.learningMultiplier());

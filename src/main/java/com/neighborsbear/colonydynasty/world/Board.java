@@ -1,5 +1,6 @@
 package com.neighborsbear.colonydynasty.world;
 
+import com.neighborsbear.colonydynasty.core.Youth;
 import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.colony.IColony;
 import com.neighborsbear.colonydynasty.compat.Citizens;
@@ -12,7 +13,6 @@ import com.neighborsbear.colonydynasty.core.Life;
 import com.neighborsbear.colonydynasty.core.Nation;
 import com.neighborsbear.colonydynasty.core.Office;
 import com.neighborsbear.colonydynasty.core.Person;
-import com.neighborsbear.colonydynasty.core.Personality;
 import com.neighborsbear.colonydynasty.core.Petition;
 import com.neighborsbear.colonydynasty.core.Reform;
 import com.neighborsbear.colonydynasty.core.Relation;
@@ -46,7 +46,7 @@ import java.util.UUID;
 /** 왕국 화면의 내용. 탭마다 왼쪽 목록과, 고른 줄의 글과 버튼을 만들어 보낸다. */
 public final class Board {
     public enum Tab {
-        FOLK, GUILD, REALM, COURT, WORLD, NATION, VOYAGE, LIFE, STORY;
+        FOLK, GUILD, REALM, COURT, YOUTH, WORLD, NATION, VOYAGE, LIFE, STORY;
 
         public String key() {
             return name().toLowerCase(Locale.ROOT);
@@ -241,6 +241,7 @@ public final class Board {
             case GUILD -> guild(player, page);
             case REALM -> realm(player, page);
             case COURT -> court(player, page);
+            case YOUTH -> youth(player, page);
             case WORLD -> world(player, page);
             case NATION -> nation(player, page);
             case VOYAGE -> voyage(player, page);
@@ -301,6 +302,7 @@ public final class Board {
                 }
                 yield answer(courtAct(player, colony, id, act));
             }
+            case YOUTH -> answer(Schooling.act(DynastyData.get(player.server), DynastyData.get(player.server).state.person(UUID.fromString(id)), act));
             case WORLD -> id.startsWith(Rivals.ROW) ? answer(Rivals.act(player, UUID.fromString(id.substring(Rivals.ROW.length())), act))
                     : land(player, data.lands.get(UUID.fromString(id)), act);
             case NATION -> answer(nationAct(player, id, act, text));
@@ -350,7 +352,7 @@ public final class Board {
             page.tag.putInt("opinion", bond.opinion);
             page.tag.put("look", Villages.look(player.serverLevel(), townsman));
             page.lines.add(Component.literal(other.name));
-            page.line("personality", Component.translatable("personality.colonydynasty." + Personality.of(other.id).key()));
+            page.line("personality", Component.translatable("personality.colonydynasty." + other.personality().key()));
             page.line("age", other.age / Life.DAY, text(Life.elder(other, ModConfig.citizenDays(), ModConfig.lifeSpread()) ? "elder" : "adult"));
             List<Component> profile = Texts.profile(data.state, other);
             page.lines.addAll(profile.subList(1, profile.size()));
@@ -531,15 +533,15 @@ public final class Board {
             page.lines.add(Component.translatable("office.colonydynasty." + office.key() + ".tip"));
             if (holder != null) {
                 page.tag.put("look", Looks.of(data, player.serverLevel(), holder));
-                page.line("office_holder", holder.name, aptitude, holder.genome.effective(office.aptitude), Texts.percent(Office.skill(holder, office)));
+                page.line("office_holder", holder.name, aptitude, holder.effective(office.aptitude), Texts.percent(Office.skill(holder, office)));
                 if (king) {
                     page.act(Act.of("unseat", null));
                 }
             }
             if (king) {
                 colony.getCitizenManager().getCitizens().stream().filter(c -> !c.isChild()).map(c -> Citizens.person(data, c)).filter(p -> p != holder)
-                        .sorted(Comparator.comparingInt((Person p) -> -p.genome.effective(office.aptitude))).limit(CANDIDATES)
-                        .forEach(p -> page.act(Act.of("seat/" + p.id, null, p.name, p.genome.effective(office.aptitude), aptitude)));
+                        .sorted(Comparator.comparingInt((Person p) -> -p.effective(office.aptitude))).limit(CANDIDATES)
+                        .forEach(p -> page.act(Act.of("seat/" + p.id, null, p.name, p.effective(office.aptitude), aptitude)));
             }
         }
     }
@@ -566,6 +568,43 @@ public final class Board {
         Offices.seat(data, throne, office, person);
         SocialService.bond(data, SocialService.personOf(data, player), person).change(8);
         return Result.ok("seated", person.name, Component.translatable("office.colonydynasty." + office.key()));
+    }
+
+    // ---- 교육 ----
+
+    private static void youth(ServerPlayer player, Page page) {
+        IColony colony = Citizens.colonyFor(player);
+        DynastyData data = DynastyData.get(player.server);
+        List<ICitizenData> children = colony == null ? List.of() : Schooling.children(data, player, colony);
+        page.header.add(colony == null ? text("no_colony") : text("youth", colony.getName()));
+        page.header.add(text(children.isEmpty() ? "youth_none" : "youth_how"));
+        for (ICitizenData citizen : children) {
+            Person person = Citizens.person(data, citizen);
+            Youth youth = person.youth;
+            Component stage = youth == null ? text("baby") : text("youth_day", youth.time / Life.DAY + 1, Math.max(1, ModConfig.youthDays()));
+            if (!page.row(person.id.toString(), person.name, stage, youth == null ? GRAY : youth.tutor == null || youth.lesson == null ? GOLD : GREEN, youth != null && (youth.tutor == null || youth.lesson == null))) {
+                continue;
+            }
+            page.tag.put("look", Looks.of(data, player.serverLevel(), citizen));
+            page.tag.putBoolean("child", true);
+            page.lines.add(Component.literal(person.name));
+            if (youth == null) {
+                page.line("baby_long");
+            } else {
+                Person tutor = data.state.person(youth.tutor);
+                page.line("lesson", youth.lesson == null ? text("not_chosen") : Schooling.name(youth.lesson));
+                page.line("tutor", tutor == null ? text("not_chosen") : tutor.name);
+                if (tutor != null && tutor.player) {
+                    page.line("tutor_player");
+                }
+            }
+            page.line("personality", Component.translatable("personality.colonydynasty." + person.personality().key()));
+            for (Aptitude aptitude : Aptitude.values()) {
+                int learned = (int) person.learned[aptitude.ordinal()];
+                page.line(learned > 0 ? "learned" : "innate", Schooling.name(aptitude), person.effective(aptitude), learned);
+            }
+            Schooling.acts(data, player, colony, person).forEach(page::act);
+        }
     }
 
     // ---- 세계 ----
@@ -849,8 +888,8 @@ public final class Board {
 
     /** 멀리 나가기에 얼마나 알맞은지. */
     private static int fitness(Person person) {
-        return (2 * person.genome.effective(Aptitude.WIT) + person.genome.effective(Aptitude.MIGHT)
-                + person.genome.effective(Aptitude.FINESSE)) / 4;
+        return (2 * person.effective(Aptitude.WIT) + person.effective(Aptitude.MIGHT)
+                + person.effective(Aptitude.FINESSE)) / 4;
     }
 
     // ---- 나의 삶 ----

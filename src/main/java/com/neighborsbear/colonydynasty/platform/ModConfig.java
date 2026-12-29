@@ -39,6 +39,9 @@ public final class ModConfig {
     private static final ModConfigSpec.IntValue PREGNANCY = whole("life.pregnancyDays", "Days until the child of a player and a citizen is born.", 1);
     private static final ModConfigSpec.IntValue CHILD_COOLDOWN = whole("life.childCooldownDays", "Days a player must wait between two births.", 2);
 
+    private static final ModConfigSpec.IntValue YOUTH_DAYS = whole("youth.days", "Days a child of a dynasty or a noble house is taught, after infancy and before coming of age. 0 makes them adults right after infancy.", 10);
+    private static final ModConfigSpec.DoubleValue YOUTH_LEARNING = number("youth.learning", "How much children learn from their tutors. 1 is normal, 0 disables it.", 1, 0, 10);
+
     private static final ModConfigSpec.IntValue COURT_DAYS = whole("court.days", "Average days between court events while a manager of the colony is online. 0 disables them.", 3);
     private static final ModConfigSpec.IntValue COURT_ANSWER = whole("court.answerDays", "Days to answer a court event before it resolves on its own.", 2);
 
@@ -155,6 +158,14 @@ public final class ModConfig {
 
     public static int childCooldownDays() {
         return CHILD_COOLDOWN.get();
+    }
+
+    public static int youthDays() {
+        return YOUTH_DAYS.get();
+    }
+
+    public static double youthLearning() {
+        return YOUTH_LEARNING.get();
     }
 
     public static int courtDays() {

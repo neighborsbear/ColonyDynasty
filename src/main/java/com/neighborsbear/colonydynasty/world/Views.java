@@ -14,7 +14,6 @@ import com.neighborsbear.colonydynasty.core.Gift;
 import com.neighborsbear.colonydynasty.core.House;
 import com.neighborsbear.colonydynasty.core.Life;
 import com.neighborsbear.colonydynasty.core.Person;
-import com.neighborsbear.colonydynasty.core.Personality;
 import com.neighborsbear.colonydynasty.platform.ModConfig;
 import com.neighborsbear.colonydynasty.platform.ModItems;
 import com.neighborsbear.colonydynasty.platform.Net;
@@ -63,6 +62,8 @@ public final class Views {
                 Deed deed = Deed.byKey(tag.getString("deed"));
                 if (citizen != null && deed == Deed.TREE) {
                     openTree(player, Citizens.person(DynastyData.get(player.server), citizen));
+                } else if (citizen != null && deed == Deed.RAISE) {
+                    Board.send(player, Board.Tab.YOUTH, Citizens.person(DynastyData.get(player.server), citizen).id.toString(), null, null);
                 } else if (citizen != null && deed == Deed.BECOME) {
                     // 성공하면 그 시민이 없어지므로 대화 화면을 다시 보내지 않는다
                     Component refused = SocialService.act(player, citizen, deed);
@@ -159,7 +160,7 @@ public final class Views {
         }
         List<Component> lines = new ArrayList<>();
         lines.add(Component.translatable("text.colonydynasty.personality",
-                Component.translatable("personality.colonydynasty." + Personality.of(person.id).key())));
+                Component.translatable("personality.colonydynasty." + person.personality().key())));
         Component wish = Portraits.wish(player, bond, person);
         if (wish != null) {
             lines.add(0, wish);

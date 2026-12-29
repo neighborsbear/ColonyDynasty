@@ -30,6 +30,14 @@ public final class Person {
     public String colony;
     /** 죽은 것을 안 게임 시각. 살아 있으면 0. */
     public long died;
+    /** 재능마다 배워서 는 값. 타고난 재능과 달리 물려주지 않는다. */
+    public final double[] learned = new double[Aptitude.COUNT];
+    /** 자라면서 바뀐 성격. 타고난 그대로면 null. */
+    public Personality nature;
+    /** 성인식에서 얻은 별명의 이름. 없으면 null. */
+    public String epithet;
+    /** 배우는 시기의 아이만 갖는다. */
+    public Youth youth;
     /** 오래전에 죽어 기록을 간소하게 줄였는지. */
     public boolean archived;
 
@@ -44,6 +52,40 @@ public final class Person {
         this.depth = depth;
         this.parentA = parentA;
         this.parentB = parentB;
+    }
+
+    /** 배운 것까지 더한 재능. */
+    public int effective(Aptitude aptitude) {
+        return genome.effective(aptitude) + (int) learned[aptitude.ordinal()];
+    }
+
+    /** 능력 계승법에서 비교하는 값. */
+    public int total() {
+        int sum = 0;
+        for (Aptitude aptitude : Aptitude.values()) {
+            sum += effective(aptitude);
+        }
+        return sum;
+    }
+
+    public void learn(Aptitude aptitude, double amount) {
+        learned[aptitude.ordinal()] = Math.min(Youth.MOST, learned[aptitude.ordinal()] + amount);
+    }
+
+    public Personality personality() {
+        return nature != null ? nature : Personality.of(id);
+    }
+
+    /** 어떻게 자랐는지에 맞는 별명. 가장 많이 배운 재능을 따르고, 배운 것이 적으면 성격을 따른다. */
+    public String nickname() {
+        Aptitude best = Aptitude.MIGHT;
+        for (Aptitude aptitude : Aptitude.values()) {
+            if (learned[aptitude.ordinal()] > learned[best.ordinal()]) {
+                best = aptitude;
+            }
+        }
+        double most = learned[best.ordinal()];
+        return most < 5 ? personality().key() : best.key() + (most < 14 ? "_1" : "_2");
     }
 
     public Stream<UUID> parents() {

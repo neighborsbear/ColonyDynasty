@@ -95,6 +95,9 @@ public final class CourtService {
     public static boolean open(DynastyData data, IColony colony, House house, CourtEvent event) {
         List<Court> possible = new ArrayList<>();
         for (CourtEvent kind : event == null ? CourtEvent.values() : new CourtEvent[]{event}) {
+            if (event == null && kind.youth) {
+                continue;
+            }
             List<List<UUID>> casts = kind.guest ? guests(data, colony, house, kind) : casts(data, colony, house, kind, colony.getCitizenManager().getCitizens());
             if (!casts.isEmpty()) {
                 possible.add(new Court(UUID.randomUUID(), kind, casts.get(RANDOM.nextInt(casts.size()))));
@@ -110,11 +113,21 @@ public final class CourtService {
         if (house.court.event().guest) {
             house.court = new Court(house.court.id(), house.court.event(), List.of(arrive(data, house, house.court.event()).id));
         }
+        begin(data, colony, house);
+        return true;
+    }
+
+    /** 이 아이에게 일이 생긴다. */
+    static void open(DynastyData data, IColony colony, House house, CourtEvent event, Person child) {
+        house.court = new Court(UUID.randomUUID(), event, List.of(child.id));
+        begin(data, colony, house);
+    }
+
+    private static void begin(DynastyData data, IColony colony, House house) {
         house.lastCourt = house.court.event();
         house.courtTicks = Math.max(1, ModConfig.courtAnswerDays()) * Life.DAY;
         data.setDirty();
         judges(colony).forEach(player -> notify(player, house));
-        return true;
     }
 
     /** 밖에서 온 사람의 사건이 일어날 수 있는지. 누구일지는 고른 뒤에 정한다. */
@@ -156,6 +169,12 @@ public final class CourtService {
         }
         for (ICitizenData citizen : citizens) {
             Person person = Citizens.person(data, citizen);
+            if (event.youth) {
+                if (person.youth != null && house.id.equals(person.house)) {
+                    casts.add(List.of(person.id));
+                }
+                continue;
+            }
             switch (event) {
                 case ILLNESS -> {
                     if (house.id.equals(person.house)) {
@@ -280,6 +299,14 @@ public final class CourtService {
             }
             citizen.markDirty(0);
         }
+        if (good && choice.growth() != null) {
+            if (choice.growth().aptitude() != null) {
+                first.learn(choice.growth().aptitude(), choice.growth().points());
+            }
+            if (choice.growth().nature() != null) {
+                first.nature = choice.growth().nature();
+            }
+        }
         Person king = player == null ? data.played(Realm.king(colony)) : SocialService.personOf(data, player);
         first.age += effect.days() * Life.DAY;
         switch (choice.act()) {
@@ -288,7 +315,7 @@ public final class CourtService {
             case RECRUIT -> Stories.tell(DynastyService.level(colony).getServer(), "recruit_" + court.event().key(), colony.getName(), first.name, house.name);
             case CALM -> everyone(data, colony, king, 10);
             case SEAT -> {
-                Office best = Arrays.stream(Office.values()).max(Comparator.comparingInt(o -> (house.offices.get(o) == null ? 1000 : 0) + first.genome.effective(o.aptitude))).orElseThrow();
+                Office best = Arrays.stream(Office.values()).max(Comparator.comparingInt(o -> (house.offices.get(o) == null ? 1000 : 0) + first.effective(o.aptitude))).orElseThrow();
                 Offices.seat(data, house, best, first);
                 everyone(data, colony, king, 4);
             }

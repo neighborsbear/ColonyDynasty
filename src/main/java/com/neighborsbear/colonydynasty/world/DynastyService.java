@@ -147,10 +147,14 @@ public final class DynastyService {
         }
         Person person = Citizens.person(data, citizen);
         person.adult = true;
+        if (person.house != null) {
+            Schooling.comeOfAge(citizen, person);
+        }
         data.setDirty();
         House own = local(data.state, person);
         if (own != null) {
-            announce(colony, Component.translatable("message.colonydynasty.adult", own.name, Texts.person(person)).withStyle(ChatFormatting.GOLD));
+            announce(colony, Component.translatable("message.colonydynasty.adult", own.name, Texts.person(person), Texts.epithet(person.epithet)).withStyle(ChatFormatting.GOLD));
+            Stories.tell(level(colony).getServer(), "came_of_age", colony.getName(), person.name, own.name, Stories.EPITHET + person.epithet);
             addPrestige(colony, data, own, ModConfig.rules().prestigeAdult());
             fillThrone(colony, data, own);
         }

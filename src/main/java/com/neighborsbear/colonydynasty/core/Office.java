@@ -19,7 +19,7 @@ public enum Office {
 
     /** 자리가 주는 도움(0~0.5). 재능 40이면 0.2, 100이면 0.5다. 사람이 없으면 0. */
     public static double skill(Person person, Office office) {
-        return person == null ? 0 : Math.max(0, Math.min(100, person.genome.effective(office.aptitude))) / 200.0;
+        return person == null ? 0 : Math.max(0, Math.min(100, person.effective(office.aptitude))) / 200.0;
     }
 
     public String key() {
