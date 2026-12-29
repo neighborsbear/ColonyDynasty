@@ -27,6 +27,7 @@ import net.minecraft.world.entity.LivingEntity;
 
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
 import java.util.UUID;
 
 /** 플레이어의 역할: 죽지 않는 시조이거나, 늙어 죽고 다음 대를 이어받는 통치자. 시간의 흐름도 여기서 다룬다. */
@@ -122,6 +123,7 @@ public final class PlayerService {
         Role role = data.roles.get(player.getUUID());
         Person person = data.played(player.getUUID());
         Body.apply(player, role != null && role.mortal ? person : null);
+        Body.nature(player, role != null && role.mortal ? Looks.traits(data, person) : Set.of(), null);
         player.refreshDisplayName();
         player.refreshTabListName();
         Views.sendRole(player);
@@ -297,6 +299,7 @@ public final class PlayerService {
     /** 서버가 꺼졌다. 싱글플레이에서는 다음에 다른 월드를 열 수 있다. */
     public static void clear() {
         Followers.clear();
+        Whims.clear();
         Lands.clear();
         Kingdom.clear();
         Villages.clear();
@@ -331,6 +334,7 @@ public final class PlayerService {
             if (DynastyService.level(colony) != null) {
                 age(data, colony);
                 Schooling.tick(data, colony);
+                Whims.tick(data, colony);
                 CourtService.tick(data, colony);
                 Realm.tick(data, colony);
             }

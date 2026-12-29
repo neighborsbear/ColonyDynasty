@@ -18,7 +18,8 @@ public final class ModConfig {
     private static final ModConfigSpec.DoubleValue MUTATION = number("heredity.mutation", "Random spread of a child's aptitude around the parents.", 4, 0, 50);
     private static final ModConfigSpec.DoubleValue LEGACY = number("heredity.legacy", "Aptitude a child gains when both parents have maximum skills.", 8, 0, 100);
     private static final ModConfigSpec.DoubleValue INBREEDING = number("heredity.inbreedingPenalty", "Aptitude lost per 1.0 inbreeding coefficient (siblings are 0.25).", 80, 0, 400);
-    private static final ModConfigSpec.DoubleValue MAX_KINSHIP = number("heredity.maxKinship", "Marriage contracts are refused at or above this coefficient. Siblings are 0.25, cousins 0.0625.", 0.125, 0, 1);
+    private static final ModConfigSpec.DoubleValue KIN_AVERSION = number("heredity.kinAversion", "How much people dislike marriages between relatives. The closer the couple, the more often they refuse, and the more opinion and prestige the marriage costs. 0: nobody minds. Marriages between ancestors and descendants never happen.", 1, 0, 10);
+    private static final ModConfigSpec.DoubleValue KIN_LIMIT = number("heredity.kinLimit", "Marriages at or above this coefficient are impossible. Siblings are 0.25, cousins 0.0625. 1: no limit.", 1, 0, 1);
 
     private static final ModConfigSpec.DoubleValue BIRTH_LEVELS = number("effects.birthLevelMultiplier", "Multiplier for bonus skill levels at birth.", 1, 0, 10);
     private static final ModConfigSpec.DoubleValue LEARNING = number("effects.learningMultiplier", "Multiplier for the experience bonus or penalty of aptitudes, rank and ruler. 0 disables it.", 1, 0, 10);
@@ -41,6 +42,9 @@ public final class ModConfig {
 
     private static final ModConfigSpec.IntValue YOUTH_DAYS = whole("youth.days", "Days a child of a dynasty or a noble house is taught, after infancy and before coming of age. 0 makes them adults right after infancy.", 10);
     private static final ModConfigSpec.DoubleValue YOUTH_LEARNING = number("youth.learning", "How much children learn from their tutors. 1 is normal, 0 disables it.", 1, 0, 10);
+
+    private static final ModConfigSpec.IntValue WHIM_DAYS = whole("people.whimDays", "Average days between things the citizens of a colony do on their own, following their personalities: friendships, quarrels, gifts, gossip. Only while a manager of the colony is online. 0 disables them.", 1);
+    private static final ModConfigSpec.BooleanValue WHIM_NEWS = BUILDER.comment("Tell the managers of the colony in chat what the citizens did.").define("people.whimMessages", true);
 
     private static final ModConfigSpec.IntValue COURT_DAYS = whole("court.days", "Average days between court events while a manager of the colony is online. 0 disables them.", 3);
     private static final ModConfigSpec.IntValue COURT_ANSWER = whole("court.answerDays", "Days to answer a court event before it resolves on its own.", 2);
@@ -124,8 +128,12 @@ public final class ModConfig {
         return PLAYER_MEAN.get();
     }
 
-    public static double maxKinship() {
-        return MAX_KINSHIP.get();
+    public static double kinAversion() {
+        return KIN_AVERSION.get();
+    }
+
+    public static double kinLimit() {
+        return KIN_LIMIT.get();
     }
 
     public static boolean defaultMortal() {
@@ -166,6 +174,14 @@ public final class ModConfig {
 
     public static double youthLearning() {
         return YOUTH_LEARNING.get();
+    }
+
+    public static int whimDays() {
+        return WHIM_DAYS.get();
+    }
+
+    public static boolean whimMessages() {
+        return WHIM_NEWS.get();
     }
 
     public static int courtDays() {

@@ -10,12 +10,12 @@ public record Faction(Person leader, List<Person> followers, int adults) {
     /** 이만큼이 모이면 왕에게 요구를 내민다. */
     public static final double DEMAND = 0.35;
 
-    /** 시민이 다른 시민에게 품은 마음. 저장하지 않고 성격과 혈연으로 정한다. */
+    /** 시민이 다른 시민에게 품은 마음. 성격과 혈연으로 정하고, 살면서 생긴 마음을 더한다. */
     public static int affinity(Person from, Person to) {
         if (from == to) {
             return 100;
         }
-        int score = Math.floorMod(from.id.hashCode() * 31 + to.id.hashCode(), 61) - 30;
+        int score = Math.floorMod(from.id.hashCode() * 31 + to.id.hashCode(), 61) - 30 + from.feelings.getOrDefault(to.id, 0);
         Personality mine = from.personality();
         Personality theirs = to.personality();
         if (mine == theirs) {

@@ -2,7 +2,12 @@ package com.neighborsbear.colonydynasty.gametest;
 
 import com.neighborsbear.colonydynasty.world.Board;
 import com.neighborsbear.colonydynasty.core.Aptitude;
+import com.neighborsbear.colonydynasty.core.Faction;
+import com.neighborsbear.colonydynasty.core.Lines;
 import com.neighborsbear.colonydynasty.core.Personality;
+import com.neighborsbear.colonydynasty.core.Trait;
+import com.neighborsbear.colonydynasty.core.Whim;
+import com.neighborsbear.colonydynasty.world.Whims;
 import com.neighborsbear.colonydynasty.core.Youth;
 import java.lang.reflect.Method;
 import java.lang.reflect.Field;
@@ -631,6 +636,123 @@ public class DynastyGameTests {
         ItemActions.use(s.player, contract, b.getEntity().orElseThrow());
         s.check(contract.isEmpty() && a.getPartner() == b && b.getPartner() == a, "The contract did not marry them");
         s.refused(DynastyService.marry(a, s.citizen("Dan Hill", false)));
+
+        // 남매의 혼인은 막지 않지만 거절하기 쉽고, 맺어지면 민심과 위신을 잃는다
+        s.ok(PlayerService.found(s.player, "Lion", false, false));
+        Person me = s.data.played(s.player.getUUID());
+        s.house().prestige = 500;
+        ICitizenData watcher = s.citizen("Wyn Hill", true);
+        int refused = 0;
+        int wed = 0;
+        for (int i = 0; i < 40; i++) {
+            ICitizenData one = sibling(s, "Kin" + i + " Lion", false, me);
+            ICitizenData two = sibling(s, "Sis" + i + " Lion", true, me);
+            int prestige = s.house().prestige;
+            int opinion = SocialService.bond(s.data, me, s.person(watcher)).opinion;
+            if (DynastyService.marry(one, two, s.player).success()) {
+                wed++;
+                s.check(s.house().prestige < prestige || prestige == 0, "No prestige was lost");
+                s.check(SocialService.bond(s.data, me, s.person(watcher)).opinion < opinion || opinion == -100, "Nobody minded");
+                s.check(s.person(watcher).feelings.getOrDefault(s.person(one).id, 0) + s.person(watcher).feelings.getOrDefault(s.person(two).id, 0) < 0, "The couple is not shunned");
+            } else {
+                refused++;
+                s.check(!DynastyService.marry(one, two, s.player).success(), "They changed their minds within a day");
+            }
+        }
+        s.check(refused > 3 && wed > 3, "Refused " + refused + ", married " + wed);
+        s.done();
+    }
+
+    /** 부모 한 명만 같은 사람. */
+    private static ICitizenData sibling(Scene s, String name, boolean female, Person parent) {
+        UUID id = UUID.randomUUID();
+        s.data.state.addChild(id, name, female, genome(50, 0), parent, null).colony = Citizens.key(s.colony);
+        return Citizens.create(s.colony, name, female, false, id);
+    }
+
+    /** 성격과 특성: 저장, 유전, 몸에 미치는 영향, 스스로 벌이는 일. */
+    @GameTest(template = EMPTY, timeoutTicks = 400, batch = "natureAndWhims")
+    public static void natureAndWhims(GameTestHelper helper) {
+        Scene s = scene(helper);
+        s.ok(PlayerService.found(s.player, "Lion", false, false));
+        Person me = s.data.played(s.player.getUUID());
+        ICitizenData ann = gifted(s, "Ann Reed", true, 40, 0);
+        ICitizenData bob = gifted(s, "Bob Hill", false, 40, 0);
+        ICitizenData cid = gifted(s, "Cid Moss", false, 40, 0);
+        Person a = s.person(ann);
+        Person b = s.person(bob);
+        Person c = s.person(cid);
+
+        // 성격이 8가지이던 때의 월드를 읽어도 성격은 그대로다
+        CompoundTag old = s.data.save(new CompoundTag(), s.level.registryAccess());
+        old.remove("personalities");
+        for (Person person : List.of(a, b, c)) {
+            s.check(DynastyData.load(old, s.level.registryAccess()).state.person(person.id).personality() == Personality.of(person.id, Personality.FIRST), "An old personality changed");
+        }
+
+        // 특성은 외형에 저장되고 자식에게 이어진다
+        for (Trait trait : Trait.values()) {
+            s.data.looks.put(a.id, McaBridge.withTrait(s.level, McaBridge.newLook(s.level, true, null, null), trait.key()));
+            s.check(Looks.traits(s.data, a).contains(trait), "MCA does not know " + trait + ": " + s.data.looks.get(a.id).getCompound("Traits"));
+        }
+        CompoundTag strong = McaBridge.withTrait(s.level, McaBridge.newLook(s.level, true, null, null), "tough");
+        CompoundTag plain = McaBridge.newLook(s.level, false, null, null);
+        int tough = 0;
+        int wild = 0;
+        for (int i = 0; i < 200; i++) {
+            tough += McaBridge.traits(McaBridge.newLook(s.level, true, strong, plain)).contains("tough") ? 1 : 0;
+            wild += McaBridge.traits(McaBridge.newLook(s.level, true, null, null)).isEmpty() ? 0 : 1;
+        }
+        s.check(tough > 30, "Only " + tough + " of 200 children inherited the trait");
+        s.check(wild > 2 && wild < 150, wild + " of 200 strangers have traits");
+
+        s.data.looks.put(a.id, strong);
+        a.nature = Personality.WARM;
+        b.nature = Personality.CRABBY;
+        c.nature = Personality.STERN;
+        float before = ann.getEntity().orElseThrow().getMaxHealth();
+        PlayerService.tick(s.level.getServer());
+        PlayerService.tick(s.level.getServer());
+        s.check(ann.getEntity().orElseThrow().getMaxHealth() == before + 6, "Tough changed health from " + before + " to " + ann.getEntity().orElseThrow().getMaxHealth());
+
+        // 못 먹는 선물
+        s.data.looks.put(a.id, McaBridge.withTrait(s.level, plain, "vegetarian"));
+        s.player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.COOKED_BEEF, 2));
+        s.player.moveTo(ann.getEntity().orElseThrow().position());
+        Bond bond = SocialService.bond(s.data, me, a);
+        int opinion = bond.opinion;
+        String said = SocialService.act(s.player, ann, Deed.GIFT).toString();
+        s.check(said.contains("diet_vegetarian") && bond.opinion < opinion && s.player.getMainHandItem().getCount() == 1, "A vegetarian took the beef: " + said);
+        s.data.looks.put(a.id, McaBridge.withTrait(s.level, plain, "infertile"));
+        s.check(SocialService.withoutPlayersPartners(List.of(ann, bob)).equals(List.of(bob)), "The infertile can have children");
+
+        // 스스로 벌이는 일
+        for (Whim whim : Whim.values()) {
+            for (Person actor : List.of(a, b, c)) {
+                s.check(Whims.act(s.data, s.colony, actor, whim) != null, whim + " did not happen");
+            }
+        }
+        List.of(a, b, c).forEach(p -> p.feelings.clear());
+        int love = Faction.affinity(a, b);
+        a.feel(b, 30);
+        s.check(Faction.affinity(a, b) == Math.min(100, love + 30), "Feelings do not count");
+        b.feel(c, -60);
+        c.feel(b, -60);
+        int hate = Faction.affinity(b, c) + Faction.affinity(c, b);
+        Whims.act(s.data, s.colony, a, Whim.MEND);
+        s.check(Faction.affinity(b, c) + Faction.affinity(c, b) == hate + 50, "They were not reconciled");
+        Person read = DynastyData.load(s.data.save(new CompoundTag(), s.level.registryAccess()), s.level.registryAccess()).state.person(b.id);
+        s.check(read.feelings.equals(b.feelings) && read.personality() == Personality.CRABBY, "Feelings were not saved");
+        Views.sendCitizen(s.player, ann, null);
+
+        // 대사 시험: 어떤 처지에서도 고를 수 있다
+        for (Lines.Speaker speaker : Lines.Speaker.values()) {
+            for (String key : List.of("chat.good", "story.bad", "gift.bad", "nothing")) {
+                for (int i = 0; i < 20; i++) {
+                    Lines.pick(speaker, key, ann.getRandom());
+                }
+            }
+        }
         s.done();
     }
 

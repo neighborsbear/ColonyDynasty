@@ -91,7 +91,7 @@ public final class ItemActions {
             player.sendSystemMessage(Component.translatable("message.colonydynasty.contract_first", citizen.getName()).withStyle(ChatFormatting.GOLD));
             return;
         }
-        Result result = DynastyService.marry(first, citizen);
+        Result result = DynastyService.marry(first, citizen, player);
         StackData.setId(stack, CONTRACT_TAG, null);
         finish(player, stack, result);
     }

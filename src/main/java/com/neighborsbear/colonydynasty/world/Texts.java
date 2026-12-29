@@ -7,16 +7,19 @@ import com.neighborsbear.colonydynasty.core.Genome;
 import com.neighborsbear.colonydynasty.core.House;
 import com.neighborsbear.colonydynasty.core.Person;
 import com.neighborsbear.colonydynasty.core.Rank;
+import com.neighborsbear.colonydynasty.core.Trait;
 import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.colony.IColony;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /** 채팅에 보여 줄 글. */
 public final class Texts {
@@ -62,7 +65,23 @@ public final class Texts {
             append(line, Component.translatable("trait.colonydynasty.inbred").withStyle(ChatFormatting.RED), empty);
             empty = false;
         }
+        if (person.genome.pure()) {
+            append(line, Component.translatable("trait.colonydynasty.pure").withStyle(ChatFormatting.GOLD), empty);
+            empty = false;
+        }
         return empty ? text("no_traits").withStyle(ChatFormatting.GRAY) : line;
+    }
+
+    /** MCA에서 온 특성. 없으면 null. */
+    static Component nature(Set<Trait> traits) {
+        MutableComponent line = Component.empty();
+        boolean first = true;
+        for (Trait trait : traits) {
+            append(line, Component.translatable("nature.colonydynasty." + trait.key()).withStyle(style -> style.withHoverEvent(
+                    new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.translatable("nature.colonydynasty." + trait.key() + ".tip")))), first);
+            first = false;
+        }
+        return first ? null : text("nature", line);
     }
 
     private static void append(MutableComponent line, Component part, boolean first) {

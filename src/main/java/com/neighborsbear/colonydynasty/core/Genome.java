@@ -8,12 +8,20 @@ public final class Genome {
     public static final int MAX_GRADE = 3;
     private static final int[] GRADE_BONUS = {-12, 0, 8, 16, 28};
     private static final int INBRED_PENALTY = 15;
+    private static final int PURE = 3;
+    private static final int PURE_BONUS = 8;
 
     private final int[] base;
     private final int[] grades;
     private final boolean inbred;
+    /** 결함 없이 친척끼리 이어 온 대수. */
+    private final int lineage;
 
     public Genome(int[] base, int[] grades, boolean inbred) {
+        this(base, grades, inbred, 0);
+    }
+
+    public Genome(int[] base, int[] grades, boolean inbred, int lineage) {
         this.base = new int[Aptitude.COUNT];
         this.grades = new int[Aptitude.COUNT];
         for (int i = 0; i < Aptitude.COUNT; i++) {
@@ -22,6 +30,7 @@ public final class Genome {
             this.grades[i] = clamp(i < grades.length ? grades[i] : 0, MIN_GRADE, MAX_GRADE);
         }
         this.inbred = inbred;
+        this.lineage = clamp(lineage, 0, 7);
     }
 
     public int base(Aptitude aptitude) {
@@ -36,9 +45,18 @@ public final class Genome {
         return inbred;
     }
 
-    /** 특성과 근친을 반영한 재능. 1~128. */
+    public int lineage() {
+        return lineage;
+    }
+
+    /** 순수한 혈통. 친척끼리 여러 대를 이어도 결함이 없던 드문 가문의 사람이다. */
+    public boolean pure() {
+        return lineage >= PURE;
+    }
+
+    /** 특성과 근친을 반영한 재능. 1~136. */
     public int effective(Aptitude aptitude) {
-        int value = base(aptitude) + GRADE_BONUS[grade(aptitude) - MIN_GRADE] - (inbred ? INBRED_PENALTY : 0);
+        int value = base(aptitude) + GRADE_BONUS[grade(aptitude) - MIN_GRADE] - (inbred ? INBRED_PENALTY : 0) + (pure() ? PURE_BONUS : 0);
         return Math.max(1, value);
     }
 
@@ -65,7 +83,7 @@ public final class Genome {
 
     /** 모든 값을 숫자 하나에 담는다. 오래된 기록을 작게 저장할 때 쓴다. */
     public long pack() {
-        long packed = inbred ? 1 : 0;
+        long packed = lineage << 1 | (inbred ? 1 : 0);
         for (int i = 0; i < Aptitude.COUNT; i++) {
             packed = packed << 10 | base[i] << 3 | grades[i] - MIN_GRADE;
         }
@@ -80,7 +98,7 @@ public final class Genome {
             base[i] = (int) (packed >> 3 & 127);
             packed >>= 10;
         }
-        return new Genome(base, grades, packed != 0);
+        return new Genome(base, grades, (packed & 1) != 0, (int) (packed >> 1));
     }
 
     static int clamp(int value, int min, int max) {

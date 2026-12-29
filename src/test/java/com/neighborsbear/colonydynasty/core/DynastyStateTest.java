@@ -420,4 +420,33 @@ class DynastyStateTest {
         }
         assertNull(CourtEvent.byKey("nothing"));
     }
+
+    @Test
+    void closeKinRaiseRareButStrongLines() {
+        Genome founder = new Genome(new int[]{60, 60, 60, 60}, new int[]{2, 2, 2, 2}, false);
+        Rules rules = Rules.DEFAULT;
+        java.util.Random random = new java.util.Random(7);
+        int pure = 0;
+        int flawed = 0;
+        for (int i = 0; i < 4000; i++) {
+            Genome line = founder;
+            for (int g = 0; g < 3; g++) {
+                line = Heredity.child(line, line, new double[4], new double[4], 0.0625, rules, random);
+            }
+            pure += line.pure() ? 1 : 0;
+            flawed += line.lineage() == 0 ? 1 : 0;
+            assertEquals(line.lineage(), Genome.unpack(line.pack()).lineage());
+            assertEquals(line.inbred(), Genome.unpack(line.pack()).inbred());
+        }
+        assertTrue(pure > 100 && pure < 1600 && flawed > pure, pure + " pure, " + flawed + " flawed");
+    }
+
+    @Test
+    void kinAreReluctant() {
+        assertEquals(0, Kin.aversion(0, 1));
+        assertEquals(15, Kin.aversion(0.0625, 1));
+        assertEquals(40, Kin.aversion(0.25, 1));
+        assertEquals(0, Kin.disgrace(0.25, 0));
+        assertTrue(Kin.refusal(0.25, 1) > Kin.refusal(0.0625, 1));
+    }
 }

@@ -77,8 +77,14 @@ public class DynastyData extends SavedData {
 
     public static DynastyData load(CompoundTag tag, HolderLookup.Provider registries) {
         DynastyData data = new DynastyData();
+        int known = tag.contains("personalities") ? tag.getInt("personalities") : Personality.FIRST;
         for (Tag entry : tag.getList("people", Tag.TAG_COMPOUND)) {
-            data.state.load(readPerson((CompoundTag) entry));
+            Person person = readPerson((CompoundTag) entry);
+            if (person.nature == null && known != Personality.values().length) {
+                // 성격의 종류가 늘어도 이미 있던 사람의 성격은 바뀌지 않는다
+                person.nature = Personality.of(person.id, known);
+            }
+            data.state.load(person);
         }
         for (Tag entry : tag.getList("houses", Tag.TAG_COMPOUND)) {
             data.state.load(readHouse((CompoundTag) entry));
@@ -119,6 +125,7 @@ public class DynastyData extends SavedData {
 
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+        tag.putInt("personalities", Personality.values().length);
         ListTag people = new ListTag();
         state.people().forEach(p -> people.add(writePerson(p)));
         tag.put("people", people);
@@ -257,12 +264,20 @@ public class DynastyData extends SavedData {
         tag.putIntArray("base", p.genome.baseArray());
         tag.putIntArray("grades", p.genome.gradeArray());
         tag.putBoolean("inbred", p.genome.inbred());
+        if (p.genome.lineage() > 0) {
+            tag.putInt("lineage", p.genome.lineage());
+        }
         putLearned(tag, "learned", p);
         if (p.nature != null) {
             tag.putString("nature", p.nature.key());
         }
         if (p.epithet != null) {
             tag.putString("epithet", p.epithet);
+        }
+        if (!p.feelings.isEmpty()) {
+            CompoundTag feelings = new CompoundTag();
+            p.feelings.forEach((id, amount) -> feelings.putInt(id.toString(), amount));
+            tag.put("feelings", feelings);
         }
         if (p.youth != null) {
             CompoundTag youth = new CompoundTag();
@@ -289,7 +304,7 @@ public class DynastyData extends SavedData {
         if (tag.hasUUID("i")) {
             return readArchived(tag);
         }
-        Genome genome = new Genome(tag.getIntArray("base"), tag.getIntArray("grades"), tag.getBoolean("inbred"));
+        Genome genome = new Genome(tag.getIntArray("base"), tag.getIntArray("grades"), tag.getBoolean("inbred"), tag.getInt("lineage"));
         Person p = new Person(tag.getUUID("id"), tag.getLong("order"), tag.getString("name"), tag.getBoolean("female"),
                 tag.getBoolean("player"), genome, tag.getInt("depth"), getId(tag, "parentA"), getId(tag, "parentB"));
         p.alive = tag.getBoolean("alive");
@@ -299,6 +314,8 @@ public class DynastyData extends SavedData {
         getLearned(tag, "learned", p);
         p.nature = Personality.byKey(tag.getString("nature"));
         p.epithet = tag.contains("epithet") ? tag.getString("epithet") : null;
+        CompoundTag feelings = tag.getCompound("feelings");
+        feelings.getAllKeys().forEach(key -> p.feelings.put(UUID.fromString(key), feelings.getInt(key)));
         if (tag.contains("youth")) {
             CompoundTag youth = tag.getCompound("youth");
             p.youth = new Youth();

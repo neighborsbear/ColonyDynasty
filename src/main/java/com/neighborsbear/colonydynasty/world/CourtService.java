@@ -13,6 +13,7 @@ import com.neighborsbear.colonydynasty.core.CourtEvent.Effect;
 import com.neighborsbear.colonydynasty.core.Faction;
 import com.neighborsbear.colonydynasty.core.Heredity;
 import com.neighborsbear.colonydynasty.core.House;
+import com.neighborsbear.colonydynasty.core.Kin;
 import com.neighborsbear.colonydynasty.core.Life;
 import com.neighborsbear.colonydynasty.core.Names;
 import com.neighborsbear.colonydynasty.core.Office;
@@ -204,7 +205,7 @@ public final class CourtService {
                     for (ICitizenData other : citizens) {
                         Person lover = Citizens.person(data, other);
                         if (other != citizen && !other.isChild() && other.isFemale() == partner.isFemale()
-                                && !DynastyService.taken(other, lover) && data.state.kinship(person, lover) < ModConfig.maxKinship()) {
+                                && !DynastyService.taken(other, lover) && data.state.kinship(person, lover) < Kin.NEAR) {
                             casts.add(List.of(person.id, spouse.id, lover.id));
                         }
                     }

@@ -480,6 +480,11 @@ public final class DynastyState {
         return succession != null ? succession : new Succession(house, old, next, 0);
     }
 
+    /** 부모와 자식, 조부모와 손주처럼 곧장 이어진 핏줄인지. 이 사이의 혼인은 없다. */
+    public boolean direct(Person a, Person b) {
+        return a == b || descends(a, b) || descends(b, a);
+    }
+
     /** person이 ancestor의 자손인지. */
     public boolean descends(Person person, Person ancestor) {
         // 부모의 깊이는 항상 자식보다 작아서 끝없이 돌지 않는다

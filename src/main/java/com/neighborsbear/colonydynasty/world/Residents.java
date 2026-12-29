@@ -8,7 +8,10 @@ import com.neighborsbear.colonydynasty.core.Bond;
 import com.neighborsbear.colonydynasty.core.Deed;
 import com.neighborsbear.colonydynasty.core.Errand;
 import com.neighborsbear.colonydynasty.core.Gift;
+import com.neighborsbear.colonydynasty.core.Kin;
 import com.neighborsbear.colonydynasty.core.Land;
+import com.neighborsbear.colonydynasty.core.Lines;
+import com.neighborsbear.colonydynasty.core.Trait;
 import com.neighborsbear.colonydynasty.core.Person;
 import com.neighborsbear.colonydynasty.core.Personality;
 import com.neighborsbear.colonydynasty.core.Relation;
@@ -67,6 +70,7 @@ public final class Residents {
         if (Market.trades(townsman.job)) {
             acts.add(Act.of("trade", relation.opinion <= Relation.HOSTILE ? Act.why("land_hates") : null));
         }
+        boolean tired = bond.tired(other.personality());
         if (townsman.job == Folk.BANKER) {
             acts.add(Act.of("exchange", relation.opinion <= Relation.HOSTILE ? Act.why("land_hates") : null));
         }
@@ -74,18 +78,19 @@ public final class Residents {
             acts.add(Act.of("rumor", Act.need(!Wanderers.heard(player, other.id), "heard")));
         }
         for (Deed deed : List.of(Deed.CHAT, Deed.JOKE, Deed.STORY, Deed.PRAISE)) {
-            acts.add(Act.of(deed.key(), Act.need(!bond.tired(), "tired")));
+            acts.add(Act.of(deed.key(), Act.need(!tired, "tired")));
         }
         if (Portraits.active() && bond.photoLeave != bond.day) {
             acts.add(Act.of("photo", null));
         }
         acts.add(Act.of("gift", bond.gifted ? Act.why("gifted") : Act.need(!player.getMainHandItem().isEmpty(), "empty_hand")));
-        boolean kin = data.state.kinship(me, other) >= ModConfig.maxKinship();
-        if (!kin) {
-            acts.add(Act.of("flirt", bond.tired() ? Act.why("tired") : Act.need(bond.opinion >= Bond.FLIRT, "opinion", Bond.FLIRT)));
+        double kinship = data.state.kinship(me, other);
+        int wanted = Bond.PROPOSE + Kin.aversion(kinship, ModConfig.kinAversion());
+        if (!data.state.direct(me, other) && kinship < ModConfig.kinLimit()) {
+            acts.add(Act.of("flirt", tired ? Act.why("tired") : Act.need(bond.opinion >= Bond.FLIRT, "opinion", Bond.FLIRT)));
             if (townsman.slot != 0) {
                 acts.add(Act.of("propose", me.partner != null ? Act.why("you_married") : other.partner != null ? Act.why("they_married")
-                        : bond.opinion < Bond.PROPOSE ? Act.why("opinion", Bond.PROPOSE) : SocialService.contract(player).isEmpty() ? Act.why("contract") : room(player)));
+                        : bond.opinion < wanted ? Act.why(wanted > Bond.PROPOSE ? "opinion_kin" : "opinion", wanted) : SocialService.contract(player).isEmpty() ? Act.why("contract") : room(player)));
             }
         }
         if (townsman.slot != 0) {
@@ -127,12 +132,13 @@ public final class Residents {
             }
             case "gift" -> {
                 ItemStack stack = player.getMainHandItem();
-                int change = bond.gift(SocialService.value(stack), Gift.taste(other.id, SocialService.kind(stack)), personality);
+                Trait avoids = SocialService.avoids(Looks.traits(data, other), stack);
+                int change = avoids != null ? bond.gift(0, -4, personality) : bond.gift(SocialService.value(stack), Gift.taste(other.id, SocialService.kind(stack)), personality);
                 if (!player.getAbilities().instabuild) {
                     stack.shrink(1);
                 }
                 esteem(land, player, change, townsman);
-                return SocialService.say(change > 4 ? "gift.good" : "gift.bad", RANDOM, change);
+                return avoids != null ? SocialService.say("diet_" + avoids.key(), RANDOM, change) : SocialService.say(change > 4 ? "gift.good" : "gift.bad", Lines.Speaker.CITIZEN, RANDOM, change);
             }
             case "propose" -> {
                 SocialService.contract(player).shrink(1);
@@ -141,6 +147,7 @@ public final class Residents {
                 data.state.marry(me, other);
                 land.relation(player.getUUID()).change(8);
                 DynastyService.announce(citizen.getColony(), Component.translatable("message.colonydynasty.married", me.name, other.name).withStyle(ChatFormatting.LIGHT_PURPLE));
+                DynastyService.scandal(citizen.getColony(), data, me, other, data.state.kinship(me, other), player);
                 Stories.tell(player.server, "wed_abroad", land.name, me.name, other.name);
                 return SocialService.say("propose", RANDOM, 20);
             }
@@ -153,7 +160,7 @@ public final class Residents {
                 Deed deed = Deed.byKey(act);
                 int change = bond.talk(deed, personality, 6, RANDOM);
                 esteem(land, player, change, townsman);
-                return SocialService.say(act + (change > 0 ? ".good" : ".bad"), RANDOM, change);
+                return SocialService.say(act + (change > 0 ? ".good" : ".bad"), Lines.Speaker.CITIZEN, RANDOM, change);
             }
         }
     }
