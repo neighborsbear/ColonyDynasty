@@ -976,9 +976,19 @@ public class WorldGameTests {
     }
 
     /** 정착지의 마구간지기: 주인 있는 말은 돌보기만 하고, 새끼를 먹이고, 남는 말을 하루에 한 마리 판다. */
-    @GameTest(template = EMPTY, batch = "worldStable")
+    @GameTest(template = EMPTY, timeoutTicks = 200, batch = "worldStable")
     public static void stablemasterCares(GameTestHelper helper) {
         Scene s = DynastyGameTests.scene(helper);
+        // 시험장이 청크 경계에 걸치면 옆 청크가 내려가 동물을 찾지 못한다
+        int x = s.center().getX() >> 4;
+        int z = s.center().getZ() >> 4;
+        for (int i = 0; i < 9; i++) {
+            s.level().setChunkForced(x + i % 3 - 1, z + i / 3 - 1, true);
+        }
+        helper.runAfterDelay(20, () -> cares(s));
+    }
+
+    private static void cares(Scene s) {
         Horses.Trade before = ModConfig.stableCare();
         ModConfig.setStableCare(Horses.Trade.ALWAYS);
         BlockPos at = s.center().offset(6, 0, 6);

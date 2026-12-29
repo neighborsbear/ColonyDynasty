@@ -1,11 +1,18 @@
 package com.neighborsbear.colonydynasty.core;
 
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Stream;
 
 /** 가계도에 있는 한 사람. 죽거나 정착지를 떠나도 남는다. */
 public final class Person {
+    /** 한 사람에 대한 마음의 한계와, 마음에 두는 사람 수. */
+    private static final int FEELING = 60;
+    private static final int REMEMBERED = 12;
+
     public final UUID id;
     public final long order;
     public final Genome genome;
@@ -36,6 +43,8 @@ public final class Person {
     public Personality nature;
     /** 성인식에서 얻은 별명의 이름. 없으면 null. */
     public String epithet;
+    /** 살면서 생긴 다른 사람에 대한 마음. 성격과 혈연으로 정해지는 마음에 더한다. */
+    public final Map<UUID, Integer> feelings = new HashMap<>();
     /** 배우는 시기의 아이만 갖는다. */
     public Youth youth;
     /** 오래전에 죽어 기록을 간소하게 줄였는지. */
@@ -70,6 +79,21 @@ public final class Person {
 
     public void learn(Aptitude aptitude, double amount) {
         learned[aptitude.ordinal()] = Math.min(Youth.MOST, learned[aptitude.ordinal()] + amount);
+    }
+
+    /** 이 사람을 보는 마음이 달라진다. 오래된 작은 일부터 잊는다. */
+    public void feel(Person other, int amount) {
+        if (other == this || amount == 0) {
+            return;
+        }
+        feelings.merge(other.id, amount, (a, b) -> Math.max(-FEELING, Math.min(FEELING, a + b)));
+        if (feelings.get(other.id) == 0) {
+            feelings.remove(other.id);
+        }
+        if (feelings.size() > REMEMBERED) {
+            feelings.remove(feelings.entrySet().stream().filter(e -> !e.getKey().equals(other.id))
+                    .min(Comparator.comparingInt(e -> Math.abs(e.getValue()))).orElseThrow().getKey());
+        }
     }
 
     public Personality personality() {

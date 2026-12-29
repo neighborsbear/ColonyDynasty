@@ -6,6 +6,7 @@ import com.neighborsbear.colonydynasty.core.DynastyState;
 import com.neighborsbear.colonydynasty.core.Genome;
 import com.neighborsbear.colonydynasty.core.Heredity;
 import com.neighborsbear.colonydynasty.core.House;
+import com.neighborsbear.colonydynasty.core.Kin;
 import com.neighborsbear.colonydynasty.core.Person;
 import com.neighborsbear.colonydynasty.core.Rank;
 import com.neighborsbear.colonydynasty.core.Rules;
@@ -16,10 +17,12 @@ import com.minecolonies.api.entity.citizen.Skill;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 
@@ -274,7 +277,13 @@ public final class DynastyService {
         return current != null && (current.ruler != null || data.state.regent(current) != null);
     }
 
+    /** 두 사람이 이미 뜻을 모은 혼인. */
     public static Result marry(ICitizenData first, ICitizenData second) {
+        return marry(first, second, null);
+    }
+
+    /** matchmaker가 맺어 준 혼인. 두 사람이 가까운 친척이면 그날은 거절할 수 있다. null이면 스스로 정한 혼인이다. */
+    public static Result marry(ICitizenData first, ICitizenData second, ServerPlayer matchmaker) {
         if (first == second) {
             return Result.fail("marry_self");
         }
@@ -292,8 +301,15 @@ public final class DynastyService {
             return Result.fail("already_married", (taken(first, a) ? first : second).getName());
         }
         double kinship = data.state.kinship(a, b);
-        if (kinship >= ModConfig.maxKinship()) {
+        if (data.state.direct(a, b) || kinship >= ModConfig.kinLimit()) {
             return Result.fail("too_close", a.name, b.name, Texts.percent(kinship));
+        }
+        if (matchmaker != null) {
+            // 같은 날에는 몇 번을 물어도 대답이 같다
+            long day = Stories.day(matchmaker.server);
+            if (new Random((a.id.hashCode() * 31L + b.id.hashCode() * 31L + day) * 0x9E3779B97F4A7C15L).nextDouble() < Kin.refusal(kinship, ModConfig.kinAversion())) {
+                return Result.fail("kin_refused", a.name, b.name);
+            }
         }
         first.setPartner(second.getId());
         second.setPartner(first.getId());
@@ -301,7 +317,40 @@ public final class DynastyService {
         second.markDirty(0);
         data.state.marry(a, b);
         data.setDirty();
+        scandal(colony, data, a, b, kinship, matchmaker);
         return kinship > 0 ? Result.ok("married_kin", a.name, b.name, Texts.percent(kinship)) : Result.ok("married", a.name, b.name);
+    }
+
+    /** 가까운 친척의 혼인에 사람들이 수군거린다. 두 집안은 위신을, 맺어 준 플레이어는 민심을 잃는다. */
+    static void scandal(IColony colony, DynastyData data, Person a, Person b, double kinship, ServerPlayer matchmaker) {
+        int disgrace = Kin.disgrace(kinship, ModConfig.kinAversion());
+        int murmur = Kin.murmur(kinship, ModConfig.kinAversion());
+        if (disgrace <= 0) {
+            return;
+        }
+        Set<House> houses = new HashSet<>();
+        for (Person person : List.of(a, b)) {
+            House house = data.state.house(person.house);
+            if (house != null) {
+                houses.add(house);
+            }
+        }
+        houses.forEach(house -> addPrestige(colony, data, house, -disgrace));
+        Person blamed = matchmaker == null ? null : SocialService.personOf(data, matchmaker);
+        for (ICitizenData citizen : colony.getCitizenManager().getCitizens()) {
+            Person person = Citizens.person(data, citizen);
+            if (person == a || person == b || citizen.isChild()) {
+                continue;
+            }
+            int hurt = murmur * (data.state.kinship(person, a) > 0 ? 2 : 1);
+            person.feel(a, -hurt);
+            person.feel(b, -hurt);
+            if (blamed != null && person != blamed) {
+                SocialService.bond(data, blamed, person).change(-hurt);
+            }
+        }
+        announce(colony, Component.translatable("message.colonydynasty.kin_scandal", a.name, b.name, houses.isEmpty() ? 0 : disgrace).withStyle(ChatFormatting.GRAY));
+        data.setDirty();
     }
 
     /** 시민이나 플레이어와 이미 결혼했는지. */

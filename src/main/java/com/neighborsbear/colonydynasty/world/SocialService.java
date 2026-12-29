@@ -3,6 +3,7 @@ package com.neighborsbear.colonydynasty.world;
 import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.colony.IColony;
 import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
+import com.neighborsbear.colonydynasty.ColonyDynasty;
 import com.neighborsbear.colonydynasty.compat.Citizens;
 import com.neighborsbear.colonydynasty.compat.McaBridge;
 import com.neighborsbear.colonydynasty.core.Bond;
@@ -11,21 +12,27 @@ import com.neighborsbear.colonydynasty.core.DynastyState;
 import com.neighborsbear.colonydynasty.core.Gift;
 import com.neighborsbear.colonydynasty.core.Heredity;
 import com.neighborsbear.colonydynasty.core.House;
+import com.neighborsbear.colonydynasty.core.Kin;
 import com.neighborsbear.colonydynasty.core.Life;
+import com.neighborsbear.colonydynasty.core.Lines;
 import com.neighborsbear.colonydynasty.core.Person;
 import com.neighborsbear.colonydynasty.core.Personality;
 import com.neighborsbear.colonydynasty.core.Petition;
+import com.neighborsbear.colonydynasty.core.Trait;
+import com.neighborsbear.colonydynasty.platform.Ids;
 import com.neighborsbear.colonydynasty.platform.ModConfig;
 import com.neighborsbear.colonydynasty.platform.ModItems;
 import com.neighborsbear.colonydynasty.world.DynastyData.Pregnancy;
 import com.neighborsbear.colonydynasty.world.DynastyData.Role;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.ItemTags;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.ArmorItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -38,6 +45,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.UUID;
 
 /** 플레이어와 시민의 관계: 대화, 선물, 구애, 결혼, 아이. */
@@ -116,28 +124,33 @@ public final class SocialService {
         bond.today(player.server.overworld().getGameTime() / Life.DAY);
         Component hidden = Component.empty();
         boolean child = citizen.isChild();
-        boolean kin = data.state.kinship(me, other) >= ModConfig.maxKinship();
+        double kinship = data.state.kinship(me, other);
+        boolean direct = data.state.direct(me, other) || kinship >= ModConfig.kinLimit();
+        boolean kin = direct || kinship >= Kin.NEAR;
+        boolean tired = bond.tired(other.personality());
+        int wanted = Bond.PROPOSE + Kin.aversion(kinship, ModConfig.kinAversion());
         House house = data.state.houseOf(Citizens.key(citizen.getColony()));
         House led = Realm.led(data, player, citizen.getColony());
         return switch (deed) {
-            case CHAT, JOKE, STORY, PRAISE -> bond.tired() ? why("tired") : null;
+            case CHAT, JOKE, STORY, PRAISE -> tired ? why("tired") : null;
             case GIFT -> bond.gifted ? why("gifted") : player.getMainHandItem().isEmpty() ? why("empty_hand") : null;
-            case HUG -> bond.tired() ? why("tired") : bond.opinion < Bond.HUG ? why("opinion", Bond.HUG) : null;
-            case KISS -> child || kin || !married(me, other) ? hidden : bond.tired() ? why("tired") : bond.opinion < Bond.FLIRT ? why("opinion", Bond.FLIRT) : null;
+            case HUG -> tired ? why("tired") : bond.opinion < Bond.HUG ? why("opinion", Bond.HUG) : null;
+            case KISS -> child || kin || !married(me, other) ? hidden : tired ? why("tired") : bond.opinion < Bond.FLIRT ? why("opinion", Bond.FLIRT) : null;
             case FOLLOW, STAY -> (deed == Deed.FOLLOW ? Followers.follows(other.id) : Followers.stays(other.id)) ? hidden
                     : citizen.getColony().getRaiderManager().isRaided() ? why("raid")
                     : bond.opinion < Bond.FOLLOW && !Citizens.canManage(player, citizen.getColony()) ? why("opinion", Bond.FOLLOW) : null;
             case RELEASE -> Followers.follows(other.id) || Followers.stays(other.id) ? null : hidden;
-            case FLIRT -> child || kin ? hidden : bond.tired() ? why("tired") : bond.opinion < Bond.FLIRT ? why("opinion", Bond.FLIRT) : null;
-            case PROPOSE -> child || kin || married(me, other) ? hidden
+            case FLIRT -> child || kin ? hidden : tired ? why("tired") : bond.opinion < Bond.FLIRT ? why("opinion", Bond.FLIRT) : null;
+            case PROPOSE -> child || direct || married(me, other) ? hidden
                     : me.partner != null ? why("you_married") : DynastyService.taken(citizen, other) ? why("they_married")
-                    : bond.opinion < Bond.PROPOSE ? why("opinion", Bond.PROPOSE)
+                    : bond.opinion < wanted ? why(wanted > Bond.PROPOSE ? "opinion_kin" : "opinion", wanted)
                     : contract(player).isEmpty() ? why("contract")
                     : needsBlessing(data, player, citizen.getColony(), other) && house.petition(player.getUUID()) != null ? why("petition") : null;
             case CHILD -> !married(me, other) || me.female == other.female ? hidden
                     : data.pregnancies.stream().anyMatch(p -> p.player().equals(me.id)) ? why("expecting")
                     : now(player.server) < data.roles.get(player.getUUID()).nextChild ? why("too_soon")
                     : bond.opinion < Bond.CHILD ? why("opinion", Bond.CHILD)
+                    : infertile(data, me) || infertile(data, other) ? why("infertile")
                     : full(citizen.getColony()) ? why("full") : null;
             case DIVORCE -> married(me, other) ? null : hidden;
             case HEIR -> led == null || !led.id.equals(other.house) || other.id.equals(led.ruler)
@@ -195,15 +208,24 @@ public final class SocialService {
         return switch (deed) {
             case CHAT, JOKE, STORY, PRAISE, HUG, FLIRT, KISS -> {
                 int change = bond.talk(deed, personality, mood(citizen), citizen.getRandom());
-                yield say(deed.key() + (change > 0 ? ".good" : ".bad"), citizen, change);
+                yield say(deed.key() + (change > 0 ? ".good" : ".bad"), speaker(me, other, citizen.isChild()), citizen.getRandom(), change);
             }
             case GIFT -> {
                 ItemStack stack = player.getMainHandItem();
+                Trait avoids = avoids(Looks.traits(data, other), stack);
+                if (avoids != null) {
+                    // 못 먹는 것을 받으면 귀한 것이라도 반갑지 않다
+                    int hurt = bond.gift(0, -4, personality);
+                    if (!player.getAbilities().instabuild) {
+                        stack.shrink(1);
+                    }
+                    yield say("diet_" + avoids.key(), citizen, hurt);
+                }
                 int change = bond.gift(value(stack), Gift.taste(other.id, kind(stack)), personality);
                 if (!player.getAbilities().instabuild) {
                     stack.shrink(1);
                 }
-                yield say(change > 4 ? "gift.good" : "gift.bad", citizen, change);
+                yield say(change > 4 ? "gift.good" : "gift.bad", speaker(me, other, citizen.isChild()), citizen.getRandom(), change);
             }
             case FOLLOW, STAY -> {
                 Followers.order(other.id, player, deed == Deed.STAY);
@@ -222,6 +244,7 @@ public final class SocialService {
                 data.state.marry(me, other);
                 bond.change(20);
                 DynastyService.announce(citizen.getColony(), Component.translatable("message.colonydynasty.married", me.name, other.name).withStyle(ChatFormatting.LIGHT_PURPLE));
+                DynastyService.scandal(citizen.getColony(), data, me, other, data.state.kinship(me, other), player);
                 yield say("propose", citizen, 20);
             }
             case CHILD -> {
@@ -272,6 +295,27 @@ public final class SocialService {
         return stack.getRarity() == Rarity.COMMON ? base : Math.max(base, 6 + 4 * stack.getRarity().ordinal());
     }
 
+    /** 아이를 가질 수 없는 특성을 타고났는지. */
+    static boolean infertile(DynastyData data, Person person) {
+        return Looks.traits(data, person).contains(Trait.INFERTILE);
+    }
+
+    /** 이 물건을 먹지 못하게 하는 특성. 없으면 null. */
+    static Trait avoids(Set<Trait> traits, ItemStack stack) {
+        return traits.stream().filter(trait -> trait.diet && stack.is(TagKey.create(Registries.ITEM, Ids.of(ColonyDynasty.MOD_ID, "avoids/" + trait.key())))).findFirst().orElse(null);
+    }
+
+    private static Lines.Speaker speaker(Person me, Person other, boolean child) {
+        return child ? other.parents().anyMatch(me.id::equals) ? Lines.Speaker.OWN_CHILD : Lines.Speaker.CHILD
+                : married(me, other) ? Lines.Speaker.SPOUSE : Lines.Speaker.CITIZEN;
+    }
+
+    /** MCA의 대사도 섞어서 말한다. */
+    static Component say(String key, Lines.Speaker speaker, Random random, int change) {
+        String borrowed = Lines.pick(speaker, key, random);
+        return borrowed == null ? say(key, random, change) : withChange(Component.translatable(borrowed), change);
+    }
+
     /** 시민의 말. 같은 상황에도 여러 대답이 있다. */
     private static Component say(String key, ICitizenData citizen, int change) {
         return say(key, citizen.getRandom(), change);
@@ -280,6 +324,10 @@ public final class SocialService {
     static Component say(String key, Random random, int change) {
         boolean single = !key.contains(".");
         MutableComponent line = Component.translatable("say.colonydynasty." + key + (single ? "" : "." + (1 + random.nextInt(LINES))));
+        return withChange(line, change);
+    }
+
+    private static Component withChange(MutableComponent line, int change) {
         return change == 0 ? line : line.append(Component.literal(String.format(" (%+d)", change)).withStyle(change > 0 ? ChatFormatting.DARK_GREEN : ChatFormatting.DARK_RED));
     }
 
@@ -325,7 +373,7 @@ public final class SocialService {
         }
     }
 
-    /** 플레이어의 배우자는 다른 시민과 아이를 갖지 않는다. */
+    /** 플레이어의 배우자는 다른 시민과 아이를 갖지 않는다. 아이를 가질 수 없는 사람도 뺀다. */
     public static List<ICitizenData> withoutPlayersPartners(List<ICitizenData> citizens) {
         if (citizens.isEmpty()) {
             return citizens;
@@ -337,7 +385,7 @@ public final class SocialService {
         return new java.util.ArrayList<>(citizens.stream().filter(citizen -> {
             Person person = data.state.person(((PersonHolder) citizen).colonydynasty$getPerson());
             Person partner = person == null ? null : data.state.person(person.partner);
-            return partner == null || !partner.player;
+            return (partner == null || !partner.player) && !infertile(data, person);
         }).toList());
     }
 }

@@ -2,15 +2,19 @@ package com.neighborsbear.colonydynasty.platform;
 
 import com.neighborsbear.colonydynasty.core.Aptitude;
 import com.neighborsbear.colonydynasty.core.Person;
+import com.neighborsbear.colonydynasty.core.Personality;
+import com.neighborsbear.colonydynasty.core.Trait;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket;
 import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 
+import java.util.Set;
 import java.util.UUID;
 
 /** 수명이 있는 플레이어의 몸. 맡은 사람의 재능이 능력치가 된다. */
@@ -32,12 +36,23 @@ public final class Body {
         }
     }
 
+    /** 타고난 특성과 성격이 몸에 나타난다. 플레이어와 시민이 같이 쓴다. personality가 null이면 성격은 보지 않는다. */
+    public static void nature(LivingEntity entity, Set<Trait> traits, Personality personality) {
+        int sturdy = traits.contains(Trait.TOUGH) == traits.contains(Trait.WEAK) ? 0 : traits.contains(Trait.TOUGH) ? 1 : -1;
+        set(entity, Attributes.MAX_HEALTH, "trait_health", 6 * sturdy, AttributeModifier.Operation.ADDITION);
+        set(entity, Attributes.ATTACK_DAMAGE, "trait_damage", sturdy, AttributeModifier.Operation.ADDITION);
+        set(entity, Attributes.MOVEMENT_SPEED, "trait_speed", (traits.contains(Trait.ATHLETIC) ? 0.12 : 0) - (personality == Personality.RELAXED ? 0.08 : 0), AttributeModifier.Operation.MULTIPLY_BASE);
+        if (entity.getHealth() > entity.getMaxHealth()) {
+            entity.setHealth(entity.getMaxHealth());
+        }
+    }
+
     /** 재능 50이 0, 100이 1이다. */
     private static double strength(Person person, Aptitude aptitude) {
         return person == null ? 0 : (person.effective(aptitude) - 50) / 50.0;
     }
 
-    private static void set(ServerPlayer player, Attribute attribute, String name, double amount, AttributeModifier.Operation operation) {
+    private static void set(LivingEntity player, Attribute attribute, String name, double amount, AttributeModifier.Operation operation) {
         AttributeInstance instance = player.getAttribute(attribute);
         if (instance == null) {
             return;

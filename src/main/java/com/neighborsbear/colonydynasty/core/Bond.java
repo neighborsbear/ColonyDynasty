@@ -14,8 +14,6 @@ public final class Bond {
     public static final int FOLLOW = 10;
     public static final int PROPOSE = 60;
     public static final int CHILD = 40;
-    /** 하루에 이만큼 말을 걸면 지친다. */
-    private static final int PATIENCE = 6;
 
     public int opinion;
     public long day = -1;
@@ -114,26 +112,40 @@ public final class Bond {
         }
     }
 
-    public boolean tired() {
-        return talks >= PATIENCE;
+    public boolean tired(Personality personality) {
+        return talks >= personality.patience;
     }
 
     /** 말을 걸었을 때 호감도의 변화. mood는 시민의 행복도(0~10)이고, 기분이 좋을수록 잘 받아 준다. */
     public int talk(Deed deed, Personality personality, double mood, RandomGenerator random) {
-        int taste = personality.taste(deed);
-        double chance = (deed == Deed.CHAT ? 0.8 : 0.6) + 0.25 * taste + opinion / 400.0 + (mood - 5) / 40 - 0.06 * talks;
+        int taste = personality == Personality.ODD ? random.nextInt(3) - 1 : personality.taste(deed);
+        double chance = (deed == Deed.CHAT ? 0.8 : 0.6) + 0.25 * taste + opinion / 400.0 + (mood - 5) / 40 - 0.06 * talks + personality.ease;
+        if (personality == Personality.ANXIOUS && opinion < CONFIDE) {
+            chance -= 0.2;
+        }
         talks++;
         int change = random.nextDouble() < chance
                 ? (deed == Deed.CHAT ? 3 : 5) + 2 * taste
                 : deed == Deed.CHAT ? 0 : -3 + 2 * Math.min(0, taste);
+        change = feel(change, personality);
         change(change);
         return change;
+    }
+
+    /** 같은 일도 성격에 따라 크게도 작게도 느낀다. */
+    private static int feel(int change, Personality personality) {
+        return switch (personality) {
+            case SENSITIVE -> change * 2;
+            case GLOOMY -> change > 1 ? change - 1 : change;
+            case PEACEFUL -> Math.max(-1, change);
+            default -> change;
+        };
     }
 
     /** 선물은 하루에 한 번만 받는다. */
     public int gift(int value, int taste, Personality personality) {
         gifted = true;
-        int change = value + taste + 3 * personality.taste(Deed.GIFT);
+        int change = feel(value + taste + 3 * personality.taste(Deed.GIFT), personality);
         change(change);
         return change;
     }

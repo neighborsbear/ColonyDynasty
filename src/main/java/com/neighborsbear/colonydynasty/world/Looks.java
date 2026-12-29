@@ -4,13 +4,17 @@ import com.neighborsbear.colonydynasty.core.Life;
 import com.minecolonies.api.colony.ICitizenData;
 import com.neighborsbear.colonydynasty.compat.McaBridge;
 import com.neighborsbear.colonydynasty.core.Person;
+import com.neighborsbear.colonydynasty.core.Trait;
 import com.neighborsbear.colonydynasty.platform.ModConfig;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
+import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /** 사람마다 하나씩 정해지는 MCA 외형. 처음 필요할 때 만들고 저장한다. */
@@ -87,6 +91,17 @@ public final class Looks {
             dressed.putInt(STAGE, person.youth == null ? 1 : person.youth.time < Math.max(1, ModConfig.youthDays()) * Life.DAY / 2 ? 2 : 3);
         }
         return dressed;
+    }
+
+    /** 타고난 특성. 외형이 아직 없으면 빈 묶음이다. */
+    public static Set<Trait> traits(DynastyData data, Person person) {
+        CompoundTag look = person == null ? null : data.looks.get(person.id);
+        Set<Trait> traits = EnumSet.noneOf(Trait.class);
+        if (look != null) {
+            Set<String> names = McaBridge.traits(look);
+            Arrays.stream(Trait.values()).filter(trait -> names.contains(trait.key())).forEach(traits::add);
+        }
+        return traits;
     }
 
     /** 외형이 없으면 만들고, 그 옷으로 갈아입힌다. 이미 그 옷이면 look을 그대로 돌려준다. */

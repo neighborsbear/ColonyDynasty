@@ -3,6 +3,7 @@ package com.neighborsbear.colonydynasty.compat;
 import forge.net.conczin.mca.entity.EntitiesMCA;
 import forge.net.conczin.mca.entity.VillagerEntityMCA;
 import forge.net.conczin.mca.entity.ai.Genetics;
+import forge.net.conczin.mca.entity.ai.Traits;
 import forge.net.conczin.mca.entity.ai.relationship.Gender;
 import forge.net.conczin.mca.cobalt.network.NetworkHandler;
 import forge.net.conczin.mca.network.s2c.PlayerDataMessage;
@@ -14,6 +15,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.MobSpawnType;
 
 import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /** 서버에서 MCA의 외형 데이터를 다룬다. MCA의 패키지 이름이 마인크래프트 버전마다 달라서 여기 모아 둔다. */
 public final class McaBridge {
@@ -46,12 +49,31 @@ public final class McaBridge {
             VillagerEntityMCA a = parentA == null ? stranger : model(level, parentA);
             VillagerEntityMCA b = parentB == null ? stranger : model(level, parentB);
             villager.getGenetics().combine(a.getGenetics(), b.getGenetics());
+            villager.getTraits().inherit(a.getTraits());
+            villager.getTraits().inherit(b.getTraits());
         }
+        // 이 세계에 어울리지 않는 장난 특성이다
+        villager.getTraits().removeTrait(Traits.SIRBEN);
         villager.setAge(0);
         CompoundTag look = villager.toNbtForConversion();
         // 이름은 시민의 것을 쓴다. 남겨 두면 MCA가 이름표를 하나 더 그린다
         look.putString("villagerName", "");
         return look;
+    }
+
+    /** 외형에 적힌 특성의 이름. */
+    public static Set<String> traits(CompoundTag look) {
+        CompoundTag traits = look.getCompound("Traits");
+        return traits.getAllKeys().stream().filter(traits::getBoolean).map(key -> key.substring(key.indexOf(':') + 1)).collect(Collectors.toSet());
+    }
+
+    /** 특성을 하나 더한 외형. */
+    public static CompoundTag withTrait(ServerLevel level, CompoundTag look, String trait) {
+        VillagerEntityMCA villager = model(level, look);
+        villager.getTraits().addTrait(Traits.get(trait).orElseThrow());
+        CompoundTag changed = look.copy();
+        changed.put("Traits", villager.toNbtForConversion().getCompound("Traits"));
+        return changed;
     }
 
     /** 직업에 맞는 옷으로 갈아입힌다. 이미 그 옷이면 look을 그대로 돌려준다. */

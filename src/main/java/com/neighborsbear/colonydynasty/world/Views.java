@@ -161,6 +161,10 @@ public final class Views {
         List<Component> lines = new ArrayList<>();
         lines.add(Component.translatable("text.colonydynasty.personality",
                 Component.translatable("personality.colonydynasty." + person.personality().key())));
+        Component nature = Texts.nature(Looks.traits(data, person));
+        if (nature != null) {
+            lines.add(nature);
+        }
         Component wish = Portraits.wish(player, bond, person);
         if (wish != null) {
             lines.add(0, wish);
@@ -176,6 +180,7 @@ public final class Views {
             lines.add(Component.translatable("text.colonydynasty.age", person.age / Life.DAY,
                     Component.translatable("text.colonydynasty." + (Life.elder(person, ModConfig.citizenDays(), ModConfig.lifeSpread()) ? "elder" : "adult"))));
         }
+        lines.addAll(Whims.circle(data, citizen.getColony(), person));
         List<Component> profile = Texts.profile(data.state, person);
         lines.addAll(profile.subList(1, profile.size()));
         tag.put("lines", write(lines));

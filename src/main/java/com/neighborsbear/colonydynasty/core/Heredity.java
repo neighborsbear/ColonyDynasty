@@ -1,9 +1,13 @@
 package com.neighborsbear.colonydynasty.core;
 
+import java.util.Arrays;
 import java.util.random.RandomGenerator;
 
 /** 유전 규칙. */
 public final class Heredity {
+    /** 부모가 육촌보다 가까우면 핏줄이 짙어진다. */
+    private static final double CLOSE = 0.03;
+
     private Heredity() {
     }
 
@@ -39,7 +43,10 @@ public final class Heredity {
             base[i] = Genome.clamp((int) Math.round(value), 1, 100);
             grades[i] = childGrade(a.grade(aptitude), b.grade(aptitude), inbreeding, random);
         }
-        return new Genome(base, grades, random.nextDouble() < inbreeding * 2.5);
+        boolean inbred = random.nextDouble() < inbreeding * 2.5;
+        int lineage = Math.max(a.lineage(), b.lineage());
+        boolean flawless = !inbred && Arrays.stream(grades).noneMatch(grade -> grade < 0);
+        return new Genome(base, grades, inbred, !flawless ? 0 : inbreeding >= CLOSE ? lineage + 1 : lineage - 1);
     }
 
     static int childGrade(int a, int b, double inbreeding, RandomGenerator random) {
@@ -52,7 +59,8 @@ public final class Heredity {
         if (high > 0) {
             int grade;
             if (high == low) {
-                grade = roll < 0.30 ? high + 1 : roll < 0.85 ? high : high - 1;
+                // 같은 재능을 가진 친척끼리는 그 재능이 더 잘 굳어진다
+                grade = roll < 0.30 + 0.8 * inbreeding ? high + 1 : roll < 0.85 ? high : high - 1;
             } else if (low > 0) {
                 grade = roll < 0.10 ? high + 1 : roll < 0.65 ? high : low;
             } else {
