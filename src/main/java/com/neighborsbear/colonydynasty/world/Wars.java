@@ -1,5 +1,6 @@
 package com.neighborsbear.colonydynasty.world;
 
+import com.neighborsbear.colonydynasty.core.Person;
 import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.colony.IColony;
 import com.neighborsbear.colonydynasty.compat.Citizens;
@@ -200,7 +201,7 @@ public final class Wars {
         for (IColony colony : Nations.colonies(server, player.getUUID())) {
             House house = dynasty.state.houseOf(Citizens.key(colony));
             if (house != null) {
-                house.prestige -= (int) Math.round(house.prestige * ModConfig.rules().crisisLoss() / 2);
+                DynastyService.lose(colony, dynasty, house, (int) Math.round(house.prestige * ModConfig.rules().crisisLoss() / 2), false);
                 dynasty.setDirty();
             }
         }
@@ -296,6 +297,10 @@ public final class Wars {
             House house = dynasty.state.houseOf(Citizens.key(colony));
             if (house != null) {
                 DynastyService.addPrestige(colony, dynasty, house, 15 + 10 * land.scale.ordinal());
+                Person head = dynasty.state.head(house);
+                if (head != null) {
+                    head.impress(4 + 2 * land.scale.ordinal());
+                }
                 break;
             }
         }

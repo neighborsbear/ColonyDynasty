@@ -62,6 +62,7 @@ public final class Ceremonies {
         }
         throne.anointed = person.id;
         DynastyService.addPrestige(colony, data, throne, PRESTIGE);
+        person.impress(6);
         colony.getCitizenManager().getCitizens().stream().filter(c -> !c.isChild())
                 .forEach(c -> SocialService.bond(data, person, Citizens.person(data, c)).change(8));
         celebrate(player, pos, person);

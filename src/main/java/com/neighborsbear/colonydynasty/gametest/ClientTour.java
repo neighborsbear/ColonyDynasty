@@ -731,7 +731,8 @@ public final class ClientTour {
         });
         shot(15, "18_tree_deep");
         for (int i = 0; i < 12; i++) {
-            client(3, () -> ((FamilyTreeScreen) Minecraft.getInstance().screen).scrolled(1));
+            int step = i < 6 ? -1 : 1;
+            client(3, () -> ((FamilyTreeScreen) Minecraft.getInstance().screen).scrolled(step));
         }
         shot(10, "19_tree_ancestors");
         for (int i = 0; i < 40; i++) {

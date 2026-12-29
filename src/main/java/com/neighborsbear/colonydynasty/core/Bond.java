@@ -118,10 +118,30 @@ public final class Bond {
         return talks >= personality.patience;
     }
 
-    /** 말을 걸었을 때 호감도의 변화. mood는 시민의 행복도(0~10)이고, 기분이 좋을수록 잘 받아 준다. */
+    /** 부모와 자식 사이가 이만큼 나빠지기 전에는 포옹을 마다하지 않는다. */
+    public static final int KIN_HUG = -30;
+
+    /** 부모와 자식 사이의 말과 포옹. 남보다 잘 받아 주고, 포옹은 웬만하면 반긴다. */
+    public int talkKin(Deed deed, Personality personality, double mood, RandomGenerator random) {
+        if (deed != Deed.HUG) {
+            return talk(deed, personality, mood, random, 0.15);
+        }
+        // 안기는 것을 싫어하는 성격이라도 식구는 다르다
+        int taste = Math.max(0, personality.taste(deed));
+        talks++;
+        int change = random.nextDouble() < (opinion < 0 ? 0.75 : 0.97) ? feel(5 + 2 * taste, personality) : 0;
+        change(change);
+        return change;
+    }
+
     public int talk(Deed deed, Personality personality, double mood, RandomGenerator random) {
+        return talk(deed, personality, mood, random, 0);
+    }
+
+    /** 말을 걸었을 때 호감도의 변화. mood는 시민의 행복도(0~10)이고, 기분이 좋을수록 잘 받아 준다. */
+    private int talk(Deed deed, Personality personality, double mood, RandomGenerator random, double ease) {
         int taste = personality == Personality.ODD ? random.nextInt(3) - 1 : personality.taste(deed);
-        double chance = (deed == Deed.CHAT ? 0.8 : 0.6) + 0.25 * taste + opinion / 400.0 + (mood - 5) / 40 - 0.06 * talks + personality.ease;
+        double chance = (deed == Deed.CHAT ? 0.8 : 0.6) + 0.25 * taste + opinion / 400.0 + (mood - 5) / 40 - 0.06 * talks + personality.ease + ease;
         if (personality == Personality.ANXIOUS && opinion < CONFIDE) {
             chance -= 0.2;
         }

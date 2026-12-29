@@ -1,5 +1,7 @@
 package com.neighborsbear.colonydynasty.world;
 
+import com.neighborsbear.colonydynasty.platform.ModConfig;
+import com.neighborsbear.colonydynasty.core.Life;
 import com.neighborsbear.colonydynasty.compat.Citizens;
 import com.neighborsbear.colonydynasty.core.Aptitude;
 import com.neighborsbear.colonydynasty.core.DynastyState;
@@ -96,6 +98,7 @@ public final class Texts {
     public static List<Component> profile(DynastyState state, Person person) {
         List<Component> lines = new ArrayList<>();
         lines.add(text("profile", person(person)).withStyle(ChatFormatting.GOLD));
+        lines.add(sexAndAge(state, person));
         House house = state.house(person.house);
         if (house != null) {
             lines.add(text("profile_house", house.name, person.houseGeneration));
@@ -110,6 +113,7 @@ public final class Texts {
             first = false;
         }
         lines.add(aptitudes);
+        lines.add(text("presence", person.charisma(), (int) person.influence));
         lines.add(text("profile_traits", traits(person)));
         List<Person> parents = person.parents().map(state::person).filter(p -> p != null).toList();
         if (!parents.isEmpty()) {
@@ -119,9 +123,9 @@ public final class Texts {
         if (!guardians.isEmpty()) {
             lines.add(text("profile_guardians", names(guardians)));
         }
-        Person partner = state.person(person.partner);
-        if (partner != null) {
-            lines.add(text("profile_partner", person(partner)));
+        List<Person> spouses = state.spouses(person);
+        if (!spouses.isEmpty()) {
+            lines.add(text("profile_partner", names(spouses)));
         }
         Person betrothed = state.person(person.betrothed);
         if (betrothed != null) {
@@ -136,6 +140,13 @@ public final class Texts {
             lines.add(text("profile_wards", names(wards)));
         }
         return lines;
+    }
+
+    /** 성별과, 태어나서 지금까지 산 날. */
+    static Component sexAndAge(DynastyState state, Person person) {
+        int stage = person.stage(Math.max(1, ModConfig.youthDays()) * Life.DAY);
+        String key = !person.alive ? "deceased" : stage == 1 ? "baby" : stage != 0 ? "child" : Life.elder(person, ModConfig.citizenDays(), ModConfig.lifeSpread()) ? "elder" : "adult";
+        return text("sex_age", text(person.female ? "female" : "male"), person.days(state.now), text(key));
     }
 
     private static Component names(List<Person> people) {

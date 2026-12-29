@@ -1225,20 +1225,22 @@ public class WorldGameTests {
         done(s);
     }
 
-    /** 플레이어끼리 혼인에는 제약이 없다. 두 번째 혼인은 막힌다. */
+    /** 플레이어끼리 혼인에는 제약이 없다. 이미 혼인했어도 다른 플레이어와 또 혼인할 수 있다. */
     @GameTest(template = EMPTY, batch = "playersMarry")
     public static void playersMarryWithoutRules(GameTestHelper helper) {
         Scene s = DynastyGameTests.scene(helper);
         s.ok(PlayerService.found(s.player(), "Lion", false, false));
         Person mine = s.data().played(s.player().getUUID());
-        // 다른 플레이어와 혼인한다. 두 번째 혼인은 막힌다
+        // 다른 플레이어와 혼인한다. 이미 혼인했어도 다른 플레이어와 또 혼인할 수 있다
         FakePlayer rival = FakePlayerFactory.get(s.level(), new GameProfile(UUID.randomUUID(), "Tiger"));
+        settle(s, rival);
         s.ok(PlayerService.found(rival, "Tiger", true, false));
         Person theirs = s.data().played(rival.getUUID());
         press(s, "world", "player:" + rival.getUUID(), "marry", "");
         s.check(mine.spouses.contains(theirs.id) && theirs.spouses.contains(mine.id), "Players did not marry");
         // 중혼: 배우자가 있어도 다른 플레이어와 또 혼인한다
         FakePlayer third = FakePlayerFactory.get(s.level(), new GameProfile(UUID.randomUUID(), "Lynx"));
+        settle(s, third);
         s.ok(PlayerService.found(third, "Lynx", false, false));
         Person fourth = s.data().played(third.getUUID());
         press(s, "world", "player:" + third.getUUID(), "marry", "");
@@ -1246,7 +1248,17 @@ public class WorldGameTests {
         // 같은 사람과는 다시 혼인하지 않는다
         press(s, "world", "player:" + rival.getUUID(), "marry", "");
         s.check(mine.spouses.size() == 2 && theirs.spouses.size() == 1, "Married the same spouse twice");
+        // 손님을 내보내 다른 시험에 역할이 남지 않게 한다
+        s.ok(Realm.act(s.player(), s.colony(), rival.getUUID(), RealmDeed.BANISH));
+        s.ok(Realm.act(s.player(), s.colony(), third.getUUID(), RealmDeed.BANISH));
         done(s);
+    }
+
+    /** 손님이 정착 신청을 하고 왕이 받아들여 그 정착지의 사람이 된다. */
+    private static void settle(Scene s, FakePlayer guest) {
+        guest.setPos(s.center().getX(), s.center().getY(), s.center().getZ());
+        s.ok(Realm.act(guest, s.colony(), guest.getUUID(), RealmDeed.SETTLE));
+        s.ok(Realm.act(s.player(), s.colony(), guest.getUUID(), RealmDeed.ACCEPT));
     }
 
     @GameTest(template = EMPTY, batch = "worldVoyage")

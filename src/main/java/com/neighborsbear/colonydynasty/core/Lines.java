@@ -8,7 +8,14 @@ import java.util.random.RandomGenerator;
 public final class Lines {
     /** 말하는 사람이 듣는 플레이어의 누구인지. */
     public enum Speaker {
-        CITIZEN, CHILD, OWN_CHILD, SPOUSE
+        CITIZEN, CHILD, OWN_CHILD, SPOUSE,
+        /** 플레이어의 부모와, 다 자란 플레이어의 자식. MCA에 없어 모두 우리 대사다. */
+        PARENT, GROWN_CHILD;
+
+        /** 우리 대사의 이름에 붙는 앞머리. */
+        public String prefix(String key) {
+            return this == PARENT ? "parent_" + key : this == GROWN_CHILD && key.startsWith("hug") ? "grown_" + key : key;
+        }
     }
 
     private record Set(String name, int... numbers) {
@@ -74,6 +81,7 @@ public final class Lines {
             case CHILD -> CHILD;
             case OWN_CHILD -> OWN_CHILD;
             case SPOUSE -> SPOUSE;
+            case PARENT, GROWN_CHILD -> Map.<String, List<Set>>of();
         }).getOrDefault(key, List.of());
     }
 

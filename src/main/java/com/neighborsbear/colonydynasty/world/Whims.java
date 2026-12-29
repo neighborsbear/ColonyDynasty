@@ -86,7 +86,7 @@ public final class Whims {
                 continue;
             }
             Set<Trait> traits = Looks.traits(data, person);
-            Object now = List.of(traits, person.personality());
+            Object now = List.of(traits, person.personality(), entity.level().isDay(), entity.level().isRaining());
             if (!now.equals(SHAPED.put(entity, now))) {
                 Body.nature(entity, traits, person.personality());
             }

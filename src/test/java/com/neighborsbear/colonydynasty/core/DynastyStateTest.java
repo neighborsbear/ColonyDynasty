@@ -2,6 +2,7 @@ package com.neighborsbear.colonydynasty.core;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.EnumSet;
 import java.util.Random;
 import java.util.UUID;
 
@@ -129,6 +130,7 @@ class DynastyStateTest {
     @Test
     void crisisAndRestoration() {
         Person ruler = wild("ruler", 40), wife = wild("wife", 40);
+        ruler.charm = 1;
         House house = state.found(UUID.randomUUID(), "c", ruler, "H");
         Person exile = child("exile", 40, ruler, wife);
         exile.colony = null;
@@ -140,6 +142,18 @@ class DynastyStateTest {
         assertNull(state.fillThrone(house));
         exile.colony = "c";
         assertEquals(exile, state.fillThrone(house));
+    }
+
+    @Test
+    void charismaSoftensLosses() {
+        Person charming = wild("charming", 40);
+        charming.charm = 100;
+        charming.own = EnumSet.noneOf(Trait.class);
+        assertEquals(30, DynastyState.soften(100, charming, true));
+        Person plain = wild("plain", 40);
+        plain.charm = 1;
+        plain.influence = 0;
+        assertEquals(100, DynastyState.soften(100, plain, true));
     }
 
     @Test
@@ -290,16 +304,22 @@ class DynastyStateTest {
     }
 
     @Test
-    void ancestorsReachTheFounder() {
+    void kinfolkReachesEveryone() {
         Person founder = wild("founder", 50);
         Person person = founder;
         for (int i = 0; i < 30; i++) {
             person = state.addChild(UUID.randomUUID(), "g" + i, false, person.genome, person, wild("spouse" + i, 50));
         }
-        assertEquals(2, state.ancestors(person, 1).size());
-        assertTrue(state.ancestors(person, 30).contains(founder));
-        assertTrue(state.ancestors(person, 31).isEmpty());
-        assertEquals(java.util.List.of(1, 5, 6), DynastyState.pick(java.util.List.of(1, 2, 5, 6), 3, n -> n > 4));
+        assertEquals(61, state.kinfolk(person, 1000).size());
+        assertEquals(founder, state.kinfolk(person, 1000).get(0));
+        assertEquals(3, state.kinfolk(person, 3).size());
+        // 입양과 혼인으로만 이어진 사람도 나온다
+        Person ward = wild("ward", 50);
+        Person mate = wild("mate", 50);
+        state.adopt(ward, founder, null);
+        state.marry(ward, mate);
+        assertTrue(state.kinfolk(person, 1000).contains(mate));
+        assertTrue(state.kinfolk(mate, 1000).contains(person));
     }
 
     @Test

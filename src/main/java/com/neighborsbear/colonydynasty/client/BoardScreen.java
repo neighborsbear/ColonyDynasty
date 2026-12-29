@@ -1,5 +1,6 @@
 package com.neighborsbear.colonydynasty.client;
 
+import net.minecraft.ChatFormatting;
 import com.neighborsbear.colonydynasty.platform.BaseScreen;
 import com.neighborsbear.colonydynasty.platform.Net;
 import net.minecraft.client.Minecraft;
@@ -84,7 +85,9 @@ public final class BoardScreen extends BaseScreen {
         int wide = (WIDTH - (tabs.size() - 1) * 2) / tabs.size();
         for (int i = 0; i < tabs.size(); i++) {
             String tab = tabs.getString(i);
-            Button button = addRenderableWidget(Button.builder(Component.translatable("tab.colonydynasty." + tab), pressed -> ask(tab, "", null))
+            Component name = Component.translatable("tab.colonydynasty." + tab);
+            boolean alert = tab.equals(view.getString("alert"));
+            Button button = addRenderableWidget(Button.builder(alert ? Component.literal("! ").withStyle(ChatFormatting.RED).append(name) : name, pressed -> ask(tab, "", null))
                     .bounds(left + i * (wide + 2), top - TAB, wide, TAB - 1).build());
             button.active = !tab.equals(view.getString("tab"));
         }

@@ -31,11 +31,17 @@ public final class Unions {
         if (me == them || !me.alive || !them.alive) {
             return "dead_one";
         }
+        if (!me.adult || !them.adult) {
+            return "not_adults";
+        }
         return me.spouses.contains(them.id) ? "already_spouse" : null;
     }
 
     /** 배우자끼리 아이를 낳을 수 없는 이유의 키. 낳을 수 있으면 null. */
     static String childObstacle(ServerPlayer player, DynastyData dynasty, Person me, Person them) {
+        if (!me.adult || !them.adult) {
+            return "not_adults";
+        }
         if (me.female == them.female) {
             return "same_sex";
         }
@@ -56,14 +62,35 @@ public final class Unions {
         DynastyData dynasty = DynastyData.get(player.server);
         String why = obstacle(dynasty, player, other);
         List<Act> acts = new ArrayList<>();
-        acts.add(Act.grave("marry", why == null ? null : Act.why(why)));
         Person me = SocialService.personOf(dynasty, player);
         Person them = dynasty.played(other);
-        if (them != null && me.spouses.contains(them.id)) {
+        // 어느 한쪽이라도 아이면 혼인 이야기는 나오지 않는다
+        boolean adults = me.adult && them != null && them.adult;
+        if (adults) {
+            acts.add(Act.grave("marry", why == null ? null : Act.why(why)));
+        }
+        ServerPlayer near = Realm.online(player.server, other);
+        if (near != null && them != null && dynasty.state.raised(me, them) && Cradles.small(me)) {
+            acts.add(Act.of("held", Cradles.reach(near, player)));
+        }
+        if (near != null && them != null && dynasty.state.raised(them, me) && Cradles.small(them)) {
+            acts.add(Act.of("lift", Cradles.reach(player, near)));
+        }
+        if (adults && me.spouses.contains(them.id)) {
             String childWhy = childObstacle(player, dynasty, me, them);
             acts.add(Act.of("child", childWhy == null ? null : Act.why(childWhy)));
         }
         return acts;
+    }
+
+    /** 플레이어가 플레이어를 안는다. held면 내가 안기고, 아니면 내가 안는다. */
+    static Result lift(ServerPlayer player, UUID other, boolean held) {
+        ServerPlayer them = Realm.online(player.server, other);
+        if (them == null) {
+            return Result.fail("not_now");
+        }
+        Cradles.lift(held ? them : player, held ? player : them);
+        return Result.ok("done");
     }
 
     static Result marry(ServerPlayer player, UUID other) {

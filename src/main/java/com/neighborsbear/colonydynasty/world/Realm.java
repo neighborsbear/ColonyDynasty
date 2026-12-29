@@ -385,7 +385,7 @@ public final class Realm {
             // 왕은 쫓겨나지 않지만 모두가 등을 돌린다
             House throne = data.state.houseOf(Citizens.key(colony));
             if (throne != null) {
-                throne.prestige -= (int) Math.round(throne.prestige * ModConfig.rules().crisisLoss() / 2);
+                DynastyService.lose(colony, data, throne, (int) Math.round(throne.prestige * ModConfig.rules().crisisLoss() / 2), true);
             }
             colony.getCitizenManager().getCitizens().stream().filter(c -> !c.isChild())
                     .forEach(c -> SocialService.bond(data, data.played(actor.getUUID()), Citizens.person(data, c)).change(-15));
@@ -574,7 +574,8 @@ public final class Realm {
         String old = nameOf(data, rebel.server, colony, king(colony));
         String name = nameOf(data, rebel.server, colony, rebel.getUUID());
         House now = enthrone(data, colony, throne, rebel, true);
-        now.prestige -= (int) Math.round(now.prestige * ModConfig.rules().crisisLoss());
+        DynastyService.lose(colony, data, now, (int) Math.round(now.prestige * ModConfig.rules().crisisLoss()), false);
+        SocialService.personOf(data, rebel).impress(10);
         say(colony, "rebellion_won", name, old, now.name);
         return true;
     }
@@ -586,7 +587,7 @@ public final class Realm {
         data.roles.get(rebel).truce = now(server) + ModConfig.truceDays() * Life.DAY;
         House own = data.state.house(data.played(rebel).house);
         if (own != null && own.noble) {
-            own.prestige -= (int) Math.round(own.prestige * ModConfig.rules().crisisLoss());
+            DynastyService.lose(colony, data, own, (int) Math.round(own.prestige * ModConfig.rules().crisisLoss()), false);
         }
         if (minister(colony, rebel)) {
             rank(colony, rebel, account(server, colony, rebel), colony.getPermissions().getRankFriend());

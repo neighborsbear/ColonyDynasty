@@ -179,7 +179,7 @@ public final class Adoptions {
             }
         }
         int shame = (int) Math.round(SHAME * weight);
-        DynastyService.addPrestige(colony, data, house, -shame);
+        shame = DynastyService.lose(colony, data, house, shame, true);
         DynastyService.announce(colony, Component.translatable("message.colonydynasty." + (passed.isEmpty() ? "adopted_heir" : "adopted_heir_blood"), Texts.person(chosen), house.name, shame).withStyle(ChatFormatting.GRAY));
     }
 }

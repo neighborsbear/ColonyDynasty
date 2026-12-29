@@ -93,13 +93,16 @@ public final class Looks {
         return dressed;
     }
 
-    /** 타고난 특성. 외형이 아직 없으면 빈 묶음이다. */
+    /** MCA의 특성과 이 모드의 특성. */
     public static Set<Trait> traits(DynastyData data, Person person) {
         CompoundTag look = person == null ? null : data.looks.get(person.id);
         Set<Trait> traits = EnumSet.noneOf(Trait.class);
         if (look != null) {
             Set<String> names = McaBridge.traits(look);
-            Arrays.stream(Trait.values()).filter(trait -> names.contains(trait.key())).forEach(traits::add);
+            Arrays.stream(Trait.values()).filter(trait -> trait.kind == Trait.Kind.MCA && names.contains(trait.key())).forEach(traits::add);
+        }
+        if (person != null) {
+            traits.addAll(person.traits());
         }
         return traits;
     }
@@ -127,6 +130,7 @@ public final class Looks {
             look = look.copy();
             // 시민이 되었을 때 이름표가 겹치지 않게 한다
             look.putString("villagerName", "");
+            look.putInt("Age", 0);
             data.looks.put(person.id, look);
             data.setDirty();
         }

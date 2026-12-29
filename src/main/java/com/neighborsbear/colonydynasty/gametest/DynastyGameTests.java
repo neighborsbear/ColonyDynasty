@@ -1,5 +1,8 @@
 package com.neighborsbear.colonydynasty.gametest;
 
+import com.neighborsbear.colonydynasty.world.Skills;
+import com.neighborsbear.colonydynasty.core.DynastyState;
+import com.neighborsbear.colonydynasty.core.Habits;
 import com.neighborsbear.colonydynasty.world.Nursery;
 import com.neighborsbear.colonydynasty.world.Cradles;
 import com.neighborsbear.colonydynasty.world.Adoptions;
@@ -284,6 +287,7 @@ public class DynastyGameTests {
         Person rulerPerson = s.person(ruler);
         UUID heirId = UUID.randomUUID();
         Person heir = s.data.state.addChild(heirId, "Finn Oak", false, genome(50, 0), rulerPerson, null);
+        heir.charm = 1;
         heir.colony = Citizens.key(s.colony);
         ICitizenData heirCitizen = Citizens.create(s.colony, "Finn Oak", false, false, heirId);
         Citizens.spawn(s.colony, heirCitizen, s.center.offset(3, 0, 3));
@@ -477,7 +481,9 @@ public class DynastyGameTests {
         helper.runAfterDelay(5, () -> {
             s.check(SocialService.obstacle(s.data, s.player, stranger, Deed.BECOME).getString().isEmpty(), "A stranger can be taken over");
             Component young = SocialService.obstacle(s.data, s.player, child, Deed.BECOME);
-            s.check(young != null && !young.getString().isEmpty(), "A child can be taken over");
+            s.check(young == null, "A child cannot be taken over");
+            s.check(SocialService.obstacle(s.data, s.player, child, Deed.FLIRT).getString().isEmpty(), "A child is offered flirting");
+            s.check(SocialService.obstacle(s.data, s.player, child, Deed.PROPOSE).getString().isEmpty(), "A child is offered a proposal");
             child.setIsChild(false);
             s.check(next.id.equals(s.house().ruler), "The grown child does not rule");
             Component answer = SocialService.act(s.player, child, Deed.BECOME);
@@ -527,6 +533,8 @@ public class DynastyGameTests {
 
             // 후계자가 없으면 먼 친척이 되고 위신을 잃는다
             s.house().prestige = 100;
+            heir.charm = 1;
+            heir.influence = 0;
             PlayerService.succeed(s.player);
             Person relative = s.data.played(s.player.getUUID());
             s.check(relative != heir && relative.id.equals(s.house().ruler) && s.house().prestige == 70, "No distant relative");
@@ -554,11 +562,13 @@ public class DynastyGameTests {
         CompoundTag before = Looks.of(s.data, s.level, dead).copy();
         SocialService.bond(s.data, first, dead).change(30);
         s.data.state.die(dead, ModConfig.rules());
+        dead.died = 0;
         int empty = size(s);
         for (int i = 0; i < 200; i++) {
             Person old = s.data.state.addWild(UUID.randomUUID(), "Old Reed " + i, i % 2 == 0, false, Heredity.wild(new java.util.Random(i), 40));
             Looks.of(s.data, s.level, old);
             s.data.state.die(old, ModConfig.rules());
+            old.died = 0;
         }
         int full = (size(s) - empty) / 200;
 
@@ -575,7 +585,7 @@ public class DynastyGameTests {
                 && read.order == dead.order && read.depth == dead.depth && first.id.equals(read.parentA) && first.id.equals(read.partner)
                 && read.house.equals(dead.house) && read.houseGeneration == 2, "The archived record changed");
         s.check(read.genome.pack() == dead.genome.pack() && read.genome.total() == dead.genome.total(), "The aptitudes changed");
-        s.check(copy.state.childrenOf(first.id).contains(read) && copy.state.ancestors(copy.state.person(child.id), 2).contains(copy.state.person(first.id)), "The family tree broke");
+        s.check(copy.state.childrenOf(first.id).contains(read) && copy.state.kinfolk(copy.state.person(child.id), 1000).contains(copy.state.person(first.id)), "The family tree broke");
         CompoundTag after = copy.looks.get(dead.id);
         for (String key : after.getAllKeys()) {
             s.check(after.get(key).equals(before.get(key)), "The portrait changed: " + key);
@@ -866,7 +876,7 @@ public class DynastyGameTests {
         }
 
         // 특성은 외형에 저장되고 자식에게 이어진다
-        for (Trait trait : Trait.values()) {
+        for (Trait trait : Arrays.stream(Trait.values()).filter(t -> t.kind == Trait.Kind.MCA).toList()) {
             s.data.looks.put(a.id, McaBridge.withTrait(s.level, McaBridge.newLook(s.level, true, null, null), trait.key()));
             s.check(Looks.traits(s.data, a).contains(trait), "MCA does not know " + trait + ": " + s.data.looks.get(a.id).getCompound("Traits"));
         }
@@ -937,6 +947,7 @@ public class DynastyGameTests {
         Scene s = scene(helper);
         ICitizenData gifted = gifted(s, "Gia Sky", true, 100, 3);
         ICitizenData slow = gifted(s, "Sam Mud", false, 10, -1);
+        Skills.clear();
         for (ICitizenData citizen : List.of(gifted, slow)) {
             citizen.getCitizenSkillHandler().init(1);
             citizen.getCitizenSkillHandler().addXpToSkill(Skill.Mana, 0.5, citizen);
@@ -1149,6 +1160,12 @@ public class DynastyGameTests {
             lion.prestige = 1000;
             wolf.prestige = 100;
             Person king = s.data.played(s.player.getUUID());
+            me.charm = 1;
+            me.influence = 0;
+            me.renown = 0;
+            king.charm = 1;
+            king.influence = 0;
+            king.renown = 0;
             for (ICitizenData citizen : folk) {
                 SocialService.bond(s.data, me, s.person(citizen)).opinion = 10;
                 SocialService.bond(s.data, king, s.person(citizen)).opinion = 30;
@@ -1161,6 +1178,12 @@ public class DynastyGameTests {
             for (ICitizenData citizen : folk) {
                 SocialService.bond(s.data, me, s.person(citizen)).opinion = 80;
             }
+            me.charm = 1;
+            me.influence = 0;
+            me.renown = 0;
+            king.charm = 1;
+            king.influence = 0;
+            king.renown = 0;
             Realm.rise(s.data, s.colony, lion, guest);
             s.check(Realm.resolve(s.data, s.colony, lion, guest), "A beloved rebel lost");
             s.check(Realm.isKing(guest, s.colony) && s.house() == wolf && lion.noble && wolf.prestige == 700 && lion.prestige == 70
@@ -1201,5 +1224,85 @@ public class DynastyGameTests {
 
     private static int[] levels(ICitizenData citizen) {
         return Arrays.stream(Skill.values()).mapToInt(citizen.getCitizenSkillHandler()::getLevel).toArray();
+    }
+
+    /** 특성, 카리스마와 영향력, 플레이어의 능력 레벨. */
+    @GameTest(template = EMPTY, timeoutTicks = 200, batch = "traitsAndStanding")
+    public static void traitsAndStanding(GameTestHelper helper) {
+        Scene s = scene(helper);
+        s.ok(PlayerService.found(s.player, "Heron", false, true));
+        Person me = s.data.played(s.player.getUUID());
+        ICitizenData son = s.citizen("Sam Heron", false);
+        Person heir = s.person(son);
+        heir.house = me.house;
+
+        // 버릇은 닷새면 몸에 배고, 반대로 살면 사라진다
+        s.check(me.traits().isEmpty(), "A new player has traits");
+        for (int i = 0; i < 4; i++) {
+            s.check(me.live(Trait.LAZY, Habits.DAY) == 0, "A habit came too early");
+        }
+        s.check(me.live(Trait.LAZY, Habits.DAY) == 1 && me.has(Trait.LAZY), "Laziness did not stick");
+        me.gain(Trait.DILIGENT);
+        s.check(!me.has(Trait.LAZY) && me.has(Trait.DILIGENT), "Lazy and diligent at once");
+        int lost = 0;
+        for (int i = 0; i < 5; i++) {
+            lost += me.live(Trait.DILIGENT, -Habits.DAY);
+        }
+        s.check(lost == -1 && !me.has(Trait.DILIGENT), "A habit did not fade");
+
+        // 카리스마는 추문을, 영향력은 진 싸움을 막는다
+        me.charm = 100;
+        s.check(DynastyState.soften(100, me, true) == 30 && DynastyState.soften(100, me, false) == 90, "Charisma does not soften a scandal");
+        me.influence = 100;
+        me.renown = 1;
+        s.check(DynastyState.soften(100, me, true) == 0 && DynastyState.soften(100, me, false) == 0, "The greatest still lose prestige");
+
+        // 저장했다가 읽어도 같다
+        heir.gain(Trait.STEADFAST);
+        heir.live(Trait.HONEST, 0.4);
+        DynastyData copy = DynastyData.load(s.data.save(new CompoundTag(), s.level.registryAccess()), s.level.registryAccess());
+        Person read = copy.state.person(heir.id);
+        s.check(read.has(Trait.STEADFAST) && Math.abs(read.habit(Trait.HONEST) - 0.4) < 1e-9 && copy.state.person(me.id).influence == 100, "Traits were not saved");
+
+        // 시민의 능력 레벨을 이어받고, 돌아갈 때 돌려준다
+        for (Skill skill : Skill.values()) {
+            son.getCitizenSkillHandler().incrementLevel(skill, 40 - son.getCitizenSkillHandler().getLevel(skill));
+        }
+        double before = Skills.of(me).get("Mana");
+        PlayerService.handOver(s.player, son);
+        s.check(Skills.of(heir).get("Dexterity") == 40, "The levels were lost: " + Skills.of(heir));
+        ICitizenData left = Citizens.find(s.colony, me.id);
+        s.check(left != null && left.getCitizenSkillHandler().getLevel(Skill.Mana) == (int) before, "The old life did not keep its levels");
+        PlayerService.tick(s.level.getServer());
+        s.check(Skills.help(s.colony, Aptitude.FINESSE) > 0.2, "The player does not help the colony");
+        s.check(Skills.work(left, 10, true) > 10 && Skills.mood(left, 5) > 5, "The colony does not feel the help");
+        me.gain(Trait.LAZY);
+        s.check(Skills.work(left, 10, false) == 2, "Lazy people work as hard as others");
+        s.done();
+    }
+
+    /** 불임인 플레이어가 불임이 아닌 사람으로 빙의하면 아이를 가질 수 있다. 아이로 빙의해도 외형과 특성은 그 아이의 것이다. */
+    @GameTest(template = EMPTY, timeoutTicks = 200, batch = "newBodyNewTraits")
+    public static void newBodyNewTraits(GameTestHelper helper) {
+        Scene s = scene(helper);
+        s.ok(PlayerService.found(s.player, "Wren", false, true));
+        Person me = s.data.played(s.player.getUUID());
+        McaBridge.wear(s.player, McaBridge.withTrait(s.level, McaBridge.newLook(s.level, false, null, null), "infertile"), 0);
+        s.data.looks.put(me.id, McaBridge.withTrait(s.level, McaBridge.newLook(s.level, false, null, null), "infertile"));
+        s.check(McaBridge.traits(McaBridge.playerLook(s.player)).contains("infertile"), "The player is not infertile to begin with");
+        for (boolean child : new boolean[]{false, true}) {
+            ICitizenData next = Citizens.create(s.colony, child ? "Tiny Wren" : "Bea Wren", true, child, null);
+            Citizens.spawn(s.colony, next, s.center.offset(2, 0, 2));
+            Person person = s.person(next);
+            person.adult = !child;
+            person.house = me.house;
+            s.data.looks.put(person.id, McaBridge.newLook(s.level, true, null, null));
+            s.data.looks.get(person.id).remove("Traits");
+            PlayerService.handOver(s.player, next);
+            s.check(s.data.played(s.player.getUUID()) == person && !McaBridge.traits(McaBridge.playerLook(s.player)).contains("infertile"), "The old body's traits stayed" + (child ? " on a child" : ""));
+            s.check(!Looks.traits(s.data, person).contains(Trait.INFERTILE), "The new life is infertile");
+            s.check(!child || !person.adult, "A child became an adult at once");
+        }
+        s.done();
     }
 }

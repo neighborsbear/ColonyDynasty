@@ -1,5 +1,8 @@
 package com.neighborsbear.colonydynasty.world;
 
+import com.neighborsbear.colonydynasty.core.Life;
+import com.neighborsbear.colonydynasty.platform.ModConfig;
+import net.minecraft.server.TickTask;
 import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.colony.IColony;
 import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
@@ -16,6 +19,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 
@@ -33,6 +37,7 @@ public final class Cradles {
     /** 낮에 눕힌 아기가 일어날 때까지의 틱. */
     private static final long NAP = 2400;
     /** 품에 안긴 자리. 발밑에서의 높이와 몸 앞으로의 거리. */
+    private static final double REACH = 6;
     private static final double HIGH = 0.72;
     private static final double FRONT = 0.38;
 
@@ -74,7 +79,7 @@ public final class Cradles {
     }
 
     /** 아기가 안긴 자리. */
-    public static Vec3 arms(Player player) {
+    public static Vec3 arms(LivingEntity player) {
         double turn = Math.toRadians(player.yBodyRot);
         return new Vec3(player.getX() - Math.sin(turn) * FRONT, player.getY() + (player.isCrouching() ? HIGH - 0.25 : HIGH), player.getZ() + Math.cos(turn) * FRONT);
     }
@@ -101,6 +106,39 @@ public final class Cradles {
     /** 자기 품에 탄 것은 서버가 본인에게 따로 알려야 보인다. */
     private static void tell(ServerPlayer player) {
         player.connection.send(new ClientboundSetPassengersPacket(player));
+    }
+
+    /** 안아 들 만큼 어린 플레이어인지. 배우는 시기의 앞 절반까지다. */
+    static boolean small(Person person) {
+        int stage = person.stage(Math.max(1, ModConfig.youthDays()) * Life.DAY);
+        return stage == 1 || stage == 2;
+    }
+
+    /** holder가 child를 안을 수 없는 이유. 안을 수 있으면 null. */
+    static Component reach(Player holder, ServerPlayer child) {
+        return child.isPassenger() || holder.level() != child.level() || holder.distanceToSqr(child) > REACH * REACH ? Act.why("far")
+                : Act.need(!holder.isVehicle(), holder instanceof ServerPlayer ? "arms_full_other" : "arms_full");
+    }
+
+    /** 어린 플레이어가 부모의 품에 안긴다. 웅크리면 내려온다. */
+    static boolean lift(LivingEntity holder, ServerPlayer child) {
+        child.stopRiding();
+        boolean done = child.startRiding(holder, true);
+        if (holder instanceof ServerPlayer parent) {
+            tell(parent);
+        }
+        if (done) {
+            child.displayClientMessage(Component.translatable("message.colonydynasty.held"), true);
+        }
+        return done;
+    }
+
+    /** 품에서 내려온 플레이어를 안던 사람의 화면에서도 내린다. */
+    public static void onDismount(Entity rider, Entity vehicle) {
+        if (rider instanceof ServerPlayer && vehicle instanceof ServerPlayer parent && !parent.hasDisconnected()) {
+            // 아직 내리기 전이라 다음 틱에 알린다
+            parent.server.tell(new TickTask(parent.server.getTickCount() + 1, () -> tell(parent)));
+        }
     }
 
     /** 안고 있던 아기를 내려놓는다. */

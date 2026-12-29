@@ -1,5 +1,6 @@
 package com.neighborsbear.colonydynasty.world;
 
+import com.neighborsbear.colonydynasty.core.Person;
 import com.minecolonies.api.colony.IColony;
 import com.minecolonies.api.colony.IColonyManager;
 import com.neighborsbear.colonydynasty.compat.Citizens;
@@ -170,6 +171,9 @@ public final class Rivals {
                 both(player.server, rivalry, Component.translatable("message.colonydynasty.rival_peace").withStyle(ChatFormatting.GOLD));
             }
             case "surrender" -> conclude(player.server, rivalry, other);
+            case "held", "lift" -> {
+                return Unions.lift(player, other, act.equals("held"));
+            }
             case "marry" -> {
                 return Unions.marry(player, other);
             }
@@ -390,7 +394,15 @@ public final class Rivals {
         for (IColony colony : Nations.colonies(server, king)) {
             House house = dynasty.state.houseOf(Citizens.key(colony));
             if (house != null) {
-                DynastyService.addPrestige(colony, dynasty, house, won ? 40 : -(int) Math.round(house.prestige * ModConfig.rules().crisisLoss() / 2));
+                if (won) {
+                    DynastyService.addPrestige(colony, dynasty, house, 40);
+                } else {
+                    DynastyService.lose(colony, dynasty, house, (int) Math.round(house.prestige * ModConfig.rules().crisisLoss() / 2), false);
+                }
+                Person head = dynasty.state.head(house);
+                if (won && head != null) {
+                    head.impress(8);
+                }
                 return;
             }
         }

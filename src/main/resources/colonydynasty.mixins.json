@@ -8,6 +8,7 @@
     "ChildAIMixin",
     "CitizenAIMixin",
     "CitizenDataMixin",
+    "CitizenHappinessMixin",
     "CitizenSkillHandlerMixin",
     "CivilianMixin",
     "CreateColonyMixin",
@@ -17,7 +18,9 @@
     "ReproductionManagerMixin",
     "StablemasterMixin",
     "StructureMixin",
-    "TradePostMixin"
+    "TradePostMixin",
+    "UniversityMixin",
+    "WorkSkillMixin"
   ],
   "client": [
     "client.AbstractWindowCitizenMixin",

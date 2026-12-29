@@ -218,7 +218,7 @@ public final class CourtService {
     }
 
     /** 그사이 죽거나 떠나거나 사정이 바뀌면 사건은 없던 일이 된다. */
-    private static boolean stands(DynastyData data, IColony colony, House house) {
+    static boolean stands(DynastyData data, IColony colony, House house) {
         List<UUID> people = house.court.people();
         if (house.court.event().guest) {
             return people.stream().allMatch(id -> data.state.person(id) != null);
@@ -248,6 +248,11 @@ public final class CourtService {
 
     /** luck이 답의 성공 확률보다 작으면 잘 풀린다. */
     public static Result answer(DynastyData data, IColony colony, House house, ServerPlayer player, int index, double luck) {
+        return answer(data, colony, house, player, index, luck, true);
+    }
+
+    /** window면 결과를 사건 창으로 보여 주고, 아니면 결과의 글을 돌려준다. */
+    static Result answer(DynastyData data, IColony colony, House house, ServerPlayer player, int index, double luck, boolean window) {
         if (!Realm.judges(player, colony)) {
             return Result.fail("no_permission");
         }
@@ -270,9 +275,12 @@ public final class CourtService {
         pay(player, choice.gold());
         boolean good = luck < choice.chance();
         // 혼인이나 레벨이 바뀌기 전의 사람들로 화면을 만든다
-        Views.sendCourt(player, colony, house, index, good);
+        if (window) {
+            Views.sendCourt(player, colony, house, index, good);
+        }
+        Component told = outcome(court, choice, good, people(data, court), house);
         settle(data, colony, house, player, choice, good);
-        return Result.ok("court_done");
+        return new Result(true, told);
     }
 
     private static void settle(DynastyData data, IColony colony, House house, ServerPlayer player, Choice choice, boolean good) {
@@ -339,8 +347,13 @@ public final class CourtService {
                 DynastyService.marry(citizen, Citizens.find(colony, people.get(2).id));
             }
         }
-        if (effect.prestige() != 0) {
+        if (effect.prestige() > 0) {
             DynastyService.addPrestige(colony, data, house, effect.prestige());
+        } else if (effect.prestige() < 0) {
+            DynastyService.lose(colony, data, house, -effect.prestige(), true);
+        }
+        if (player != null) {
+            king.impress(good ? 1.5 : 0.5);
         }
     }
 
@@ -415,7 +428,7 @@ public final class CourtService {
         return court.people().stream().map(data.state::person).toList();
     }
 
-    private static Component title(CourtEvent event) {
+    static Component title(CourtEvent event) {
         return Component.translatable("court.colonydynasty." + event.key());
     }
 
