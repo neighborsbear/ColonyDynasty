@@ -691,6 +691,23 @@ public final class Board {
             }
         }
         kings.stream().filter(k -> !Rivals.busy(data, player.getUUID(), k)).forEach(k -> rival(player, page, k));
+        // 왕이 아니어도 혼인할 수 있다. 왕이 아닌 다른 플레이어도 보여 준다
+        DynastyData dynasty = DynastyData.get(player.server);
+        dynasty.roles.keySet().stream().filter(id -> !id.equals(player.getUUID()) && !kings.contains(id)).forEach(id -> suitor(player, page, dynasty, id));
+    }
+
+    /** 혼인할 수 있는 다른 플레이어와, 그 사람과 할 수 있는 일. */
+    private static void suitor(ServerPlayer player, Page page, DynastyData dynasty, UUID other) {
+        Person person = dynasty.played(other);
+        if (person == null || !person.alive) {
+            return;
+        }
+        String name = Realm.nameOfPlayer(player.server, other);
+        if (!page.row(Rivals.ROW + other, name, text("suitor"), Realm.online(player.server, other) != null ? GREEN : GRAY, false)) {
+            return;
+        }
+        page.lines.add(Component.literal(name));
+        Unions.acts(player, other).forEach(page::act);
     }
 
     /** 다른 플레이어의 나라와, 그 왕과 할 수 있는 일. */

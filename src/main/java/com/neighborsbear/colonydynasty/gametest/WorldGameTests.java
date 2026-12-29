@@ -1225,6 +1225,30 @@ public class WorldGameTests {
         done(s);
     }
 
+    /** 플레이어끼리 혼인에는 제약이 없다. 두 번째 혼인은 막힌다. */
+    @GameTest(template = EMPTY, batch = "playersMarry")
+    public static void playersMarryWithoutRules(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        Person mine = s.data().played(s.player().getUUID());
+        // 다른 플레이어와 혼인한다. 두 번째 혼인은 막힌다
+        FakePlayer rival = FakePlayerFactory.get(s.level(), new GameProfile(UUID.randomUUID(), "Tiger"));
+        s.ok(PlayerService.found(rival, "Tiger", true, false));
+        Person theirs = s.data().played(rival.getUUID());
+        press(s, "world", "player:" + rival.getUUID(), "marry", "");
+        s.check(mine.spouses.contains(theirs.id) && theirs.spouses.contains(mine.id), "Players did not marry");
+        // 중혼: 배우자가 있어도 다른 플레이어와 또 혼인한다
+        FakePlayer third = FakePlayerFactory.get(s.level(), new GameProfile(UUID.randomUUID(), "Lynx"));
+        s.ok(PlayerService.found(third, "Lynx", false, false));
+        Person fourth = s.data().played(third.getUUID());
+        press(s, "world", "player:" + third.getUUID(), "marry", "");
+        s.check(mine.spouses.contains(fourth.id) && mine.spouses.size() == 2, "A second marriage was refused");
+        // 같은 사람과는 다시 혼인하지 않는다
+        press(s, "world", "player:" + rival.getUUID(), "marry", "");
+        s.check(mine.spouses.size() == 2 && theirs.spouses.size() == 1, "Married the same spouse twice");
+        done(s);
+    }
+
     @GameTest(template = EMPTY, batch = "worldVoyage")
     public static void voyagesAndCoronation(GameTestHelper helper) {
         Scene s = DynastyGameTests.scene(helper);
