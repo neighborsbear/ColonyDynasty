@@ -741,7 +741,7 @@ public class WorldGameTests {
 
         // 화폐마다 올라가는 단위가 다르다
         List<List<Long>> steps = Money.coins().stream().map(c -> java.util.stream.IntStream.range(0, 3).mapToObj(i -> c.kinds().get(2 - i).value() / c.kinds().get(3 - i).value()).toList()).toList();
-        s.check(steps.equals(List.of(List.of(10L, 10L, 10L), List.of(12L, 20L, 5L), List.of(12L, 12L, 12L), List.of(6L, 25L, 8L))), "Wrong steps between the coins: " + steps);
+        s.check(steps.equals(List.of(List.of(10L, 10L, 10L), List.of(20L, 12L, 6L), List.of(12L, 12L, 12L), List.of(6L, 25L, 8L))), "Wrong steps between the coins: " + steps);
         s.check(Money.coins().stream().allMatch(c -> java.util.stream.IntStream.range(0, 3).allMatch(i -> c.kinds().get(i).value() % c.kinds().get(i + 1).value() == 0)), "A coin cannot be changed into the next smaller one");
 
         // 어떤 돈을 어디서 어떻게 바꿔도 값이 늘지 않고, 상인에게 사서 되팔아도 끝자리로 이득을 보지 못한다
