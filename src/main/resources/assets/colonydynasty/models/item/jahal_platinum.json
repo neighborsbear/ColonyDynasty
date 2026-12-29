@@ -1,6 +1,6 @@
 {
   "parent": "minecraft:item/generated",
   "textures": {
-    "layer0": "colonydynasty:item/sahar_copper"
+    "layer0": "colonydynasty:item/jahal_platinum"
   }
 }

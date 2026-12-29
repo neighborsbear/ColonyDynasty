@@ -746,13 +746,13 @@ public class WorldGameTests {
         Money.Kind diamond = kind(Items.DIAMOND);
         Money.Currency ruden = Money.coins().get(0);
         Money.Kind silver = kind(ModItems.coin(Mint.RUDEN, Coin.SILVER));
-        Money.Kind foreign = kind(ModItems.coin(Mint.SAHAR, Coin.SILVER));
+        Money.Kind foreign = kind(ModItems.coin(Mint.JAHAL, Coin.SILVER));
         player.getInventory().add(new ItemStack(Items.GOLD_INGOT, 4));
         Exchange.swap(player, ingot, silver, ruden, 10);
         s.check(count(s, Items.GOLD_INGOT) == 3 && count(s, silver.item()) == 10, "Changing into the local money was not free");
         Exchange.swap(player, silver, foreign, ruden, 7);
         s.check(count(s, silver.item()) == 10 && count(s, foreign.item()) == 0, "Got foreign money without the fee");
-        // 사하르 은화 넷은 루덴 은화 여섯의 값이고 수수료가 10%라서 6.6이다. 일곱을 내고 동화 넷을 돌려받는다
+        // 자할 은화 넷은 루덴 은화 여섯의 값이고 수수료가 10%라서 6.6이다. 일곱을 내고 동화 넷을 돌려받는다
         Exchange.swap(player, silver, foreign, ruden, 4);
         s.check(count(s, silver.item()) == 3 && count(s, foreign.item()) == 4 && count(s, ModItems.coin(Mint.RUDEN, Coin.COPPER)) == 4, "Wrong fee for foreign money");
         player.getInventory().add(new ItemStack(Items.GOLD_INGOT));
