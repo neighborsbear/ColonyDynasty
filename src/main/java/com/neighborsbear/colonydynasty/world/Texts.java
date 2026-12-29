@@ -119,13 +119,25 @@ public final class Texts {
         if (!parents.isEmpty()) {
             lines.add(text("profile_parents", names(parents)));
         }
+        List<Person> guardians = person.guardians().map(state::person).filter(p -> p != null).toList();
+        if (!guardians.isEmpty()) {
+            lines.add(text("profile_guardians", names(guardians)));
+        }
         Person partner = state.person(person.partner);
         if (partner != null) {
             lines.add(text("profile_partner", person(partner)));
         }
+        Person betrothed = state.person(person.betrothed);
+        if (betrothed != null) {
+            lines.add(text("profile_betrothed", person(betrothed)));
+        }
         List<Person> children = state.childrenOf(person.id);
         if (!children.isEmpty()) {
             lines.add(text("profile_children", names(children)));
+        }
+        List<Person> wards = state.wardsOf(person.id);
+        if (!wards.isEmpty()) {
+            lines.add(text("profile_wards", names(wards)));
         }
         return lines;
     }

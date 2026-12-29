@@ -1,5 +1,8 @@
 package com.neighborsbear.colonydynasty.platform;
 
+import java.util.Objects;
+import net.minecraft.core.Direction;
+import com.neighborsbear.colonydynasty.world.Cradles;
 import com.neighborsbear.colonydynasty.client.ClientViews;
 import com.neighborsbear.colonydynasty.compat.Photos;
 import com.neighborsbear.colonydynasty.world.CourtService;
@@ -67,6 +70,21 @@ public final class ModEvents {
             });
         }
         bus.addListener((ItemTooltipEvent event) -> Money.describe(event.getItemStack(), event.getToolTip()));
+        // 웅크리고 땅을 우클릭하면 안고 있던 아기를 내려놓는다
+        bus.addListener((PlayerInteractEvent.RightClickBlock event) -> {
+            if (event.getHand() == InteractionHand.MAIN_HAND && event.getEntity().isShiftKeyDown() && Cradles.carried(event.getEntity()) != null) {
+                if (event.getEntity() instanceof ServerPlayer player) {
+                    Cradles.putDown(player, event.getPos().relative(Objects.requireNonNullElse(event.getFace(), Direction.UP)).getCenter().subtract(0, 0.5, 0));
+                }
+                event.setCanceled(true);
+                event.setCancellationResult(InteractionResult.SUCCESS);
+            }
+        });
+        bus.addListener((PlayerEvent.PlayerLoggedOutEvent event) -> {
+            if (event.getEntity() instanceof ServerPlayer player) {
+                Cradles.putDown(player, player.position());
+            }
+        });
         KingdomEvents.register(bus);
         // 다른 모드가 죽음을 취소할 수 있으므로 마지막에 듣는다
         bus.addListener(EventPriority.LOWEST, (LivingDeathEvent event) -> {
@@ -156,6 +174,14 @@ public final class ModEvents {
     private static void onInteract(PlayerInteractEvent.EntityInteractSpecific event) {
         if (event.getHand() == InteractionHand.MAIN_HAND && event.getEntity() instanceof ServerPlayer player) {
             Rumors.onTalk(player, event.getTarget());
+        }
+        if (Cradles.uses(event.getEntity(), event.getTarget())) {
+            if (event.getHand() == InteractionHand.MAIN_HAND && event.getEntity() instanceof ServerPlayer player) {
+                Cradles.use(player, event.getTarget());
+            }
+            event.setCanceled(true);
+            event.setCancellationResult(InteractionResult.SUCCESS);
+            return;
         }
         if (!ItemActions.accepts(event.getItemStack(), event.getTarget())) {
             return;

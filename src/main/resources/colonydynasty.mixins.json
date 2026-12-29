@@ -5,10 +5,12 @@
   "compatibilityLevel": "JAVA_17",
   "refmap": "colonydynasty.refmap.json",
   "mixins": [
+    "CarryMixin",
     "ChildAIMixin",
     "CitizenAIMixin",
     "CitizenDataMixin",
     "CitizenSkillHandlerMixin",
+    "CivilianMixin",
     "CreateColonyMixin",
     "KingdomMixin",
     "McaSpawnMixin",

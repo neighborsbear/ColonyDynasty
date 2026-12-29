@@ -18,6 +18,7 @@
     "minecraft:lever",
     "colonydynasty:throne",
     "colonydynasty:exchange_counter",
+    "colonydynasty:toy_chest",
     {
       "id": "#waystones:waystones",
       "required": false

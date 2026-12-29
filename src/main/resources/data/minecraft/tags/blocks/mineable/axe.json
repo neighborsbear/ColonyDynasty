@@ -2,6 +2,7 @@
   "replace": false,
   "values": [
     "colonydynasty:throne",
-    "colonydynasty:exchange_counter"
+    "colonydynasty:exchange_counter",
+    "colonydynasty:toy_chest"
   ]
 }

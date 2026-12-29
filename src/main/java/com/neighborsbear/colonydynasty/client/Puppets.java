@@ -6,6 +6,7 @@ import com.neighborsbear.colonydynasty.ColonyDynasty;
 import com.neighborsbear.colonydynasty.mixin.client.EntityAccessor;
 import com.neighborsbear.colonydynasty.mixin.client.LivingEntityAccessor;
 import com.neighborsbear.colonydynasty.platform.Net;
+import com.neighborsbear.colonydynasty.world.Cradles;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRenderer;
@@ -23,12 +24,16 @@ public final class Puppets {
     /** 외형이 바뀌었는지 서버에 다시 묻는 간격(틱). */
     private static final int REFRESH = 100;
 
+    /** 일인칭에서 안고 있는 아기를 낮추는 높이. */
+    private static final double CLOSE = 0.55;
+
     private static final class Puppet {
         CompoundTag look;
         int revision;
         long asked = Long.MIN_VALUE;
         Mob body;
         boolean child;
+        boolean cradled;
     }
 
     private static final Map<Entity, Puppet> PUPPETS = new WeakHashMap<>();
@@ -74,14 +79,23 @@ public final class Puppets {
             return false;
         }
         try {
-            if (puppet.body == null || puppet.child != citizen.isBaby()) {
+            if (puppet.body == null || puppet.child != citizen.isBaby() || puppet.cradled != Cradles.cradled(citizen)) {
                 puppet.child = citizen.isBaby();
-                puppet.body = McaLooks.create(mc.level, puppet.look, puppet.child);
+                puppet.cradled = Cradles.cradled(citizen);
+                puppet.body = McaLooks.create(mc.level, puppet.look, puppet.child, puppet.cradled);
                 ((LivingEntityAccessor) puppet.body).colonydynasty$setWalkAnimation(citizen.walkAnimation);
             }
             copy(citizen, puppet.body);
             EntityRenderer<? super Mob> renderer = mc.getEntityRenderDispatcher().getRenderer(puppet.body);
-            renderer.render(puppet.body, yaw, partialTicks, matrices, buffers, light);
+            // 일인칭에서 안고 있는 아기는 눈앞을 가리지 않게 낮춰 그린다
+            boolean close = puppet.cradled && citizen.getVehicle() == mc.getCameraEntity() && mc.options.getCameraType().isFirstPerson();
+            matrices.pushPose();
+            matrices.translate(0, close ? -CLOSE : 0, 0);
+            try {
+                renderer.render(puppet.body, yaw, partialTicks, matrices, buffers, light);
+            } finally {
+                matrices.popPose();
+            }
             return true;
         } catch (RuntimeException error) {
             // 그리다 실패하면 게임을 멈추지 않고 원래 모습으로 돌아간다

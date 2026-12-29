@@ -1,0 +1,12 @@
+{
+  "values": [
+    {
+      "id": "mca:wedding_ring",
+      "required": false
+    },
+    {
+      "id": "mca:wedding_ring_rg",
+      "required": false
+    }
+  ]
+}

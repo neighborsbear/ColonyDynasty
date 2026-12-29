@@ -167,7 +167,7 @@ public final class Schooling {
     static boolean raises(DynastyData data, ServerPlayer player, IColony colony, Person child) {
         House led = Realm.led(data, player, colony);
         Person me = data.played(player.getUUID());
-        return child.house != null && (led != null && led.id.equals(child.house) || me != null && child.parents().anyMatch(me.id::equals));
+        return child.house != null && (led != null && led.id.equals(child.house) || me != null && child.family().anyMatch(me.id::equals));
     }
 
     static List<ICitizenData> children(DynastyData data, ServerPlayer player, IColony colony) {
@@ -178,7 +178,7 @@ public final class Schooling {
     /** 스승이 될 만한 사람: 나, 부모, 그 재능이 뛰어난 시민. */
     private static List<Person> tutors(DynastyData data, ServerPlayer player, IColony colony, Person child) {
         List<Person> adults = colony.getCitizenManager().getCitizens().stream().filter(c -> !c.isChild()).map(c -> Citizens.person(data, c))
-                .sorted(Comparator.comparing((Person p) -> child.parents().noneMatch(p.id::equals)).thenComparingInt(p -> -p.effective(child.youth.lesson))).limit(CANDIDATES).toList();
+                .sorted(Comparator.comparing((Person p) -> child.family().noneMatch(p.id::equals)).thenComparingInt(p -> -p.effective(child.youth.lesson))).limit(CANDIDATES).toList();
         List<Person> found = new ArrayList<>(List.of(SocialService.personOf(data, player)));
         found.addAll(adults);
         return found;

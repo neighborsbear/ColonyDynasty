@@ -58,6 +58,11 @@ public final class Followers {
         return VISITS.containsKey(person);
     }
 
+    /** 플레이어의 말을 듣거나 볼일을 보는 중인지. */
+    static boolean busy(UUID person) {
+        return ORDERS.containsKey(person) || VISITS.containsKey(person);
+    }
+
     static void release(UUID person) {
         ORDERS.remove(person);
     }
@@ -80,11 +85,14 @@ public final class Followers {
     /** 시민의 AI가 다음 할 일을 고를 때마다 부른다. 우리가 움직였으면 true이고, 그동안 시민은 다른 일을 하지 않는다. */
     public static boolean move(EntityCitizen citizen) {
         ICitizenData data = citizen.getCitizenData();
-        UUID person = data == null || ORDERS.isEmpty() && VISITS.isEmpty() ? null : ((PersonHolder) data).colonydynasty$getPerson();
+        UUID person = data == null || !data.isChild() && ORDERS.isEmpty() && VISITS.isEmpty() ? null : ((PersonHolder) data).colonydynasty$getPerson();
+        if (person != null && data.isChild() && Cradles.move(citizen, person)) {
+            return true;
+        }
         Order order = person == null ? null : ORDERS.get(person);
         if (order == null) {
             Visit visit = person == null ? null : VISITS.get(person);
-            return visit != null && move(citizen, person, visit);
+            return visit != null ? move(citizen, person, visit) : person != null && Nursery.move(citizen);
         }
         ServerPlayer player = order.player;
         IColony colony = data.getColony();

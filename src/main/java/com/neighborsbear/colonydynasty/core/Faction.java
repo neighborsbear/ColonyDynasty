@@ -27,9 +27,12 @@ public record Faction(Person leader, List<Person> followers, int adults) {
         if (to.id.equals(from.partner)) {
             score += 60;
         }
-        if (from.parents().anyMatch(to.id::equals) || to.parents().anyMatch(from.id::equals)) {
+        if (to.id.equals(from.betrothed)) {
+            score += 40;
+        }
+        if (from.family().anyMatch(to.id::equals) || to.family().anyMatch(from.id::equals)) {
             score += 45;
-        } else if (from.parents().anyMatch(id -> to.parents().anyMatch(id::equals))) {
+        } else if (from.family().anyMatch(id -> to.family().anyMatch(id::equals))) {
             score += 25;
         }
         if (from.house != null && from.house.equals(to.house)) {

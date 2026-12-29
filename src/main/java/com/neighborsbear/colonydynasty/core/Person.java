@@ -30,6 +30,13 @@ public final class Person {
     /** 어른이 된 뒤로 산 시간(틱). */
     public long age;
     public UUID partner;
+    /** 약혼한 사람. */
+    public UUID betrothed;
+    /** 입양한 부모. 낳은 부모의 기록은 그대로 남는다. */
+    public UUID guardianA;
+    public UUID guardianB;
+    /** 부모가 보육원에 맡겨 두었는지. */
+    public boolean nursed;
     public UUID house;
     /** 시조가 1대다. 가문이 없으면 0. */
     public int houseGeneration;
@@ -110,6 +117,16 @@ public final class Person {
         }
         double most = learned[best.ordinal()];
         return most < 5 ? personality().key() : best.key() + (most < 14 ? "_1" : "_2");
+    }
+
+    /** 입양한 부모. */
+    public Stream<UUID> guardians() {
+        return Stream.of(guardianA, guardianB).filter(Objects::nonNull).distinct();
+    }
+
+    /** 낳은 부모와 입양한 부모. */
+    public Stream<UUID> family() {
+        return Stream.concat(parents(), guardians()).distinct();
     }
 
     public Stream<UUID> parents() {

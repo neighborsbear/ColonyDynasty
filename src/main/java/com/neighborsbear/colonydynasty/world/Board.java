@@ -302,7 +302,12 @@ public final class Board {
                 }
                 yield answer(courtAct(player, colony, id, act));
             }
-            case YOUTH -> answer(Schooling.act(DynastyData.get(player.server), DynastyData.get(player.server).state.person(UUID.fromString(id)), act));
+            case YOUTH -> {
+                DynastyData dynasty = DynastyData.get(player.server);
+                Person child = dynasty.state.person(UUID.fromString(id));
+                Result done = Nursery.act(dynasty, player, colony, child, act);
+                yield answer(done != null ? done : Schooling.act(dynasty, child, act));
+            }
             case WORLD -> id.startsWith(Rivals.ROW) ? answer(Rivals.act(player, UUID.fromString(id.substring(Rivals.ROW.length())), act))
                     : land(player, data.lands.get(UUID.fromString(id)), act);
             case NATION -> answer(nationAct(player, id, act, text));
@@ -575,21 +580,36 @@ public final class Board {
     private static void youth(ServerPlayer player, Page page) {
         IColony colony = Citizens.colonyFor(player);
         DynastyData data = DynastyData.get(player.server);
-        List<ICitizenData> children = colony == null ? List.of() : Schooling.children(data, player, colony);
+        List<ICitizenData> children = new ArrayList<>(colony == null ? List.of() : Schooling.children(data, player, colony));
+        boolean nursery = colony != null && Nursery.at(colony) != null;
+        if (colony != null) {
+            // 보육원에 다니는 아이와 돌볼 사람이 없는 아이, 가문이 없는 내 아이도 보인다
+            Person me = SocialService.personOf(data, player);
+            colony.getCitizenManager().getCitizens().stream().filter(c -> c.isChild() && !children.contains(c) && (nursery ? Nursery.attends(data, c) : Adoptions.orphan(data, c)
+                    || Citizens.person(data, c).family().anyMatch(me.id::equals))).limit(ROWS).forEach(children::add);
+        }
         page.header.add(colony == null ? text("no_colony") : text("youth", colony.getName()));
-        page.header.add(text(children.isEmpty() ? "youth_none" : "youth_how"));
+        page.header.add(text(children.isEmpty() ? nursery ? "nursery_none" : "youth_none" : nursery ? "nursery_how" : "youth_how"));
         for (ICitizenData citizen : children) {
             Person person = Citizens.person(data, citizen);
             Youth youth = person.youth;
-            Component stage = youth == null ? text("baby") : text("youth_day", youth.time / Life.DAY + 1, Math.max(1, ModConfig.youthDays()));
-            if (!page.row(person.id.toString(), person.name, stage, youth == null ? GRAY : youth.tutor == null || youth.lesson == null ? GOLD : GREEN, youth != null && (youth.tutor == null || youth.lesson == null))) {
+            boolean orphan = Adoptions.orphan(data, citizen);
+            boolean mine = Schooling.raises(data, player, colony, person);
+            Component stage = orphan ? text("orphan") : youth == null ? text("baby") : text("youth_day", youth.time / Life.DAY + 1, Math.max(1, ModConfig.youthDays()));
+            if (!page.row(person.id.toString(), person.name, stage, orphan ? RED : youth == null ? GRAY : youth.tutor == null || youth.lesson == null ? GOLD : GREEN, mine && youth != null && (youth.tutor == null || youth.lesson == null))) {
                 continue;
             }
             page.tag.put("look", Looks.of(data, player.serverLevel(), citizen));
             page.tag.putBoolean("child", true);
             page.lines.add(Component.literal(person.name));
+            if (orphan) {
+                page.line("orphan_long");
+            }
+            if (nursery && Nursery.attends(data, citizen)) {
+                page.line(orphan ? "nursery_orphan" : person.nursed ? "nursery_nursed" : "nursery_busy");
+            }
             if (youth == null) {
-                page.line("baby_long");
+                page.line(person.house == null ? "child_long" : "baby_long");
             } else {
                 Person tutor = data.state.person(youth.tutor);
                 page.line("lesson", youth.lesson == null ? text("not_chosen") : Schooling.name(youth.lesson));
@@ -603,7 +623,10 @@ public final class Board {
                 int learned = (int) person.learned[aptitude.ordinal()];
                 page.line(learned > 0 ? "learned" : "innate", Schooling.name(aptitude), person.effective(aptitude), learned);
             }
-            Schooling.acts(data, player, colony, person).forEach(page::act);
+            Nursery.acts(data, player, colony, citizen).forEach(page::act);
+            if (mine) {
+                Schooling.acts(data, player, colony, person).forEach(page::act);
+            }
         }
     }
 

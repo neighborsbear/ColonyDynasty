@@ -190,6 +190,7 @@ public final class DynastyService {
             }
         }
         if (succession.newRuler() != null) {
+            Adoptions.grumble(colony, data(colony), succession.house(), succession.newRuler());
             announce(colony, Component.translatable("message.colonydynasty.succession" + rank, person.name, house,
                     Texts.person(succession.newRuler()), succession.house().reigns).withStyle(ChatFormatting.LIGHT_PURPLE));
         } else if (succession.prestigeLost() == 0) {
@@ -246,6 +247,7 @@ public final class DynastyService {
         if (crowned != null) {
             data.setDirty();
             announce(colony, Component.translatable("message.colonydynasty.crowned" + (house.noble ? "_noble" : ""), Texts.person(crowned), house.name).withStyle(ChatFormatting.LIGHT_PURPLE));
+            Adoptions.grumble(colony, data, house, crowned);
         }
     }
 
@@ -301,13 +303,14 @@ public final class DynastyService {
             return Result.fail("already_married", (taken(first, a) ? first : second).getName());
         }
         double kinship = data.state.kinship(a, b);
-        if (data.state.direct(a, b) || kinship >= ModConfig.kinLimit()) {
+        double closeness = data.state.closeness(a, b);
+        if (data.state.direct(a, b) || closeness >= ModConfig.kinLimit()) {
             return Result.fail("too_close", a.name, b.name, Texts.percent(kinship));
         }
         if (matchmaker != null) {
             // 같은 날에는 몇 번을 물어도 대답이 같다
             long day = Stories.day(matchmaker.server);
-            if (new Random((a.id.hashCode() * 31L + b.id.hashCode() * 31L + day) * 0x9E3779B97F4A7C15L).nextDouble() < Kin.refusal(kinship, ModConfig.kinAversion())) {
+            if (new Random((a.id.hashCode() * 31L + b.id.hashCode() * 31L + day) * 0x9E3779B97F4A7C15L).nextDouble() < Kin.refusal(closeness, ModConfig.kinAversion())) {
                 return Result.fail("kin_refused", a.name, b.name);
             }
         }
@@ -315,9 +318,10 @@ public final class DynastyService {
         second.setPartner(first.getId());
         first.markDirty(0);
         second.markDirty(0);
+        SocialService.jilt(data, a, b);
         data.state.marry(a, b);
         data.setDirty();
-        scandal(colony, data, a, b, kinship, matchmaker);
+        scandal(colony, data, a, b, closeness, matchmaker);
         return kinship > 0 ? Result.ok("married_kin", a.name, b.name, Texts.percent(kinship)) : Result.ok("married", a.name, b.name);
     }
 

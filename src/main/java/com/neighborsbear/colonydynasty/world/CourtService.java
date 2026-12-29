@@ -205,7 +205,7 @@ public final class CourtService {
                     for (ICitizenData other : citizens) {
                         Person lover = Citizens.person(data, other);
                         if (other != citizen && !other.isChild() && other.isFemale() == partner.isFemale()
-                                && !DynastyService.taken(other, lover) && data.state.kinship(person, lover) < Kin.NEAR) {
+                                && !DynastyService.taken(other, lover) && data.state.closeness(person, lover) < Kin.NEAR && !data.state.direct(person, lover)) {
                             casts.add(List.of(person.id, spouse.id, lover.id));
                         }
                     }
@@ -325,7 +325,10 @@ public final class CourtService {
                 everyone(data, colony, king, good ? 6 : -8);
                 Stories.tell(DynastyService.level(colony).getServer(), "faction_crushed", colony.getName(), first.name);
             }
-            case NAME_HEIR -> house.chosenHeir = first.id;
+            case NAME_HEIR -> {
+                house.chosenHeir = first.id;
+                Adoptions.grumble(colony, data, house, first);
+            }
             case REMARRY -> {
                 ICitizenData spouse = Citizens.find(colony, people.get(1).id);
                 citizen.setPartner(0);

@@ -12,6 +12,8 @@ public final class Bond {
     /** 이만큼 친해지면 선물 취향을 알려 준다. */
     public static final int CONFIDE = 20;
     public static final int FOLLOW = 10;
+    /** 약혼반지를 받아 줄 호감도와, 약혼한 사람의 청혼을 받아 줄 호감도. */
+    public static final int ENGAGE = 45;
     public static final int PROPOSE = 60;
     public static final int CHILD = 40;
 

@@ -84,13 +84,13 @@ public final class Residents {
             acts.add(Act.of("photo", null));
         }
         acts.add(Act.of("gift", bond.gifted ? Act.why("gifted") : Act.need(!player.getMainHandItem().isEmpty(), "empty_hand")));
-        double kinship = data.state.kinship(me, other);
-        int wanted = Bond.PROPOSE + Kin.aversion(kinship, ModConfig.kinAversion());
+        double kinship = data.state.closeness(me, other);
+        int wanted = (other.id.equals(me.betrothed) ? Bond.ENGAGE : Bond.PROPOSE) + Kin.aversion(kinship, ModConfig.kinAversion());
         if (!data.state.direct(me, other) && kinship < ModConfig.kinLimit()) {
             acts.add(Act.of("flirt", tired ? Act.why("tired") : Act.need(bond.opinion >= Bond.FLIRT, "opinion", Bond.FLIRT)));
             if (townsman.slot != 0) {
                 acts.add(Act.of("propose", me.partner != null ? Act.why("you_married") : other.partner != null ? Act.why("they_married")
-                        : bond.opinion < wanted ? Act.why(wanted > Bond.PROPOSE ? "opinion_kin" : "opinion", wanted) : SocialService.contract(player).isEmpty() ? Act.why("contract") : room(player)));
+                        : bond.opinion < wanted ? Act.why(kinship > 0 ? "opinion_kin" : "opinion", wanted) : SocialService.contract(player).isEmpty() ? Act.why("contract") : room(player)));
             }
         }
         if (townsman.slot != 0) {
@@ -144,10 +144,11 @@ public final class Residents {
                 SocialService.contract(player).shrink(1);
                 bond.change(20);
                 ICitizenData citizen = move(player, land, townsman, other);
+                SocialService.jilt(data, me, other);
                 data.state.marry(me, other);
                 land.relation(player.getUUID()).change(8);
                 DynastyService.announce(citizen.getColony(), Component.translatable("message.colonydynasty.married", me.name, other.name).withStyle(ChatFormatting.LIGHT_PURPLE));
-                DynastyService.scandal(citizen.getColony(), data, me, other, data.state.kinship(me, other), player);
+                DynastyService.scandal(citizen.getColony(), data, me, other, data.state.closeness(me, other), player);
                 Stories.tell(player.server, "wed_abroad", land.name, me.name, other.name);
                 return SocialService.say("propose", RANDOM, 20);
             }
