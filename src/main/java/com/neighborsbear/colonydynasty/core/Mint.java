@@ -6,7 +6,7 @@ import java.util.stream.Collectors;
 
 /** 이 모드에 든 화폐 네 벌. 지역마다 그 가운데 하나를 쓴다. */
 public enum Mint {
-    RUDEN(1), ARKA(1.2), TORGEN(0.8), SAHAR(1.5);
+    RUDEN(1), TALOS(1.2), TORGEN(0.8), SAHAR(1.5);
 
     /** 동화 한 닢의 값. 금괴 하나를 100으로 센다. */
     public final double worth;
