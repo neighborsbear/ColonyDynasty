@@ -1,5 +1,7 @@
 package com.neighborsbear.colonydynasty.gametest;
 
+import net.conczin.mca.entity.ai.relationship.AgeState;
+import net.conczin.mca.server.world.data.PlayerSaveData;
 import com.neighborsbear.colonydynasty.world.Skills;
 import com.neighborsbear.colonydynasty.core.DynastyState;
 import com.neighborsbear.colonydynasty.core.Habits;
@@ -1360,5 +1362,43 @@ public class DynastyGameTests {
             s.check(!child || !person.adult, "A child became an adult at once");
         }
         s.done();
+    }
+
+    /** 아기로 빙의하면 몸도 아기로 보이고, 배우며 자라면 단계가 바뀌고, 어른이 되면 어른의 몸이 된다. */
+    @GameTest(template = EMPTY, timeoutTicks = 200, batch = "aChildPlayerLooksYoung")
+    public static void aChildPlayerLooksYoung(GameTestHelper helper) {
+        Scene s = scene(helper);
+        s.ok(PlayerService.found(s.player, "Lion", false, false));
+        Person first = s.data.played(s.player.getUUID());
+        UUID id = UUID.randomUUID();
+        Person next = s.data.state.addChild(id, "Lea Lion", true, genome(70, 1), first, null);
+        next.adult = false;
+        next.colony = Citizens.key(s.colony);
+        ICitizenData child = Citizens.create(s.colony, "Lea Lion", true, true, id);
+        Citizens.spawn(s.colony, child, s.center.offset(2, 0, 2));
+        long total = ModConfig.youthDays() * Life.DAY;
+        helper.runAfterDelay(5, () -> {
+            PlayerService.handOver(s.player, child);
+            CompoundTag baby = PlayerSaveData.get(s.player).getEntityData();
+            s.check(baby.getInt("AgeState") == AgeState.BABY.ordinal(), "A baby player does not look like a baby");
+            s.check(baby.getInt("GrowthAmount") == baby.getInt("Age"), "The growth and the age disagree");
+
+            // 절반쯤 배우면 단계가 아기보다 뒤가 된다
+            next.youth = new Youth();
+            next.youth.lesson = Aptitude.WIT;
+            Schooling.self(s.data, next, total / 2);
+            PlayerService.showLook(s.player);
+            int half = PlayerSaveData.get(s.player).getEntityData().getInt("AgeState");
+            s.check(half != AgeState.BABY.ordinal() && half != AgeState.ADULT.ordinal(), "The child does not grow while learning: " + half);
+
+            // 다 자라면 어른의 몸이 된다
+            Schooling.self(s.data, next, total - next.youth.time);
+            PlayerService.showLook(s.player);
+            s.check(next.adult, "The player did not come of age");
+            CompoundTag grown = PlayerSaveData.get(s.player).getEntityData();
+            s.check(grown.getInt("AgeState") == AgeState.ADULT.ordinal(), "The grown player does not look like an adult");
+            s.check(grown.getInt("GrowthAmount") == grown.getInt("Age") && grown.getInt("Age") == 0, "The old growth stayed on the adult");
+            helper.succeed();
+        });
     }
 }

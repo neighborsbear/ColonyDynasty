@@ -43,6 +43,8 @@ public class WorldData extends SavedData {
     private static final int STORIES = 500;
 
     public final Map<UUID, Land> lands = new LinkedHashMap<>();
+    /** 정착지가 된 이웃의 id. 이 id의 이웃은 청크를 다시 읽어도 올라오지 않는다. */
+    public final Set<UUID> turned = new HashSet<>();
     /** 국가를 세운 플레이어 계정마다 하나. */
     public final Map<UUID, Nation> nations = new HashMap<>();
     /** 왕마다 마지막으로 한 화폐 개혁. */
@@ -95,6 +97,9 @@ public class WorldData extends SavedData {
             Land land = readLand(t);
             data.lands.put(land.id, land);
         });
+        for (Tag id : tag.getList("turned", Tag.TAG_STRING)) {
+            data.turned.add(UUID.fromString(id.getAsString()));
+        }
         CompoundTag nurseries = tag.getCompound("nurseries");
         nurseries.getAllKeys().forEach(key -> data.nurseries.put(key, nurseries.getLong(key)));
         each(tag, "nations", t -> {
@@ -287,6 +292,9 @@ public class WorldData extends SavedData {
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         tag.put("lands", list(lands.values(), WorldData::writeLand));
+        ListTag turnedTags = new ListTag();
+        turned.forEach(id -> turnedTags.add(StringTag.valueOf(id.toString())));
+        tag.put("turned", turnedTags);
         CompoundTag places = new CompoundTag();
         nurseries.forEach(places::putLong);
         tag.put("nurseries", places);

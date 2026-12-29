@@ -356,6 +356,17 @@ public final class Board {
     }
 
     private static Component land(ServerPlayer player, Land land, String act) {
+        if (act.equals("colonize")) {
+            Result result = Colonize.colonize(player, land);
+            if (!result.success()) {
+                return answer(result);
+            }
+            // 이웃이 사라졌으니 화면을 닫는다. 왕조를 여는 화면이 뒤따를 수 있다
+            Net.toPlayer(player, closed());
+            player.sendSystemMessage(answer(result));
+            Colonize.greet(player);
+            return null;
+        }
         boolean home = Residents.homeActs(player, land).stream().anyMatch(a -> a.key().equals(act));
         return answer(home ? Residents.homeAct(player, land, act) : Diplomacy.act(player, land, act));
     }

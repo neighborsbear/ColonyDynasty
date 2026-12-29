@@ -462,6 +462,12 @@ public final class PlayerService {
         }
     }
 
+    /** 빙의한 사람의 모습을 지금 자란 만큼 맞춘다. tick이 하는 일 가운데 이 사람 것이다. */
+    public static void showLook(ServerPlayer player) {
+        DynastyData data = DynastyData.get(player.server);
+        show(data, player, data.played(player.getUUID()));
+    }
+
     /** 플레이어를 늘 MCA의 모습으로 보이게 하고, 아이면 자란 만큼 작게 보이게 한다. */
     private static void show(DynastyData data, ServerPlayer player, Person person) {
         double grown = person == null ? 1 : grown(person, data.state.now);

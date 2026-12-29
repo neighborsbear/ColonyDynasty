@@ -49,6 +49,16 @@ public final class Secrets {
         return secret == null || !ModConfig.secrets() ? null : secret.quest;
     }
 
+    /** 이웃이 정착지가 되어 장부에서 빠졌다. 그곳과 얽힌 의뢰를 바로 정리한다. */
+    static void turned(MinecraftServer server) {
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            Secret secret = of(server, player.getUUID());
+            if (secret.quest != null) {
+                keep(player, secret);
+            }
+        }
+    }
+
     private static long today(MinecraftServer server) {
         return Stories.day(server);
     }

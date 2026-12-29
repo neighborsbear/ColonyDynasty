@@ -9,7 +9,7 @@ import java.util.UUID;
 /** 가문. 정착지마다 다스리는 왕조가 하나 있고, 시민 플레이어가 이끄는 귀족 가문이 여럿 있을 수 있다. */
 public final class House {
     public final UUID id;
-    public final String colony;
+    public String colony;
     public final UUID founder;
 
     public String name;
