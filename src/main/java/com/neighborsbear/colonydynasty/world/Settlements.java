@@ -141,6 +141,9 @@ public final class Settlements {
         return new VillageHouse(plot, land.style, size.height());
     }
 
+    /** 규모를 줄여 다시 짜야 한다는 표시. */
+    private static final List<StructurePiece> CRAMPED = new ArrayList<>();
+
     private static boolean free(Land land, BoundingBox harbor, int[] corner, int width, int depth) {
         int x = corner[0];
         int z = corner[1];
@@ -163,16 +166,32 @@ public final class Settlements {
     /** @param kingdom 시작 왕국이면 그 자리, 보통 마을이면 null */
     static List<StructurePiece> plan(ServerLevel level, ChunkGenerator generator, RandomState random, long worldSeed, ChunkPos chunk, LevelHeightAccessor heights, Scale scale,
                                             StructurePoolElement market, Kingdom.Site kingdom) {
-        BoundingBox harbor = kingdom == null || kingdom.harbor() == null ? null : kingdom.harbor().box();
         int x = chunk.getMiddleBlockX();
         int z = chunk.getMiddleBlockZ();
         Terrain terrain = new Terrain(generator, random, heights, new HashMap<>());
+        if (scale != null) {
+            return plan(level, generator, random, worldSeed, chunk, terrain, scale, market, kingdom, false);
+        }
+        long seed = worldSeed * 31 + BlockPos.asLong(x >> 4, 0, z >> 4);
+        scale = Scale.roll(Lands.safety(level, x, z), ModConfig.safeDistance(), new Random(seed ^ 0x5CA1E));
+        List<StructurePiece> pieces = plan(level, generator, random, worldSeed, chunk, terrain, scale, market, kingdom, true);
+        while (pieces == CRAMPED) {
+            // 산이 가팔라 건물 몇 채밖에 못 서는 곳은 그만큼 작은 마을이다
+            scale = Scale.values()[scale.ordinal() - 1];
+            pieces = plan(level, generator, random, worldSeed, chunk, terrain, scale, market, kingdom, true);
+        }
+        return pieces;
+    }
+
+    /** @param shrink 터가 규모에 견주어 너무 모자라면 CRAMPED를 돌려줄지 */
+    private static List<StructurePiece> plan(ServerLevel level, ChunkGenerator generator, RandomState random, long worldSeed, ChunkPos chunk, Terrain terrain, Scale scale,
+                                             StructurePoolElement market, Kingdom.Site kingdom, boolean shrink) {
+        BoundingBox harbor = kingdom == null || kingdom.harbor() == null ? null : kingdom.harbor().box();
+        int x = chunk.getMiddleBlockX();
+        int z = chunk.getMiddleBlockZ();
         Integer middle = terrain.ground(x, z);
         int y = middle != null ? middle : generator.getSeaLevel();
         long seed = worldSeed * 31 + BlockPos.asLong(x >> 4, 0, z >> 4);
-        if (scale == null) {
-            scale = Scale.roll(Lands.safety(level, x, z), ModConfig.safeDistance(), new Random(seed ^ 0x5CA1E));
-        }
         Land land = new Land(new UUID(seed, 0), "", x, z, seed, scale);
         land.settle(0);
         land.start = kingdom != null;
@@ -223,6 +242,9 @@ public final class Settlements {
                     return List.of();
                 }
             }
+        }
+        if (shrink && !houses.isEmpty() && scale != Scale.HAMLET && land.plots.stream().filter(p -> !VillagePlan.missing(p)).count() < 0.4 * land.buildings()) {
+            return CRAMPED;
         }
         if (!houses.isEmpty() && Exchange.trades(land)) {
             VillageHouse exchange = landmark(ExchangeHouse.KIND, level, land, harbor, null, terrain, Villages.rotation(land));
