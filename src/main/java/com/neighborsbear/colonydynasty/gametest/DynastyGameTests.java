@@ -755,6 +755,39 @@ public class DynastyGameTests {
         s.done();
     }
 
+    /** 묘비에 이름을 새기고 가족이 애도하며 찾아간다. */
+    @GameTest(template = EMPTY, timeoutTicks = 600, batch = "graves")
+    public static void graves(GameTestHelper helper) {
+        Scene s = scene(helper);
+        s.level.setDayTime(3000);
+        ICitizenData dead = s.citizen("Old Reed", false);
+        ICitizenData widow = s.citizen("Ann Reed", true);
+        ICitizenData stranger = s.citizen("Bob Hill", false);
+        ICitizenData next = s.citizen("Cid Hill", false);
+        s.ok(DynastyService.marry(dead, widow));
+        Person gone = s.person(dead);
+        BlockPos tomb = s.center.offset(4, 0, 0);
+        s.level.setBlockAndUpdate(tomb.below(), Blocks.STONE.defaultBlockState());
+        s.level.setBlockAndUpdate(tomb, BuiltInRegistries.BLOCK.get(Ids.of("mca", "upright_headstone")).defaultBlockState());
+        DynastyService.onDeath(dead);
+        DynastyService.onDeath(next);
+        s.check(gone.grave != null && BlockPos.of(gone.grave).equals(tomb) && McaBridge.isTomb(s.level, tomb, "Old Reed"), "Not buried");
+        s.check(s.person(next).grave == null, "Two people in one grave");
+        s.check(DynastyData.load(s.data.save(new CompoundTag())).state.person(gone.id).grave.equals(gone.grave), "The grave was not saved");
+        s.check(widow.getCitizenMournHandler().shouldMourn() && !stranger.getCitizenMournHandler().shouldMourn(), "The wrong people mourn");
+        widow.getCitizenMournHandler().setMourning(true);
+        AbstractEntityCitizen body = widow.getEntity().orElseThrow();
+        body.teleportTo(tomb.getX() - 9, tomb.getY(), tomb.getZ());
+        PlayerService.tick(s.level.getServer());
+        helper.succeedWhen(() -> {
+            if (!body.blockPosition().closerThan(tomb, 5)) {
+                helper.fail("The widow did not visit the grave: " + body.position());
+            }
+            s.level.removeBlock(tomb, false);
+            IColonyManager.getInstance().deleteColonyByWorld(s.colony.getID(), false, s.level);
+        });
+    }
+
     /** 보육원과 품에 안은 아기. */
     @GameTest(template = EMPTY, timeoutTicks = 600, batch = "nurseryAndCradle")
     public static void nurseryAndCradle(GameTestHelper helper) {

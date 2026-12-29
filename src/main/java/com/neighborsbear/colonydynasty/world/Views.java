@@ -169,6 +169,10 @@ public final class Views {
         if (wish != null) {
             lines.add(0, wish);
         }
+        Component mourning = Graves.line(citizen);
+        if (mourning != null) {
+            lines.add(mourning);
+        }
         double mood = SocialService.mood(citizen);
         lines.add(Component.translatable("text.colonydynasty.mood", Component.translatable("mood.colonydynasty." + (mood >= 7 ? "good" : mood >= 4 ? "fine" : "bad"))));
         if (bond.opinion >= Bond.CONFIDE) {

@@ -312,6 +312,9 @@ public class DynastyData extends SavedData {
         }
         putId(tag, "house", p.house);
         tag.putInt("houseGeneration", p.houseGeneration);
+        if (p.grave != null) {
+            tag.putLong("grave", p.grave);
+        }
         if (p.colony != null) {
             tag.putString("colony", p.colony);
         }
@@ -352,6 +355,7 @@ public class DynastyData extends SavedData {
         p.unpaid = tag.getInt("unpaid");
         p.house = getId(tag, "house");
         p.houseGeneration = tag.getInt("houseGeneration");
+        p.grave = tag.contains("grave") ? tag.getLong("grave") : null;
         p.colony = tag.contains("colony") ? tag.getString("colony") : null;
         return p;
     }

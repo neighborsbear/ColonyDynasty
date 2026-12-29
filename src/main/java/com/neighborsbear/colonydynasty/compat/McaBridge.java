@@ -1,5 +1,6 @@
 package com.neighborsbear.colonydynasty.compat;
 
+import forge.net.conczin.mca.block.TombstoneBlock;
 import forge.net.conczin.mca.entity.EntitiesMCA;
 import forge.net.conczin.mca.entity.VillagerEntityMCA;
 import forge.net.conczin.mca.entity.ai.Genetics;
@@ -8,14 +9,20 @@ import forge.net.conczin.mca.entity.ai.relationship.Gender;
 import forge.net.conczin.mca.cobalt.network.NetworkHandler;
 import forge.net.conczin.mca.network.s2c.PlayerDataMessage;
 import forge.net.conczin.mca.resources.ClothingList;
+import forge.net.conczin.mca.server.world.data.GraveyardManager;
 import forge.net.conczin.mca.server.world.data.PlayerSaveData;
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.phys.AABB;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 /** 서버에서 MCA의 외형 데이터를 다룬다. MCA의 패키지 이름이 마인크래프트 버전마다 달라서 여기 모아 둔다. */
@@ -25,6 +32,9 @@ public final class McaBridge {
 
     /** 이 모드가 가진 옷의 앞머리. */
     public static final String OWN = "colonydynasty:";
+
+    /** 묘비를 찾는 거리. */
+    private static final int TOMBS = 200;
 
     private McaBridge() {
     }
@@ -89,6 +99,29 @@ public final class McaBridge {
                 : ClothingList.getInstance().getPool(female ? Gender.FEMALE : Gender.MALE, profession).pickOne());
         dressed.putString(OUTFIT, profession);
         return dressed;
+    }
+
+    /** 둘레에 있는, 아직 아무도 없는 묘비. */
+    public static List<BlockPos> emptyTombs(ServerLevel level, BlockPos near) {
+        return GraveyardManager.get(level).findAll(new AABB(near).inflate(TOMBS), true, false).stream()
+                .filter(pos -> level.isLoaded(pos) && level.getBlockEntity(pos) instanceof TombstoneBlock.Data tomb && !tomb.hasEntity()).toList();
+    }
+
+    /** 그 사람의 이름이 새겨진 묘비인지. */
+    public static boolean isTomb(ServerLevel level, BlockPos pos, String name) {
+        return level.getBlockEntity(pos) instanceof TombstoneBlock.Data tomb && String.valueOf(tomb.getEntityName()).contains(name);
+    }
+
+    /** 묘비에 이름을 새긴다. */
+    public static void bury(ServerLevel level, BlockPos pos, CompoundTag look, UUID id, String name) {
+        CompoundTag named = look.copy();
+        named.putString("villagerName", name);
+        VillagerEntityMCA villager = model(level, named);
+        villager.setUUID(id);
+        villager.setCustomName(Component.literal(name));
+        if (level.getBlockEntity(pos) instanceof TombstoneBlock.Data tomb) {
+            tomb.setEntity(villager);
+        }
     }
 
     /** 플레이어가 MCA에서 정한 외형. 정하지 않았으면 null. */

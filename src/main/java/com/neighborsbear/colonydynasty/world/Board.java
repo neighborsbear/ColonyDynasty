@@ -775,8 +775,13 @@ public final class Board {
         if (!player.level().dimension().location().toString().equals(land.dimension)) {
             return text("other_world");
         }
-        double dx = land.x - player.getX();
-        double dz = land.z - player.getZ();
+        return where(player, land.x, land.z);
+    }
+
+    /** 플레이어가 있는 곳에서 본 방향과 대략의 거리. */
+    static Component where(ServerPlayer player, double x, double z) {
+        double dx = x - player.getX();
+        double dz = z - player.getZ();
         double distance = Math.sqrt(dx * dx + dz * dz);
         if (distance < Lands.RADIUS) {
             return text("here");
