@@ -2,6 +2,7 @@ package com.neighborsbear.colonydynasty.world;
 
 import com.neighborsbear.colonydynasty.core.Aptitude;
 import com.neighborsbear.colonydynasty.core.Youth;
+import com.neighborsbear.colonydynasty.platform.ModConfig;
 import com.neighborsbear.colonydynasty.core.Personality;
 import java.util.Arrays;
 import com.neighborsbear.colonydynasty.core.Bond;
@@ -72,7 +73,9 @@ public class DynastyData extends SavedData {
     }
 
     public static DynastyData get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(new Factory<>(DynastyData::new, DynastyData::load), FILE);
+        DynastyData data = server.overworld().getDataStorage().computeIfAbsent(new Factory<>(DynastyData::new, DynastyData::load), FILE);
+        data.state.adoption = ModConfig.adoption();
+        return data;
     }
 
     public static DynastyData load(CompoundTag tag, HolderLookup.Provider registries) {
@@ -209,6 +212,8 @@ public class DynastyData extends SavedData {
         putId(tag, "a", p.parentA);
         putId(tag, "b", p.parentB);
         putId(tag, "p", p.partner);
+        putId(tag, "x", p.guardianA);
+        putId(tag, "y", p.guardianB);
         if (p.house != null) {
             putId(tag, "h", p.house);
             tag.putInt("r", p.houseGeneration);
@@ -227,6 +232,8 @@ public class DynastyData extends SavedData {
         p.epithet = tag.contains("e") ? tag.getString("e") : null;
         getLearned(tag, "k", p);
         p.partner = getId(tag, "p");
+        p.guardianA = getId(tag, "x");
+        p.guardianB = getId(tag, "y");
         p.house = getId(tag, "h");
         p.houseGeneration = tag.getInt("r");
         return p;
@@ -292,6 +299,12 @@ public class DynastyData extends SavedData {
         putId(tag, "parentA", p.parentA);
         putId(tag, "parentB", p.parentB);
         putId(tag, "partner", p.partner);
+        putId(tag, "betrothed", p.betrothed);
+        putId(tag, "guardianA", p.guardianA);
+        if (p.nursed) {
+            tag.putBoolean("nursed", true);
+        }
+        putId(tag, "guardianB", p.guardianB);
         putId(tag, "house", p.house);
         tag.putInt("houseGeneration", p.houseGeneration);
         if (p.colony != null) {
@@ -325,6 +338,10 @@ public class DynastyData extends SavedData {
             p.youth.lesson = Aptitude.byKey(youth.getString("lesson"));
         }
         p.partner = getId(tag, "partner");
+        p.betrothed = getId(tag, "betrothed");
+        p.guardianA = getId(tag, "guardianA");
+        p.nursed = tag.getBoolean("nursed");
+        p.guardianB = getId(tag, "guardianB");
         p.house = getId(tag, "house");
         p.houseGeneration = tag.getInt("houseGeneration");
         p.colony = tag.contains("colony") ? tag.getString("colony") : null;

@@ -14,12 +14,17 @@ final class McaLooks {
     }
 
     static Mob create(ClientLevel level, CompoundTag look, boolean child) {
+        return create(level, look, child, false);
+    }
+
+    /** cradled면 품이나 요람에 누운 갓난아기로 그린다. */
+    static Mob create(ClientLevel level, CompoundTag look, boolean child, boolean cradled) {
         VillagerEntityMCA villager = EntitiesMCA.MALE_VILLAGER.create(level);
         if (villager == null) {
             return null;
         }
         villager.readNbtForConversion(look);
-        villager.setAge(!child ? 0 : switch (look.getInt(Looks.STAGE)) {
+        villager.setAge(!child ? 0 : cradled ? AgeState.BABY.toAge() : switch (look.getInt(Looks.STAGE)) {
             case 1 -> AgeState.TODDLER.toAge();
             case 3 -> AgeState.TEEN.toAge();
             default -> AgeState.CHILD.toAge();

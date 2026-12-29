@@ -70,6 +70,8 @@ public class WorldData extends SavedData {
     public final Set<String> goodsOff = new HashSet<>();
     /** 마구간의 칸마다 서 있는 말, 팔렸으면 다시 차는 날. */
     public final Map<String, CompoundTag> stalls = new HashMap<>();
+    /** 정착지마다의 보육원 자리. */
+    public final Map<String, Long> nurseries = new HashMap<>();
     /** 시작 왕국의 자리. 없으면 비어 있다. */
     public CompoundTag kingdom = new CompoundTag();
 
@@ -93,6 +95,8 @@ public class WorldData extends SavedData {
             Land land = readLand(t);
             data.lands.put(land.id, land);
         });
+        CompoundTag nurseries = tag.getCompound("nurseries");
+        nurseries.getAllKeys().forEach(key -> data.nurseries.put(key, nurseries.getLong(key)));
         each(tag, "nations", t -> {
             Nation nation = new Nation(t.getUUID("owner"), t.getString("name"), t.getLong("founded"));
             strings(t, "vassals", nation.vassals::add);
@@ -283,6 +287,9 @@ public class WorldData extends SavedData {
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         tag.put("lands", list(lands.values(), WorldData::writeLand));
+        CompoundTag places = new CompoundTag();
+        nurseries.forEach(places::putLong);
+        tag.put("nurseries", places);
         tag.put("nations", list(nations.values(), (nation, t) -> {
             t.putUUID("owner", nation.owner);
             t.putString("name", nation.name);

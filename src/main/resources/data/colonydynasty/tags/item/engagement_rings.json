@@ -1,0 +1,12 @@
+{
+  "values": [
+    {
+      "id": "mca:engagement_ring",
+      "required": false
+    },
+    {
+      "id": "mca:engagement_ring_rg",
+      "required": false
+    }
+  ]
+}

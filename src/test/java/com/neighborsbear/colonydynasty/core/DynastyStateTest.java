@@ -449,4 +449,62 @@ class DynastyStateTest {
         assertEquals(0, Kin.disgrace(0.25, 0));
         assertTrue(Kin.refusal(0.25, 1) > Kin.refusal(0.0625, 1));
     }
+
+    @Test
+    void adoptedChildrenKeepTheirBlood() {
+        Person founder = wild("f", 50), wife = wild("w", 50), a = wild("a", 40), b = wild("b", 40);
+        House house = state.found(UUID.randomUUID(), "c", founder, "Lion");
+        state.marry(founder, wife);
+        Person foundling = child("o", 90, a, b), son = child("s", 40, founder, wife);
+        foundling.adult = son.adult = true;
+        state.adopt(foundling, founder, wife);
+        assertEquals(house.id, foundling.house);
+        assertEquals(2, foundling.houseGeneration);
+        assertEquals(a.id, foundling.parentA);
+        assertTrue(state.fostered(house, foundling));
+        assertFalse(state.fostered(house, son));
+        assertEquals(java.util.List.of(foundling), state.wardsOf(founder.id));
+
+        // 핏줄이 먼저이고, 설정에 따라 똑같이 잇거나 아예 잇지 못한다
+        assertEquals(son, state.heir(house));
+        state.adoption = Adoption.EQUAL;
+        assertEquals(foundling, state.heir(house));
+        state.adoption = Adoption.LAST;
+        house.chosenHeir = foundling.id;
+        assertEquals(foundling, state.heir(house));
+        state.adoption = Adoption.NEVER;
+        assertEquals(son, state.heir(house));
+        house.chosenHeir = null;
+        son.alive = false;
+        assertNull(state.heir(house));
+        state.adoption = Adoption.LAST;
+        assertEquals(foundling, state.heir(house));
+
+        // 키운 사이의 혼인은 없고, 함께 자란 남매는 거부감이 있지만 핏줄은 남이다
+        assertTrue(state.direct(founder, foundling));
+        assertFalse(state.direct(son, foundling));
+        assertEquals(0, state.kinship(son, foundling), 1e-9);
+        assertEquals(Kin.NEAR, state.closeness(son, foundling), 1e-9);
+    }
+
+    @Test
+    void grandparentsMayAdoptTheirGrandchild() {
+        Person founder = wild("f", 50), wife = wild("w", 50), bride = wild("b", 50);
+        House house = state.found(UUID.randomUUID(), "c", founder, "Lion");
+        Person son = child("s", 50, founder, wife), kid = child("k", 50, son, bride);
+        kid.adult = false;
+        assertFalse(state.orphan(kid));
+        son.alive = bride.alive = false;
+        assertTrue(state.orphan(kid));
+        state.adopt(kid, founder, null);
+        assertFalse(state.orphan(kid));
+        assertFalse(state.fostered(house, kid));
+        assertEquals(3, kid.houseGeneration);
+        assertEquals(java.util.List.of(son.id, bride.id), kid.parents().toList());
+        // 손주가 아이의 양부모가 되어 고리가 생겨도 끝난다
+        state.adopt(son, kid, null);
+        assertTrue(state.direct(founder, kid));
+        kid.adult = true;
+        assertEquals(kid, state.heir(house));
+    }
 }

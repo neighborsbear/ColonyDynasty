@@ -1,5 +1,11 @@
 package com.neighborsbear.colonydynasty.gametest;
 
+import com.neighborsbear.colonydynasty.world.Nursery;
+import com.neighborsbear.colonydynasty.world.Cradles;
+import com.neighborsbear.colonydynasty.world.Adoptions;
+import com.neighborsbear.colonydynasty.platform.Ids;
+import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
+import net.minecraft.core.registries.BuiltInRegistries;
 import com.neighborsbear.colonydynasty.world.Board;
 import com.neighborsbear.colonydynasty.core.Aptitude;
 import com.neighborsbear.colonydynasty.core.Faction;
@@ -668,6 +674,119 @@ public class DynastyGameTests {
         UUID id = UUID.randomUUID();
         s.data.state.addChild(id, name, female, genome(50, 0), parent, null).colony = Citizens.key(s.colony);
         return Citizens.create(s.colony, name, female, false, id);
+    }
+
+    private static ICitizenData kid(Scene s, String name, Person a, Person b) {
+        UUID id = UUID.randomUUID();
+        Person person = s.data.state.addChild(id, name, true, genome(50, 0), a, b);
+        person.colony = Citizens.key(s.colony);
+        person.adult = false;
+        ICitizenData citizen = Citizens.create(s.colony, name, true, true, id);
+        Citizens.spawn(s.colony, citizen, s.center);
+        return citizen;
+    }
+
+    /** 입양: 플레이어와 시민의 가정, 조부모, 허락, 저장, 후계자가 되었을 때의 반발. */
+    @GameTest(template = EMPTY, batch = "adoption")
+    public static void adoption(GameTestHelper helper) {
+        Scene s = scene(helper);
+        s.ok(PlayerService.found(s.player, "Lion", false, false));
+        Person me = s.data.played(s.player.getUUID());
+        ICitizenData ann = gifted(s, "Ann Reed", true, 40, 0);
+        ICitizenData bob = gifted(s, "Bob Hill", false, 40, 0);
+        ICitizenData child = kid(s, "Ivy Reed", s.person(ann), null);
+        Person ivy = s.person(child);
+        s.check(!Adoptions.orphan(s.data, child), "A child with a mother is no orphan");
+        SocialService.bond(s.data, me, ivy).opinion = 50;
+        s.check(SocialService.obstacle(s.data, s.player, child, Deed.ADOPT) != null, "Adopted without the mother's consent");
+        SocialService.bond(s.data, me, s.person(ann)).opinion = 80;
+        s.check(SocialService.obstacle(s.data, s.player, child, Deed.ADOPT) == null, "The mother agreed");
+
+        // 부모를 잃으면 할머니가 먼저 나선다
+        Person gran = s.person(gifted(s, "Gwen Reed", true, 40, 0));
+        Person lost = s.data.state.addChild(UUID.randomUUID(), "Lou Reed", false, genome(40, 0), gran, null);
+        lost.alive = false;
+        ICitizenData orphan = kid(s, "Oda Reed", lost, null);
+        s.check(Adoptions.orphan(s.data, orphan), "No orphan");
+        s.check(Adoptions.foster(s.data, orphan), "Nobody took the orphan");
+        s.check(gran.id.equals(s.person(orphan).guardianA) && lost.id.equals(s.person(orphan).parentA), "Not the grandmother");
+
+        // 플레이어가 입양하면 가문의 아이가 되고, 저장해도 남는다
+        SocialService.act(s.player, child, Deed.ADOPT);
+        s.check(me.id.equals(ivy.guardianA) && s.house().id.equals(ivy.house) && child.getName().equals("Ivy Lion"), "Not adopted: " + child.getName());
+        Person again = DynastyData.load(s.data.save(new CompoundTag(), s.level.registryAccess()), s.level.registryAccess()).state.person(ivy.id);
+        s.check(me.id.equals(again.guardianA) && s.person(ann).id.equals(again.parentA), "The adoption was not saved");
+        s.check(SocialService.obstacle(s.data, s.player, child, Deed.PROPOSE) != null, "A parent proposed");
+
+        // 핏줄을 두고 후계자로 지명하면 반발이 더 크다
+        s.house().prestige = 500;
+        int opinion = SocialService.bond(s.data, me, s.person(bob)).opinion;
+        SocialService.act(s.player, child, Deed.HEIR);
+        int mild = 500 - s.house().prestige;
+        s.check(mild > 0 && SocialService.bond(s.data, me, s.person(bob)).opinion < opinion, "Nobody minded");
+        ICitizenData son = sibling(s, "Leo Lion", false, me);
+        s.house().chosenHeir = null;
+        s.house().prestige = 500;
+        SocialService.act(s.player, child, Deed.HEIR);
+        s.check(500 - s.house().prestige > mild && s.person(son).feelings.getOrDefault(ivy.id, 0) < 0, "The passed over son did not mind");
+        s.done();
+    }
+
+    /** 보육원과 품에 안은 아기. */
+    @GameTest(template = EMPTY, timeoutTicks = 600, batch = "nurseryAndCradle")
+    public static void nurseryAndCradle(GameTestHelper helper) {
+        Scene s = scene(helper);
+        s.ok(PlayerService.found(s.player, "Lion", false, false));
+        Person me = s.data.played(s.player.getUUID());
+        s.level.setDayTime(3000);
+        BlockPos chest = s.center.offset(2, 0, 2);
+        s.level.setBlockAndUpdate(chest, ModItems.TOY_CHEST.get().defaultBlockState());
+        Nursery.place(s.player, chest);
+        s.check(chest.equals(Nursery.at(s.colony)), "No nursery");
+        ICitizenData found = Nursery.foundling(s.data, s.colony, chest);
+        s.check(found.isChild() && !found.getName().isBlank() && Adoptions.orphan(s.data, found) && Nursery.attends(s.data, found), "No foundling: " + found.getName());
+        ICitizenData mine = kid(s, "Ada Lion", me, null);
+        s.data.state.joinHouse(s.person(mine), s.house());
+        s.check(!Nursery.attends(s.data, mine), "My child went to the nursery on its own");
+        s.person(mine).nursed = true;
+        s.check(Nursery.attends(s.data, mine) && DynastyData.load(s.data.save(new CompoundTag(), s.level.registryAccess()), s.level.registryAccess()).state.person(s.person(mine).id).nursed, "My child is not at the nursery");
+
+        AbstractEntityCitizen baby = mine.getEntity().orElseThrow();
+        s.player.setPos(baby.getX(), baby.getY(), baby.getZ());
+        SocialService.bond(s.data, me, s.person(mine)).opinion = 30;
+        SocialService.act(s.player, mine, Deed.CARRY);
+        s.check(Cradles.carried(s.player) == baby && Cradles.cradled(baby), "The baby is not in the arms");
+        s.player.positionRider(baby);
+        s.check(baby.getY() < s.player.getY() + 1.2 && baby.distanceTo(s.player) < 1.2, "The baby sits on the head: " + baby.position() + " " + s.player.position());
+        Entity crib = crib(s, 2);
+        s.check(Cradles.uses(s.player, crib), "The crib is of no use");
+        Cradles.use(s.player, crib);
+        s.check(baby.getVehicle() == crib && Cradles.carried(s.player) == null, "The baby is not in the crib");
+        Cradles.use(s.player, crib);
+        s.check(Cradles.carried(s.player) == baby, "The baby was not lifted");
+        Cradles.putDown(s.player, s.player.position().add(1, 0, 0));
+        s.check(!baby.isPassenger(), "The baby was not put down");
+
+        // 밤이 되면 스스로 요람을 찾아간다. 두 아이가 하나씩 차지한다
+        Entity second = crib(s, -2);
+        AbstractEntityCitizen other = found.getEntity().orElseThrow();
+        s.level.setDayTime(15000);
+        helper.succeedWhen(() -> {
+            if (!Cradles.isCrib(baby.getVehicle()) || !Cradles.isCrib(other.getVehicle())) {
+                helper.fail("The babies did not find the cribs: " + baby.position() + " " + other.position());
+            }
+            s.level.setDayTime(3000);
+            crib.discard();
+            second.discard();
+            IColonyManager.getInstance().deleteColonyByWorld(s.colony.getID(), false, s.level);
+        });
+    }
+
+    private static Entity crib(Scene s, int x) {
+        Entity crib = BuiltInRegistries.ENTITY_TYPE.get(Ids.of("mca", "crib")).create(s.level);
+        crib.setPos(s.center.getX() + x + 0.5, s.center.getY(), s.center.getZ() + 0.5);
+        s.level.addFreshEntity(crib);
+        return crib;
     }
 
     /** 성격과 특성: 저장, 유전, 몸에 미치는 영향, 스스로 벌이는 일. */

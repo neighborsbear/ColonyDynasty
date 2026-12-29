@@ -1,6 +1,7 @@
 package com.neighborsbear.colonydynasty.platform;
 
 import java.util.Arrays;
+import com.neighborsbear.colonydynasty.core.Adoption;
 import com.neighborsbear.colonydynasty.core.Mint;
 import com.neighborsbear.colonydynasty.core.Rules;
 import com.neighborsbear.colonydynasty.core.Scale;
@@ -45,6 +46,12 @@ public final class ModConfig {
 
     private static final ModConfigSpec.IntValue WHIM_DAYS = whole("people.whimDays", "Average days between things the citizens of a colony do on their own, following their personalities: friendships, quarrels, gifts, gossip. Only while a manager of the colony is online. 0 disables them.", 1);
     private static final ModConfigSpec.BooleanValue WHIM_NEWS = BUILDER.comment("Tell the managers of the colony in chat what the citizens did.").define("people.whimMessages", true);
+
+    private static final ModConfigSpec.EnumValue<Adoption> ADOPTION = BUILDER.comment("Whether adopted children can inherit. NEVER: they cannot. LAST: only when no blood relative is left, or when chosen as heir. EQUAL: like any other child.").defineEnum("adoption.heirs", Adoption.LAST);
+    private static final ModConfigSpec.DoubleValue ADOPTION_BACKLASH = number("adoption.backlash", "How much people resent an adopted heir or ruler, most of all when a blood relative was passed over. 0: nobody minds.", 1, 0, 10);
+    private static final ModConfigSpec.IntValue ADOPTION_DAYS = whole("adoption.citizenDays", "Average days until a family of the colony adopts an orphan: relatives first, then people who like the child. 0: only players adopt.", 4);
+
+    private static final ModConfigSpec.IntValue FOUNDLING_DAYS = whole("adoption.foundlingDays", "Average days until an orphan from a neighbor arrives at a nursery with room. 0: none arrive.", 12);
 
     private static final ModConfigSpec.IntValue COURT_DAYS = whole("court.days", "Average days between court events while a manager of the colony is online. 0 disables them.", 3);
     private static final ModConfigSpec.IntValue COURT_ANSWER = whole("court.answerDays", "Days to answer a court event before it resolves on its own.", 2);
@@ -182,6 +189,22 @@ public final class ModConfig {
 
     public static boolean whimMessages() {
         return WHIM_NEWS.get();
+    }
+
+    public static Adoption adoption() {
+        return ADOPTION.get();
+    }
+
+    public static double adoptionBacklash() {
+        return ADOPTION_BACKLASH.get();
+    }
+
+    public static int adoptionDays() {
+        return ADOPTION_DAYS.get();
+    }
+
+    public static int foundlingDays() {
+        return FOUNDLING_DAYS.get();
     }
 
     public static int courtDays() {

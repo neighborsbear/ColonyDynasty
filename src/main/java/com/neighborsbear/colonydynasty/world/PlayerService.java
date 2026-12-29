@@ -239,7 +239,7 @@ public final class PlayerService {
             left.setPartner(partner.getId());
             partner.setPartner(left.getId());
         }
-        for (Person child : data.state.childrenOf(old.id)) {
+        for (Person child : data.state.raisedBy(old.id)) {
             ICitizenData known = child == next ? null : Citizens.find(colony, child.id);
             if (known != null) {
                 left.addChildren(known.getId());
@@ -300,6 +300,9 @@ public final class PlayerService {
     public static void clear() {
         Followers.clear();
         Whims.clear();
+        Adoptions.clear();
+        Cradles.clear();
+        Nursery.clear();
         Lands.clear();
         Kingdom.clear();
         Villages.clear();
@@ -334,6 +337,9 @@ public final class PlayerService {
             if (DynastyService.level(colony) != null) {
                 age(data, colony);
                 Schooling.tick(data, colony);
+                Adoptions.tick(data, colony);
+                Cradles.tick(data, colony);
+                Nursery.tick(data, colony);
                 Whims.tick(data, colony);
                 CourtService.tick(data, colony);
                 Realm.tick(data, colony);

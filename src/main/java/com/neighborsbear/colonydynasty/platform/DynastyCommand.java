@@ -6,6 +6,7 @@ import com.neighborsbear.colonydynasty.core.House;
 import com.neighborsbear.colonydynasty.core.Law;
 import com.neighborsbear.colonydynasty.core.Person;
 import com.neighborsbear.colonydynasty.core.RealmDeed;
+import com.neighborsbear.colonydynasty.world.Adoptions;
 import com.neighborsbear.colonydynasty.world.Horses;
 import com.neighborsbear.colonydynasty.world.Portraits;
 import com.neighborsbear.colonydynasty.world.Board;
@@ -232,6 +233,7 @@ public final class DynastyCommand {
             return fail(player, "bad_heir", person.name);
         }
         house.chosenHeir = person.id;
+        Adoptions.grumble(colony, data, house, person);
         data.setDirty();
         return ok(player, "heir_set", person.name);
     }

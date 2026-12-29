@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.random.RandomGenerator;
+import java.util.stream.Stream;
 
 /** 모든 사람과 왕조, 그리고 그 규칙. 마인크래프트와 무관하다. */
 public final class DynastyState {
@@ -23,8 +24,12 @@ public final class DynastyState {
 
     private final Map<UUID, Person> people = new LinkedHashMap<>();
     private final Map<UUID, List<UUID>> children = new HashMap<>();
+    /** 입양한 아이. */
+    private final Map<UUID, List<UUID>> wards = new HashMap<>();
     private final Map<UUID, House> houses = new LinkedHashMap<>();
     private long nextOrder;
+    /** 입양한 아이가 가문을 이을 수 있는지. 설정에서 가져온다. */
+    public Adoption adoption = Adoption.LAST;
 
     // ---- 조회 ----
 
@@ -59,6 +64,20 @@ public final class DynastyState {
                 .map(people::get)
                 .sorted(Comparator.comparingLong(p -> p.order))
                 .toList();
+    }
+
+    /** 입양한 아이. 자기가 낳은 아이를 다시 데려온 경우는 뺀다. */
+    public List<Person> wardsOf(UUID id) {
+        return wards.getOrDefault(id, List.of()).stream()
+                .map(people::get)
+                .filter(p -> p != null && p.parents().noneMatch(id::equals))
+                .sorted(Comparator.comparingLong(p -> p.order))
+                .toList();
+    }
+
+    /** 낳은 아이와 입양한 아이. */
+    public List<Person> raisedBy(UUID id) {
+        return Stream.concat(childrenOf(id).stream(), wardsOf(id).stream()).toList();
     }
 
     public List<Person> members(House house) {
@@ -99,6 +118,7 @@ public final class DynastyState {
     public void load(Person person) {
         people.put(person.id, person);
         person.parents().forEach(parent -> children.computeIfAbsent(parent, k -> new ArrayList<>()).add(person.id));
+        person.guardians().forEach(parent -> wards.computeIfAbsent(parent, k -> new ArrayList<>()).add(person.id));
         nextOrder = Math.max(nextOrder, person.order + 1);
     }
 
@@ -114,9 +134,10 @@ public final class DynastyState {
 
     /** 아무와도 얽히지 않은 사람의 기록을 지운다. 자녀나 배우자가 있으면 그대로 둔다. */
     public void forget(Person person) {
-        if (person.partner == null && !children.containsKey(person.id)) {
+        if (person.partner == null && !children.containsKey(person.id) && !wards.containsKey(person.id)) {
             people.remove(person.id);
             person.parents().map(children::get).filter(Objects::nonNull).forEach(list -> list.remove(person.id));
+            person.guardians().map(wards::get).filter(Objects::nonNull).forEach(list -> list.remove(person.id));
         }
     }
 
@@ -146,7 +167,39 @@ public final class DynastyState {
         });
     }
 
+    /** 아이를 입양한다. b는 a의 배우자이고 null이어도 된다. 양부모에게 가문이 있으면 그 가문 사람이 된다. */
+    public void adopt(Person child, Person a, Person b) {
+        child.guardians().map(wards::get).filter(Objects::nonNull).forEach(list -> list.remove(child.id));
+        child.guardianA = a.id;
+        child.guardianB = b == null ? null : b.id;
+        child.guardians().forEach(parent -> wards.computeIfAbsent(parent, k -> new ArrayList<>()).add(child.id));
+        Person housed = a.house != null ? a : b != null && b.house != null ? b : null;
+        if (housed != null && !housed.house.equals(child.house)) {
+            child.house = housed.house;
+            child.houseGeneration = housed.houseGeneration + 1;
+        }
+    }
+
+    /** 핏줄이 아니라 입양으로 이 가문 사람이 되었는지. */
+    public boolean fostered(House house, Person person) {
+        return house.id.equals(person.house) && person.guardianA != null && !person.id.equals(house.founder)
+                && person.parents().map(people::get).noneMatch(p -> p != null && house.id.equals(p.house));
+    }
+
+    /** 기록에 살아 있는 가족이 하나도 없는 아이인지. */
+    public boolean orphan(Person child) {
+        return child.alive && !child.adult && !child.player && child.family().map(people::get).noneMatch(p -> p != null && p.alive);
+    }
+
     public void marry(Person a, Person b) {
+        for (Person one : List.of(a, b)) {
+            // 다른 사람과 한 약혼은 깨진다
+            Person old = person(one.betrothed);
+            if (old != null && one.id.equals(old.betrothed)) {
+                old.betrothed = null;
+            }
+            one.betrothed = null;
+        }
         a.partner = b.id;
         b.partner = a.id;
     }
@@ -315,6 +368,7 @@ public final class DynastyState {
 
     private boolean canRule(House house, Person person) {
         return person != null && person.alive && !person.player && house.id.equals(person.house)
+                && (adoption != Adoption.NEVER || !fostered(house, person))
                 && house.colony.equals(person.colony) && !person.id.equals(house.ruler);
     }
 
@@ -324,7 +378,10 @@ public final class DynastyState {
         if (canRule(house, chosen)) {
             return chosen;
         }
-        List<Person> candidates = members(house).stream().filter(p -> canRule(house, p)).toList();
+        List<Person> all = members(house).stream().filter(p -> canRule(house, p)).toList();
+        // 핏줄이 있으면 입양한 사람은 뒤로 미룬다
+        List<Person> blood = adoption == Adoption.EQUAL ? all : all.stream().filter(p -> !fostered(house, p)).toList();
+        List<Person> candidates = blood.isEmpty() ? all : blood;
         if (house.law == Law.MERIT) {
             return candidates.stream()
                     .max(Comparator.<Person>comparingInt(p -> p.total()).thenComparingLong(p -> -p.order))
@@ -333,30 +390,32 @@ public final class DynastyState {
         // 통치자의 자손에서 찾고, 없으면 한 대씩 거슬러 올라가 방계에서 찾는다
         Person branch = person(house.ruler);
         Set<UUID> visited = new HashSet<>();
-        while (branch != null) {
-            Person found = firstDescendant(house, branch, visited);
+        Set<UUID> climbed = new HashSet<>();
+        while (branch != null && climbed.add(branch.id)) {
+            Person found = firstDescendant(house, branch, candidates, visited);
             if (found != null) {
                 return found;
             }
-            branch = branch.parents().map(people::get).filter(p -> p != null && house.id.equals(p.house)).findFirst().orElse(null);
+            branch = branch.family().map(people::get).filter(p -> p != null && house.id.equals(p.house)).findFirst().orElse(null);
         }
         Comparator<Person> byAge = Comparator.comparingLong(p -> p.order);
         return candidates.stream().min(house.law == Law.ELDEST ? byAge : byAge.reversed()).orElse(null);
     }
 
-    private Person firstDescendant(House house, Person parent, Set<UUID> visited) {
+    private Person firstDescendant(House house, Person parent, List<Person> candidates, Set<UUID> visited) {
         if (!visited.add(parent.id)) {
             return null;
         }
-        List<Person> line = new ArrayList<>(childrenOf(parent.id));
+        List<Person> line = new ArrayList<>(raisedBy(parent.id));
+        line.sort(Comparator.comparingLong(p -> p.order));
         if (house.law == Law.YOUNGEST) {
             Collections.reverse(line);
         }
         for (Person child : line) {
-            if (canRule(house, child)) {
+            if (candidates.contains(child)) {
                 return child;
             }
-            Person found = firstDescendant(house, child, visited);
+            Person found = firstDescendant(house, child, candidates, visited);
             if (found != null) {
                 return found;
             }
@@ -376,6 +435,11 @@ public final class DynastyState {
         if (partner != null && person.id.equals(partner.partner)) {
             partner.partner = null;
         }
+        Person betrothed = person(person.betrothed);
+        if (betrothed != null && person.id.equals(betrothed.betrothed)) {
+            betrothed.betrothed = null;
+        }
+        person.betrothed = null;
         House house = house(person.house);
         if (house == null || !person.id.equals(house.ruler)) {
             return null;
@@ -443,7 +507,7 @@ public final class DynastyState {
         if (!visited.add(parent.id)) {
             return null;
         }
-        for (Person child : childrenOf(parent.id)) {
+        for (Person child : raisedBy(parent.id)) {
             House house = house(child.house);
             boolean reigning = house != null && child.id.equals(house.ruler);
             Person found = child.alive && !child.player && child.colony != null && !reigning ? child : descendant(child, visited);
@@ -480,9 +544,25 @@ public final class DynastyState {
         return succession != null ? succession : new Succession(house, old, next, 0);
     }
 
-    /** 부모와 자식, 조부모와 손주처럼 곧장 이어진 핏줄인지. 이 사이의 혼인은 없다. */
+    /** 부모와 자식, 조부모와 손주처럼 곧장 이어진 사이인지. 입양한 사이도 같다. 이 사이의 혼인은 없다. */
     public boolean direct(Person a, Person b) {
-        return a == b || descends(a, b) || descends(b, a);
+        return a == b || raised(a, b, new HashSet<>()) || raised(b, a, new HashSet<>());
+    }
+
+    /** person이 ancestor의 자손이거나, 입양으로 이어진 자손인지. */
+    public boolean raised(Person person, Person ancestor) {
+        return raised(person, ancestor, new HashSet<>());
+    }
+
+    private boolean raised(Person person, Person ancestor, Set<UUID> visited) {
+        return visited.add(person.id) && person.family().map(people::get)
+                .anyMatch(p -> p != null && (p == ancestor || raised(p, ancestor, visited)));
+    }
+
+    /** 혼인할 때 느끼는 가까움. 근친계수이고, 핏줄이 달라도 한집에서 자란 남매는 가깝게 느낀다. */
+    public double closeness(Person a, Person b) {
+        boolean together = a != b && (a.guardianA != null || b.guardianA != null) && a.family().anyMatch(id -> b.family().anyMatch(id::equals));
+        return Math.max(kinship(a, b), together ? Kin.NEAR : 0);
     }
 
     /** person이 ancestor의 자손인지. */
