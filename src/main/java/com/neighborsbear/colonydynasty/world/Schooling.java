@@ -81,35 +81,56 @@ public final class Schooling {
                 citizen.setIsChild(false); // onAdult로 이어진다
                 continue;
             }
-            Person tutor = data.state.person(person.youth.tutor);
-            if (person.youth.tutor != null && (tutor == null || !tutor.alive || !tutor.player && Citizens.find(colony, tutor.id) == null)) {
-                person.youth.tutor = null;
-                DynastyService.announce(colony, Component.translatable("message.colonydynasty.tutor_gone", Texts.person(person)).withStyle(ChatFormatting.GRAY));
-                tutor = null;
-            }
+            Person tutor = tutorOf(data, colony, person);
             study(data, colony, person, tutor != null && present(data, colony, tutor) ? tutor : null, PlayerService.INTERVAL, total);
             happen(data, colony, person, total);
         }
     }
 
-    /** 빙의한 아이가 스스로 배운다. 배울 것은 플레이어가 정한다. 다 자라면 어른이 된다. */
-    static void self(DynastyData data, Person child, long ticks) {
+    /** 빙의한 아이가 스스로 배운다. 스승을 정했으면 그 스승과, 아니면 혼자 배운다. 다 자라면 어른이 된다. */
+    public static void self(DynastyData data, Person child, long ticks) {
         Youth youth = child.youth;
+        IColony colony = child.colony == null ? null : Citizens.byKey(child.colony);
         long total = Math.max(1, ModConfig.youthDays()) * Life.DAY;
         if (ModConfig.youthDays() <= 0 || youth.time >= total) {
-            finish(child);
+            finish(data, colony, child);
             return;
         }
-        youth.time += ticks;
-        if (youth.lesson != null) {
-            child.learn(youth.lesson, Youth.gain(child.effective(youth.lesson), ticks, total) * Youth.PLAYER * ModConfig.youthLearning());
+        Person tutor = tutorOf(data, colony, child);
+        if (youth.tutor == null) {
+            // 스승을 정하지 않았으면 혼자 배운다
+            youth.time += ticks;
+            if (youth.lesson != null) {
+                child.learn(youth.lesson, Youth.gain(child.effective(youth.lesson), ticks, total) * Youth.PLAYER * ModConfig.youthLearning());
+            }
+        } else if (tutor != null && present(data, colony, tutor)) {
+            study(data, colony, child, tutor, ticks, total);
+        } else {
+            // 스승이 자리에 없으면 시간만 흐른다
+            youth.time += ticks;
         }
         if (youth.time >= total) {
-            finish(child);
+            finish(data, colony, child);
         }
     }
 
-    private static void finish(Person child) {
+    /** 스승이 죽었거나 그 정착지에 없으면 스승을 지우고 알린다. 남은 스승이나 null. */
+    private static Person tutorOf(DynastyData data, IColony colony, Person child) {
+        Person tutor = data.state.person(child.youth.tutor);
+        if (child.youth.tutor != null && (tutor == null || !tutor.alive || !tutor.player && (colony == null || Citizens.find(colony, tutor.id) == null))) {
+            child.youth.tutor = null;
+            if (colony != null) {
+                DynastyService.announce(colony, Component.translatable("message.colonydynasty.tutor_gone", Texts.person(child)).withStyle(ChatFormatting.GRAY));
+            }
+            tutor = null;
+        }
+        return tutor;
+    }
+
+    /** 다 자라 어른이 되었다. 전수와 버릇 고치기를 판정하고, 배운 재능만큼 플레이어의 능력이 오른다. */
+    private static void finish(DynastyData data, IColony colony, Person child) {
+        inherit(data, colony, child);
+        Skills.grow(child);
         child.youth = null;
         child.adult = true;
         child.epithet = child.nickname();
@@ -119,6 +140,9 @@ public final class Schooling {
     private static boolean present(DynastyData data, IColony colony, Person tutor) {
         if (!tutor.player) {
             return true;
+        }
+        if (colony == null) {
+            return false;
         }
         Map.Entry<UUID, DynastyData.Role> role = data.roleOf(tutor);
         ServerPlayer player = role == null ? null : Realm.online(DynastyService.level(colony).getServer(), role.getKey());
@@ -146,8 +170,10 @@ public final class Schooling {
     static void takeAfter(IColony colony, Person child, Person tutor, double chance) {
         if (child.personality() != tutor.personality() && RANDOM.nextDouble() < chance) {
             child.nature = tutor.personality();
-            DynastyService.announce(colony, Component.translatable("message.colonydynasty.takes_after", Texts.person(child), Texts.person(tutor),
-                    Component.translatable("personality.colonydynasty." + child.nature.key())).withStyle(ChatFormatting.GOLD));
+            if (colony != null) {
+                DynastyService.announce(colony, Component.translatable("message.colonydynasty.takes_after", Texts.person(child), Texts.person(tutor),
+                        Component.translatable("personality.colonydynasty." + child.nature.key())).withStyle(ChatFormatting.GOLD));
+            }
         }
     }
 
@@ -205,9 +231,16 @@ public final class Schooling {
 
     /** 스승이 될 만한 사람: 나, 부모, 그 재능이 뛰어난 시민. */
     private static List<Person> tutors(DynastyData data, ServerPlayer player, IColony colony, Person child) {
+        if (colony == null) {
+            return List.of();
+        }
         List<Person> adults = colony.getCitizenManager().getCitizens().stream().filter(c -> !c.isChild()).map(c -> Citizens.person(data, c))
                 .sorted(Comparator.comparing((Person p) -> child.family().noneMatch(p.id::equals)).thenComparingInt(p -> -p.effective(child.youth.lesson))).limit(CANDIDATES).toList();
-        List<Person> found = new ArrayList<>(List.of(SocialService.personOf(data, player)));
+        List<Person> found = new ArrayList<>();
+        // 빙의한 아이 자신은 제 스승이 될 수 없다
+        if (!child.id.equals(SocialService.personOf(data, player).id)) {
+            found.add(SocialService.personOf(data, player));
+        }
         found.addAll(adults);
         return found;
     }
@@ -216,7 +249,7 @@ public final class Schooling {
         return data.state.people().stream().filter(p -> p.alive && p.youth != null && tutor.id.equals(p.youth.tutor)).count();
     }
 
-    static List<Act> acts(DynastyData data, ServerPlayer player, IColony colony, Person child) {
+    public static List<Act> acts(DynastyData data, ServerPlayer player, IColony colony, Person child) {
         List<Act> acts = new ArrayList<>();
         if (child.youth == null) {
             return acts;
@@ -227,6 +260,10 @@ public final class Schooling {
             }
         }
         if (child.youth.lesson != null) {
+            // 빙의한 아이는 스승을 두지 않고 혼자 배울 수 있다
+            if (child.id.equals(SocialService.personOf(data, player).id) && child.youth.tutor != null) {
+                acts.add(Act.of("alone/", null));
+            }
             for (Person tutor : tutors(data, player, colony, child)) {
                 if (!tutor.id.equals(child.youth.tutor)) {
                     acts.add(Act.of((tutor.id.equals(SocialService.personOf(data, player).id) ? "teach/" : "tutor/") + tutor.id, pupils(data, tutor) >= Youth.PUPILS ? Act.why("pupils", Youth.PUPILS) : null,
@@ -267,7 +304,9 @@ public final class Schooling {
         } else if (works) {
             child.gain(aim);
         }
-        DynastyService.announce(colony, Component.translatable("message.colonydynasty.aim_" + (mend ? "mend" : "pass") + (works ? "" : "_failed"), Texts.person(child), Lifestyle.name(aim)).withStyle(works ? ChatFormatting.GOLD : ChatFormatting.GRAY));
+        if (colony != null) {
+            DynastyService.announce(colony, Component.translatable("message.colonydynasty.aim_" + (mend ? "mend" : "pass") + (works ? "" : "_failed"), Texts.person(child), Lifestyle.name(aim)).withStyle(works ? ChatFormatting.GOLD : ChatFormatting.GRAY));
+        }
     }
 
     static Component name(Aptitude aptitude) {
@@ -285,6 +324,11 @@ public final class Schooling {
         if (act.startsWith("pass/") || act.startsWith("mend/")) {
             child.youth.aim = Trait.byKey(value);
             return Result.ok("aim", child.name, Lifestyle.name(child.youth.aim), (int) Math.round(chance(data, child) * 100));
+        }
+        if (act.startsWith("alone/")) {
+            child.youth.tutor = null;
+            child.youth.aim = null;
+            return Result.ok("alone");
         }
         child.youth.tutor = UUID.fromString(value);
         if (child.youth.aim != null && !aims(child, data.state.person(child.youth.tutor)).contains(child.youth.aim)) {

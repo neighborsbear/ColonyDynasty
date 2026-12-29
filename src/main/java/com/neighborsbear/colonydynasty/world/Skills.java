@@ -7,6 +7,7 @@ import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.colony.IColony;
 import com.minecolonies.api.colony.IColonyManager;
 import com.minecolonies.api.entity.citizen.Skill;
+import com.neighborsbear.colonydynasty.platform.ModConfig;
 import com.neighborsbear.colonydynasty.compat.Citizens;
 import com.neighborsbear.colonydynasty.core.Aptitude;
 import com.neighborsbear.colonydynasty.core.Person;
@@ -41,6 +42,19 @@ public final class Skills {
             }
         }
         return person.skills;
+    }
+
+    /** 어린 시절 배운 재능만큼 능력 레벨을 올린다. 처음이면 재능에 맞춰 정하므로 그 값이 이미 배운 것을 담고 있어 더하지 않는다. */
+    public static void grow(Person person) {
+        if (person.skills.isEmpty()) {
+            of(person);
+            return;
+        }
+        for (Skill skill : Skill.values()) {
+            String key = skill.name();
+            int levels = (int) Math.round(person.learned[Aptitude.ofSkill(key).ordinal()] / 5 * ModConfig.rules().birthLevelMultiplier());
+            person.skills.put(key, Math.min(MOST, person.skills.getOrDefault(key, 1.0) + levels));
+        }
     }
 
     /** 시민이던 때의 레벨을 플레이어가 이어받는다. */

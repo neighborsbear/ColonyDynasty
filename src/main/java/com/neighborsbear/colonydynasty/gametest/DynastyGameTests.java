@@ -10,6 +10,7 @@ import com.neighborsbear.colonydynasty.platform.Ids;
 import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
 import net.minecraft.core.registries.BuiltInRegistries;
 import com.neighborsbear.colonydynasty.world.Board;
+import com.neighborsbear.colonydynasty.world.Schooling;
 import com.neighborsbear.colonydynasty.core.Aptitude;
 import com.neighborsbear.colonydynasty.core.Faction;
 import com.neighborsbear.colonydynasty.core.Lines;
@@ -1218,6 +1219,59 @@ public class DynastyGameTests {
             s.ok(Realm.act(s.player, s.colony, id, RealmDeed.BANISH));
             s.check(!Realm.member(s.data, id, s.colony) && !Citizens.canManage(guest, s.colony), "The guest was not banished");
             s.refused(Realm.act(guest, s.colony, id, RealmDeed.GOLD));
+            s.done();
+        });
+    }
+
+    /** 빙의한 아이가 스스로 배운다. 스승을 골라 가르치게 하고, 스승 없이 자라도, 정착지가 없어도 어른이 된다. */
+    @GameTest(template = EMPTY, timeoutTicks = 200, batch = "aChildPlayerLearns")
+    public static void aChildPlayerLearns(GameTestHelper helper) {
+        Scene s = scene(helper);
+        s.ok(PlayerService.found(s.player, "Lion", false, false));
+        Person first = s.data.played(s.player.getUUID());
+        UUID id = UUID.randomUUID();
+        Person next = s.data.state.addChild(id, "Leo Lion", false, genome(70, 1), first, null);
+        next.adult = false;
+        next.colony = Citizens.key(s.colony);
+        ICitizenData child = Citizens.create(s.colony, "Leo Lion", false, true, id);
+        Citizens.spawn(s.colony, child, s.center.offset(2, 0, 2));
+        long total = ModConfig.youthDays() * Life.DAY;
+        helper.runAfterDelay(5, () -> {
+            PlayerService.handOver(s.player, child);
+            s.check(s.data.played(s.player.getUUID()) == next && !next.adult, "The player did not become the child");
+            next.youth = new Youth();
+
+            // 배울 재능을 정하면 스승 버튼이 나오고, 스승을 정하기 전에는 혼자 배우기 버튼이 없다
+            next.youth.lesson = Aptitude.WIT;
+            var offered = Schooling.acts(s.data, s.player, s.colony, next);
+            s.check(offered.stream().anyMatch(a -> a.key().startsWith("lesson/")), "No lesson can be chosen");
+            s.check(offered.stream().anyMatch(a -> a.key().equals("tutor/" + first.id)), "The old body is not offered as a tutor");
+            s.check(offered.stream().noneMatch(a -> a.key().equals("alone/")), "Learning alone is offered without a choice");
+            Board.open(s.player, Board.Tab.YOUTH);
+
+            // 옛 몸을 스승으로 두고 스스로 배우면 배우는 것과 함께 보낸 시간이 늘어난다
+            next.youth.tutor = first.id;
+            s.check(Schooling.acts(s.data, s.player, s.colony, next).stream().anyMatch(a -> a.key().equals("alone/")), "No way to learn alone");
+            double learned = next.learned[Aptitude.WIT.ordinal()];
+            long together = next.youth.together;
+            for (int i = 0; i < 3; i++) {
+                Schooling.self(s.data, next, PlayerService.INTERVAL);
+            }
+            s.check(next.learned[Aptitude.WIT.ordinal()] > learned && next.youth.together > together, "The child learned nothing from the tutor");
+
+            // 버릇을 고치려고 두고 끝까지 자라면 어른이 되고 기록이 남지 않는다
+            next.youth.aim = Trait.LAZY;
+            Schooling.self(s.data, next, total - next.youth.time);
+            s.check(next.adult && next.youth == null && next.epithet != null, "The player did not come of age");
+
+            // 정착지가 없는 아이도 혼자 배워 어른이 된다
+            Person loner = s.data.state.addChild(UUID.randomUUID(), "Lone Lion", false, genome(60, 0), first, null);
+            loner.adult = false;
+            loner.youth = new Youth();
+            loner.youth.lesson = Aptitude.WIT;
+            loner.colony = null;
+            Schooling.self(s.data, loner, total);
+            s.check(loner.adult && loner.youth == null && loner.learned[Aptitude.WIT.ordinal()] > 0, "A child without a settlement did not grow up");
             s.done();
         });
     }
