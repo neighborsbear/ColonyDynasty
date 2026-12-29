@@ -561,8 +561,12 @@ public final class DynastyState {
 
     /** 혼인할 때 느끼는 가까움. 근친계수이고, 핏줄이 달라도 한집에서 자란 남매는 가깝게 느낀다. */
     public double closeness(Person a, Person b) {
-        boolean together = a != b && (a.guardianA != null || b.guardianA != null) && a.family().anyMatch(id -> b.family().anyMatch(id::equals));
-        return Math.max(kinship(a, b), together ? Kin.NEAR : 0);
+        return Math.max(kinship(a, b), siblings(a, b) ? Kin.NEAR : 0);
+    }
+
+    /** 낳거나 키운 부모가 하나라도 같은 형제자매인지. */
+    public boolean siblings(Person a, Person b) {
+        return a != b && a.family().anyMatch(id -> b.family().anyMatch(id::equals));
     }
 
     /** person이 ancestor의 자손인지. */

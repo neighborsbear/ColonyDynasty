@@ -20,6 +20,7 @@ import com.neighborsbear.colonydynasty.core.RealmDeed;
 import com.neighborsbear.colonydynasty.core.Residence;
 import com.neighborsbear.colonydynasty.core.Rivalry;
 import com.neighborsbear.colonydynasty.core.Route;
+import com.neighborsbear.colonydynasty.core.Servant;
 import com.neighborsbear.colonydynasty.core.Story;
 import com.neighborsbear.colonydynasty.core.Tale;
 import com.neighborsbear.colonydynasty.core.Voyage;
@@ -503,13 +504,16 @@ public final class Board {
         House throne = colony == null ? null : data.state.houseOf(Citizens.key(colony));
         if (throne == null) {
             page.header.add(text(colony == null ? "no_colony" : "no_throne_yet"));
+            if (colony != null) {
+                servants(player, page, data, colony);
+            }
             return;
         }
         boolean king = Realm.isKing(player, colony);
         page.header.add(text("overview", throne.name, Texts.rank(throne.rank()), colony.getName()));
         page.header.add(text(throne.anointed != null && data.played(Realm.king(colony)) != null && data.played(Realm.king(colony)).id.equals(throne.anointed) ? "anointed" : "not_anointed"));
         Faction faction = Offices.faction(data, colony);
-        if (page.row("people", text("people").getString(), faction == null ? text("calm") : text("faction_share", Texts.percent(faction.share())),
+        if (page.row("people", text("people"), faction == null ? text("calm") : text("faction_share", Texts.percent(faction.share())),
                 faction == null ? GREEN : faction.share() >= Faction.DEMAND ? RED : GOLD, throne.court != null)) {
             if (faction == null) {
                 page.line("calm");
@@ -530,7 +534,7 @@ public final class Board {
         for (Office office : Office.values()) {
             Person holder = Offices.holder(data, colony, office);
             Component title = Component.translatable("office.colonydynasty." + office.key());
-            if (!page.row(office.key(), title.getString(), holder == null ? text("vacant") : Component.literal(holder.name), holder == null ? GRAY : GREEN, false)) {
+            if (!page.row(office.key(), title, holder == null ? text("vacant") : Component.literal(holder.name), holder == null ? GRAY : GREEN, false)) {
                 continue;
             }
             Component aptitude = Component.translatable("aptitude.colonydynasty." + office.aptitude.key());
@@ -549,10 +553,31 @@ public final class Board {
                         .forEach(p -> page.act(Act.of("seat/" + p.id, null, p.name, p.effective(office.aptitude), aptitude)));
             }
         }
+        servants(player, page, data, colony);
+    }
+
+    /** 급여를 주고 두는 사람들. */
+    private static void servants(ServerPlayer player, Page page, DynastyData data, IColony colony) {
+        for (Servant role : Servant.values()) {
+            List<Person> hired = Servants.hired(data, player, colony, role);
+            Component title = Component.translatable("servant.colonydynasty." + role.key());
+            if (page.row(role.key(), title, hired.isEmpty() ? text("vacant") : Component.literal(String.join(", ", hired.stream().map(p -> p.name).toList())), hired.isEmpty() ? GRAY : GREEN, false)) {
+                page.lines.add(title);
+                page.lines.add(Component.translatable("servant.colonydynasty." + role.key() + ".tip"));
+                page.lines.addAll(Servants.lines(data, player, colony, role));
+                if (!hired.isEmpty()) {
+                    page.tag.put("look", Looks.of(data, player.serverLevel(), Citizens.find(colony, hired.get(0).id)));
+                }
+                Servants.acts(data, player, colony, role).forEach(page::act);
+            }
+        }
     }
 
     private static Result courtAct(ServerPlayer player, IColony colony, String id, String act) {
         DynastyData data = DynastyData.get(player.server);
+        if (Servant.byKey(id) != null) {
+            return Servants.act(data, player, colony, Servant.byKey(id), act);
+        }
         House throne = data.state.houseOf(Citizens.key(colony));
         if (act.equals("feast")) {
             CourtService.pay(player, FEAST);

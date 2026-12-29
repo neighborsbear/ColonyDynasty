@@ -80,7 +80,7 @@ public final class Looks {
         Person person = data.state.person(id);
         CompoundTag look = person != null ? of(data, level, person)
                 : data.looks.computeIfAbsent(id, k -> McaBridge.newLook(level, citizen.isFemale(), null, null));
-        CompoundTag dressed = McaBridge.dress(look, citizen.isFemale(), outfit(citizen));
+        CompoundTag dressed = McaBridge.dress(look, citizen.isFemale(), outfit(person, citizen));
         if (dressed != look) {
             data.looks.put(id, dressed);
             data.setDirty();
@@ -109,9 +109,12 @@ public final class Looks {
         return McaBridge.dress(look == null ? McaBridge.newLook(level, female, null, null) : look, female, outfit);
     }
 
-    private static String outfit(ICitizenData citizen) {
+    private static String outfit(Person person, ICitizenData citizen) {
         if (citizen.isChild()) {
             return "mca:child";
+        }
+        if (person != null && person.service != null) {
+            return McaBridge.OWN + person.service.key();
         }
         String job = citizen.getJob() == null ? "" : citizen.getJob().getJobRegistryEntry().getKey().getPath();
         return OUTFITS.getOrDefault(job, "minecraft:none");

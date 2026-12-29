@@ -303,8 +303,9 @@ public final class DynastyService {
             return Result.fail("already_married", (taken(first, a) ? first : second).getName());
         }
         double kinship = data.state.kinship(a, b);
+        // MineColonies처럼 시민끼리는 형제자매를 맺지 않는다. 플레이어의 청혼은 여기를 지나지 않는다
         double closeness = data.state.closeness(a, b);
-        if (data.state.direct(a, b) || closeness >= ModConfig.kinLimit()) {
+        if (data.state.direct(a, b) || data.state.siblings(a, b) || closeness >= ModConfig.kinLimit()) {
             return Result.fail("too_close", a.name, b.name, Texts.percent(kinship));
         }
         if (matchmaker != null) {

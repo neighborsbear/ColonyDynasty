@@ -37,6 +37,11 @@ public final class Person {
     public UUID guardianB;
     /** 부모가 보육원에 맡겨 두었는지. */
     public boolean nursed;
+    /** 고용인으로 하는 일과 고용한 플레이어. 고용인이 아니면 null. */
+    public Servant service;
+    public UUID master;
+    /** 급여를 못 받은 날. */
+    public int unpaid;
     public UUID house;
     /** 시조가 1대다. 가문이 없으면 0. */
     public int houseGeneration;

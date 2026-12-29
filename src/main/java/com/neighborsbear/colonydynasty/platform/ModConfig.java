@@ -20,7 +20,7 @@ public final class ModConfig {
     private static final ModConfigSpec.DoubleValue LEGACY = number("heredity.legacy", "Aptitude a child gains when both parents have maximum skills.", 8, 0, 100);
     private static final ModConfigSpec.DoubleValue INBREEDING = number("heredity.inbreedingPenalty", "Aptitude lost per 1.0 inbreeding coefficient (siblings are 0.25).", 80, 0, 400);
     private static final ModConfigSpec.DoubleValue KIN_AVERSION = number("heredity.kinAversion", "How much people dislike marriages between relatives. The closer the couple, the more often they refuse, and the more opinion and prestige the marriage costs. 0: nobody minds. Marriages between ancestors and descendants never happen.", 1, 0, 10);
-    private static final ModConfigSpec.DoubleValue KIN_LIMIT = number("heredity.kinLimit", "Marriages at or above this coefficient are impossible. Siblings are 0.25, cousins 0.0625. 1: no limit.", 1, 0, 1);
+    private static final ModConfigSpec.DoubleValue KIN_LIMIT = number("heredity.kinLimit", "Two citizens related at or above this coefficient cannot be married to each other. Cousins are 0.0625. Players are not affected. 1: no limit.", 1, 0, 1);
 
     private static final ModConfigSpec.DoubleValue BIRTH_LEVELS = number("effects.birthLevelMultiplier", "Multiplier for bonus skill levels at birth.", 1, 0, 10);
     private static final ModConfigSpec.DoubleValue LEARNING = number("effects.learningMultiplier", "Multiplier for the experience bonus or penalty of aptitudes, rank and ruler. 0 disables it.", 1, 0, 10);

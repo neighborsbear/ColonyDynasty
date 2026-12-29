@@ -86,7 +86,7 @@ public final class Residents {
         acts.add(Act.of("gift", bond.gifted ? Act.why("gifted") : Act.need(!player.getMainHandItem().isEmpty(), "empty_hand")));
         double kinship = data.state.closeness(me, other);
         int wanted = (other.id.equals(me.betrothed) ? Bond.ENGAGE : Bond.PROPOSE) + Kin.aversion(kinship, ModConfig.kinAversion());
-        if (!data.state.direct(me, other) && kinship < ModConfig.kinLimit()) {
+        if (!data.state.direct(me, other)) {
             acts.add(Act.of("flirt", tired ? Act.why("tired") : Act.need(bond.opinion >= Bond.FLIRT, "opinion", Bond.FLIRT)));
             if (townsman.slot != 0) {
                 acts.add(Act.of("propose", me.partner != null ? Act.why("you_married") : other.partner != null ? Act.why("they_married")
