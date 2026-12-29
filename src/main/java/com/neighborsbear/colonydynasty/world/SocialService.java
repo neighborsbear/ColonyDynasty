@@ -125,8 +125,7 @@ public final class SocialService {
         Component hidden = Component.empty();
         boolean child = citizen.isChild();
         double kinship = data.state.closeness(me, other);
-        boolean direct = data.state.direct(me, other) || kinship >= ModConfig.kinLimit();
-        boolean kin = direct || kinship >= Kin.NEAR;
+        boolean direct = data.state.direct(me, other);
         boolean tired = bond.tired(other.personality());
         boolean engaged = other.id.equals(me.betrothed);
         int aversion = Kin.aversion(kinship, ModConfig.kinAversion());
@@ -137,12 +136,12 @@ public final class SocialService {
             case CHAT, JOKE, STORY, PRAISE -> tired ? why("tired") : null;
             case GIFT -> bond.gifted ? why("gifted") : player.getMainHandItem().isEmpty() ? why("empty_hand") : null;
             case HUG -> tired ? why("tired") : bond.opinion < Bond.HUG ? why("opinion", Bond.HUG) : null;
-            case KISS -> child || kin || !married(me, other) ? hidden : tired ? why("tired") : bond.opinion < Bond.FLIRT ? why("opinion", Bond.FLIRT) : null;
+            case KISS -> child || direct || !married(me, other) ? hidden : tired ? why("tired") : bond.opinion < Bond.FLIRT ? why("opinion", Bond.FLIRT) : null;
             case FOLLOW, STAY -> (deed == Deed.FOLLOW ? Followers.follows(other.id) : Followers.stays(other.id)) ? hidden
                     : citizen.getColony().getRaiderManager().isRaided() ? why("raid")
                     : bond.opinion < Bond.FOLLOW && !Citizens.canManage(player, citizen.getColony()) ? why("opinion", Bond.FOLLOW) : null;
             case RELEASE -> Followers.follows(other.id) || Followers.stays(other.id) ? null : hidden;
-            case FLIRT -> child || kin ? hidden : tired ? why("tired") : bond.opinion < Bond.FLIRT ? why("opinion", Bond.FLIRT) : null;
+            case FLIRT -> child || direct ? hidden : tired ? why("tired") : bond.opinion < Bond.FLIRT ? why("opinion", Bond.FLIRT) : null;
             case PROPOSE -> child || direct || married(me, other) ? hidden
                     : me.partner != null ? why("you_married") : DynastyService.taken(citizen, other) ? why("they_married")
                     : bond.opinion < wanted ? why(aversion > 0 ? "opinion_kin" : "opinion", wanted)

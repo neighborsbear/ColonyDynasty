@@ -16,6 +16,7 @@ import com.neighborsbear.colonydynasty.core.Office;
 import com.neighborsbear.colonydynasty.core.Person;
 import com.neighborsbear.colonydynasty.core.Petition;
 import com.neighborsbear.colonydynasty.core.Rebellion;
+import com.neighborsbear.colonydynasty.core.Servant;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -304,6 +305,11 @@ public class DynastyData extends SavedData {
             tag.putBoolean("nursed", true);
         }
         putId(tag, "guardianB", p.guardianB);
+        if (p.service != null) {
+            tag.putString("service", p.service.key());
+            putId(tag, "master", p.master);
+            tag.putInt("unpaid", p.unpaid);
+        }
         putId(tag, "house", p.house);
         tag.putInt("houseGeneration", p.houseGeneration);
         if (p.colony != null) {
@@ -341,6 +347,9 @@ public class DynastyData extends SavedData {
         p.guardianA = getId(tag, "guardianA");
         p.nursed = tag.getBoolean("nursed");
         p.guardianB = getId(tag, "guardianB");
+        p.service = Servant.byKey(tag.getString("service"));
+        p.master = getId(tag, "master");
+        p.unpaid = tag.getInt("unpaid");
         p.house = getId(tag, "house");
         p.houseGeneration = tag.getInt("houseGeneration");
         p.colony = tag.contains("colony") ? tag.getString("colony") : null;

@@ -303,6 +303,7 @@ public final class PlayerService {
         Adoptions.clear();
         Cradles.clear();
         Nursery.clear();
+        Servants.clear();
         Lands.clear();
         Kingdom.clear();
         Villages.clear();
@@ -340,6 +341,7 @@ public final class PlayerService {
                 Adoptions.tick(data, colony);
                 Cradles.tick(data, colony);
                 Nursery.tick(data, colony);
+                Servants.tick(data, colony);
                 Whims.tick(data, colony);
                 CourtService.tick(data, colony);
                 Realm.tick(data, colony);
@@ -360,6 +362,7 @@ public final class PlayerService {
         if (now % Life.DAY < INTERVAL) {
             Archive.run(data, now, ModConfig.archiveDays());
             Lands.newDay(server);
+            Servants.newDay(server);
             Wanderers.newDay(server);
             Wars.newDay(server);
         }

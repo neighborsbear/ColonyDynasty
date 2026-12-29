@@ -116,7 +116,7 @@ public final class Schooling {
         }
     }
 
-    private static void takeAfter(IColony colony, Person child, Person tutor, double chance) {
+    static void takeAfter(IColony colony, Person child, Person tutor, double chance) {
         if (child.personality() != tutor.personality() && RANDOM.nextDouble() < chance) {
             child.nature = tutor.personality();
             DynastyService.announce(colony, Component.translatable("message.colonydynasty.takes_after", Texts.person(child), Texts.person(tutor),

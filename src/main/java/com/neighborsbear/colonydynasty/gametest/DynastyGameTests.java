@@ -42,6 +42,7 @@ import com.neighborsbear.colonydynasty.core.Heredity;
 import com.neighborsbear.colonydynasty.core.House;
 import com.neighborsbear.colonydynasty.core.Life;
 import com.neighborsbear.colonydynasty.core.Person;
+import com.neighborsbear.colonydynasty.core.Servant;
 import com.neighborsbear.colonydynasty.core.Petition;
 import com.neighborsbear.colonydynasty.core.RealmDeed;
 import com.neighborsbear.colonydynasty.platform.ItemActions;
@@ -643,16 +644,18 @@ public class DynastyGameTests {
         s.check(contract.isEmpty() && a.getPartner() == b && b.getPartner() == a, "The contract did not marry them");
         s.refused(DynastyService.marry(a, s.citizen("Dan Hill", false)));
 
-        // 남매의 혼인은 막지 않지만 거절하기 쉽고, 맺어지면 민심과 위신을 잃는다
+        // 시민끼리는 남매를 맺지 않는다. 먼 친척은 막지 않지만 거절하기도 하고, 맺어지면 민심과 위신을 잃는다
         s.ok(PlayerService.found(s.player, "Lion", false, false));
         Person me = s.data.played(s.player.getUUID());
         s.house().prestige = 500;
         ICitizenData watcher = s.citizen("Wyn Hill", true);
         int refused = 0;
         int wed = 0;
+        ICitizenData uncle = sibling(s, "Uri Lion", false, me);
+        s.refused(DynastyService.marry(uncle, sibling(s, "Una Lion", true, me), s.player));
         for (int i = 0; i < 40; i++) {
             ICitizenData one = sibling(s, "Kin" + i + " Lion", false, me);
-            ICitizenData two = sibling(s, "Sis" + i + " Lion", true, me);
+            ICitizenData two = sibling(s, "Sis" + i + " Lion", true, s.person(uncle));
             int prestige = s.house().prestige;
             int opinion = SocialService.bond(s.data, me, s.person(watcher)).opinion;
             if (DynastyService.marry(one, two, s.player).success()) {
@@ -665,7 +668,7 @@ public class DynastyGameTests {
                 s.check(!DynastyService.marry(one, two, s.player).success(), "They changed their minds within a day");
             }
         }
-        s.check(refused > 3 && wed > 3, "Refused " + refused + ", married " + wed);
+        s.check(refused > 0 && wed > 3, "Refused " + refused + ", married " + wed);
         s.done();
     }
 
@@ -729,6 +732,26 @@ public class DynastyGameTests {
         s.house().prestige = 500;
         SocialService.act(s.player, child, Deed.HEIR);
         s.check(500 - s.house().prestige > mild && s.person(son).feelings.getOrDefault(ivy.id, 0) < 0, "The passed over son did not mind");
+        s.done();
+    }
+
+    /** 고용인의 급여와 일. */
+    @GameTest(template = EMPTY, timeoutTicks = 200, batch = "servants")
+    public static void servants(GameTestHelper helper) {
+        Scene s = scene(helper);
+        s.ok(PlayerService.found(s.player, "Lion", false, false));
+        Person me = s.data.played(s.player.getUUID());
+        Person nurse = s.person(gifted(s, "Ann Reed", true, 80, 0));
+        ICitizenData mine = kid(s, "Ada Lion", me, null);
+        s.data.state.joinHouse(s.person(mine), s.house());
+        nurse.service = Servant.NURSE;
+        nurse.master = s.player.getUUID();
+        Person again = DynastyData.load(s.data.save(new CompoundTag())).state.person(nurse.id);
+        s.check(again.service == Servant.NURSE && nurse.master.equals(again.master), "The service was not saved");
+        s.check(Looks.of(s.data, s.level, Citizens.find(s.colony, nurse.id)).getString("Clothes").equals("colonydynasty:skins/clothing/normal/nurse.png"), "No uniform");
+        PlayerService.tick(s.level.getServer());
+        s.check(Arrays.stream(s.person(mine).learned).sum() > 0, "The nurse taught nothing");
+        s.check(Servant.MAID.wage(80, Personality.WARM) < Servant.MAID.wage(0, Personality.WARM) && Servant.MAID.wage(0, Personality.GREEDY) > Servant.MAID.wage(0, Personality.WARM), "Wages");
         s.done();
     }
 

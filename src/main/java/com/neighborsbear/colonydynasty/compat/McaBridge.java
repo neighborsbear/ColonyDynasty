@@ -23,6 +23,9 @@ public final class McaBridge {
     /** 지금 입은 옷이 어느 직업의 것인지 외형 데이터에 적어 두는 이름. */
     private static final String OUTFIT = "colonydynastyOutfit";
 
+    /** 이 모드가 가진 옷의 앞머리. */
+    public static final String OWN = "colonydynasty:";
+
     private McaBridge() {
     }
 
@@ -82,7 +85,8 @@ public final class McaBridge {
             return look;
         }
         CompoundTag dressed = look.copy();
-        dressed.putString("Clothes", ClothingList.getInstance().getPool(female ? Gender.FEMALE : Gender.MALE, profession).pickOne());
+        dressed.putString("Clothes", profession.startsWith(OWN) ? OWN + "skins/clothing/normal/" + profession.substring(OWN.length()) + ".png"
+                : ClothingList.getInstance().getPool(female ? Gender.FEMALE : Gender.MALE, profession).pickOne());
         dressed.putString(OUTFIT, profession);
         return dressed;
     }
