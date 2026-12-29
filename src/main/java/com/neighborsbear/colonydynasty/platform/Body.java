@@ -22,9 +22,9 @@ public final class Body {
     private Body() {
     }
 
-    /** person이 null이면 보정을 없앤다. */
-    public static void apply(ServerPlayer player, Person person) {
-        double might = strength(person, Aptitude.MIGHT);
+    /** person이 null이면 재능의 보정을 없앤다. trained는 몸을 단련한 정도(0~1)다. */
+    public static void apply(ServerPlayer player, Person person, double trained) {
+        double might = strength(person, Aptitude.MIGHT) + trained;
         double finesse = strength(person, Aptitude.FINESSE);
         set(player, Attributes.MAX_HEALTH, "health", Math.round(might * 5) * 2, AttributeModifier.Operation.ADDITION);
         set(player, Attributes.ATTACK_DAMAGE, "damage", might * 2, AttributeModifier.Operation.ADDITION);
@@ -38,10 +38,14 @@ public final class Body {
 
     /** 타고난 특성과 성격이 몸에 나타난다. 플레이어와 시민이 같이 쓴다. personality가 null이면 성격은 보지 않는다. */
     public static void nature(LivingEntity entity, Set<Trait> traits, Personality personality) {
+        boolean night = !entity.level().isDay();
+        boolean rain = entity.level().isRaining();
         int sturdy = traits.contains(Trait.TOUGH) == traits.contains(Trait.WEAK) ? 0 : traits.contains(Trait.TOUGH) ? 1 : -1;
         set(entity, Attributes.MAX_HEALTH, "trait_health", 6 * sturdy, AttributeModifier.Operation.ADDITION);
-        set(entity, Attributes.ATTACK_DAMAGE, "trait_damage", sturdy, AttributeModifier.Operation.ADDITION);
-        set(entity, Attributes.MOVEMENT_SPEED, "trait_speed", (traits.contains(Trait.ATHLETIC) ? 0.12 : 0) - (personality == Personality.RELAXED ? 0.08 : 0), AttributeModifier.Operation.MULTIPLY_BASE);
+        set(entity, Attributes.ATTACK_DAMAGE, "trait_damage", sturdy - (traits.contains(Trait.COWARD) ? 1 : 0), AttributeModifier.Operation.ADDITION);
+        set(entity, Attributes.MOVEMENT_SPEED, "trait_speed", (traits.contains(Trait.ATHLETIC) ? 0.12 : 0) + (traits.contains(Trait.DILIGENT) ? 0.04 : 0) - (traits.contains(Trait.LAZY) ? 0.06 : 0)
+                + (traits.contains(Trait.NIGHT_OWL) ? night ? 0.1 : -0.05 : 0) + (rain && traits.contains(Trait.RAIN_LOVER) ? 0.08 : 0) - (personality == Personality.RELAXED ? 0.08 : 0), AttributeModifier.Operation.MULTIPLY_BASE);
+        set(entity, Attributes.KNOCKBACK_RESISTANCE, "trait_steady", traits.contains(Trait.STEADFAST) ? 0.3 : 0, AttributeModifier.Operation.ADDITION);
         if (entity.getHealth() > entity.getMaxHealth()) {
             entity.setHealth(entity.getMaxHealth());
         }

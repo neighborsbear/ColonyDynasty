@@ -86,7 +86,7 @@ public final class Residents {
         acts.add(Act.of("gift", bond.gifted ? Act.why("gifted") : Act.need(!player.getMainHandItem().isEmpty(), "empty_hand")));
         double kinship = data.state.closeness(me, other);
         int wanted = (other.id.equals(me.betrothed) ? Bond.ENGAGE : Bond.PROPOSE) + Kin.aversion(kinship, ModConfig.kinAversion());
-        if (!data.state.direct(me, other)) {
+        if (me.adult && other.adult && !data.state.direct(me, other)) {
             acts.add(Act.of("flirt", tired ? Act.why("tired") : Act.need(bond.opinion >= Bond.FLIRT, "opinion", Bond.FLIRT)));
             if (townsman.slot != 0) {
                 // 플레이어는 여럿과 혼인할 수 있다. 상대는 살아 있는 배우자가 있으면 안 된다

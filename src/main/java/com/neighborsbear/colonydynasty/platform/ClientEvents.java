@@ -1,5 +1,10 @@
 package com.neighborsbear.colonydynasty.platform;
 
+import com.neighborsbear.colonydynasty.client.AbilityButton;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraftforge.client.event.ScreenEvent;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.neighborsbear.colonydynasty.client.ClientViews;
 import com.neighborsbear.colonydynasty.client.FolkRenderer;
@@ -36,6 +41,11 @@ final class ClientEvents {
             event.registerEntityRenderer(ModEntities.PACK_LLAMA.get(), context -> new LlamaRenderer(context, ModelLayers.LLAMA));
             event.registerEntityRenderer(ModEntities.THRONE_SEAT.get(), NoopRenderer::new);
             event.registerEntityRenderer(ModEntities.TRADE_SHIP.get(), context -> new BoatRenderer(context, true));
+        });
+        MinecraftForge.EVENT_BUS.addListener((ScreenEvent.Init.Post event) -> {
+            if (event.getScreen() instanceof InventoryScreen || event.getScreen() instanceof CreativeModeInventoryScreen) {
+                event.addListener(new AbilityButton((AbstractContainerScreen<?>) event.getScreen()));
+            }
         });
         MinecraftForge.EVENT_BUS.addListener((TickEvent.ClientTickEvent event) -> {
             while (event.phase == TickEvent.Phase.END && BOARD.consumeClick()) {

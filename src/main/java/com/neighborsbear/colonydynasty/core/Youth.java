@@ -20,6 +20,10 @@ public final class Youth {
     /** 스승과 배우는 재능. 정하지 않았으면 null. */
     public UUID tutor;
     public Aptitude lesson;
+    /** 스승에게서 물려받으려는 특성이나 고치려는 버릇. 없으면 null. */
+    public Trait aim;
+    /** 스승과 함께 보낸 시간(틱). */
+    public long together;
     /** 이미 지나간 일의 수. */
     public int events;
 

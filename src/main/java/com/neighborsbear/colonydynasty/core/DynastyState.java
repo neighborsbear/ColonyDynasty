@@ -1,5 +1,8 @@
 package com.neighborsbear.colonydynasty.core;
 
+import java.util.Random;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -87,25 +90,22 @@ public final class DynastyState {
                 .toList();
     }
 
-    /** level대 위의 조상. 1이 부모다. 기록이 없으면 비어 있다. */
-    public List<Person> ancestors(Person person, int level) {
-        Set<Person> row = new LinkedHashSet<>(List.of(person));
-        for (int i = 0; i < level && !row.isEmpty(); i++) {
-            Set<Person> above = new LinkedHashSet<>();
-            row.forEach(p -> p.parents().map(people::get).filter(Objects::nonNull).forEach(above::add));
-            row = above;
+    /** 혈연, 혼인, 입양으로 이어진 모두. center와 가까운 사람부터 limit명까지 찾고, 태어난 차례로 돌려준다. */
+    public List<Person> kinfolk(Person center, int limit) {
+        Set<Person> found = new LinkedHashSet<>(List.of(center));
+        Deque<Person> queue = new ArrayDeque<>(found);
+        while (!queue.isEmpty()) {
+            Person at = queue.poll();
+            for (Person next : Stream.of(at.family().map(people::get), raisedBy(at.id).stream(), spouses(at).stream()).flatMap(s -> s).filter(Objects::nonNull).toList()) {
+                if (found.size() >= limit) {
+                    return found.stream().sorted(Comparator.comparingLong(p -> p.order)).toList();
+                }
+                if (found.add(next)) {
+                    queue.add(next);
+                }
+            }
         }
-        return List.copyOf(row);
-    }
-
-    /** 순서를 지키며 limit명까지 고른다. 자리가 모자라면 first에 맞는 사람이 먼저다. */
-    public static <T> List<T> pick(List<T> all, int limit, Predicate<T> first) {
-        if (all.size() <= limit) {
-            return all;
-        }
-        Set<T> chosen = new HashSet<>(all.stream().filter(first).limit(limit).toList());
-        all.stream().filter(first.negate()).limit(limit - chosen.size()).forEach(chosen::add);
-        return all.stream().filter(chosen::contains).toList();
+        return found.stream().sorted(Comparator.comparingLong(p -> p.order)).toList();
     }
 
     public long nextOrder() {
@@ -125,6 +125,9 @@ public final class DynastyState {
     public void load(House house) {
         houses.put(house.id, house);
     }
+
+    /** 지금의 게임 시각. */
+    public long now;
 
     public Person addWild(UUID id, String name, boolean female, boolean player, Genome genome) {
         Person person = new Person(id, nextOrder, name, female, player, genome, 0, null, null);
@@ -146,6 +149,10 @@ public final class DynastyState {
         int depth = Math.max(a == null ? 0 : a.depth, b == null ? 0 : b.depth) + 1;
         Person child = new Person(id, nextOrder, name, female, false, genome, depth,
                 a == null ? null : a.id, b == null ? null : b.id);
+        child.born = now;
+        Random random = new Random(id.getMostSignificantBits());
+        child.own = Habits.inherit(a, b, random);
+        child.inheritCharm(a, b, random);
         load(child);
         // 두 부모의 가문이 다르면 첫 번째 부모를 따른다. 통치 왕조를 우선하는 것은 joinHouse가 한다
         Person housed = a != null && a.house != null ? a : b != null && b.house != null ? b : null;
@@ -202,6 +209,14 @@ public final class DynastyState {
         }
         a.partner = b.id;
         b.partner = a.id;
+    }
+
+    /** 배우자 모두. 여럿과 혼인한 사람은 먼저 혼인한 차례로 나온다. 죽은 배우자도 들어 있다. */
+    public List<Person> spouses(Person person) {
+        Set<Person> found = new LinkedHashSet<>();
+        Stream.concat(Stream.ofNullable(person.partner), person.spouses.stream()).map(people::get).filter(Objects::nonNull).forEach(found::add);
+        found.remove(person);
+        return List.copyOf(found);
     }
 
     // ---- 혈연 ----
@@ -430,6 +445,7 @@ public final class DynastyState {
     /** 사람이 죽었다. 통치자였다면 계승 결과를, 아니면 null을 돌려준다. */
     public Succession die(Person person, Rules rules) {
         person.alive = false;
+        person.died = Math.max(1, now);
         person.colony = null;
         Person partner = person(person.partner);
         if (partner != null && person.id.equals(partner.partner)) {
@@ -453,7 +469,7 @@ public final class DynastyState {
         house.ruler = null;
         house.chosenHeir = null;
         // 섭정할 플레이어가 있으면 왕조가 흔들리지 않는다
-        int lost = regent(house) != null ? 0 : (int) Math.round(house.prestige * rules.crisisLoss());
+        int lost = regent(house) != null ? 0 : soften((int) Math.round(house.prestige * rules.crisisLoss()), person, true);
         house.prestige -= lost;
         return new Succession(house, person, null, lost);
     }
@@ -533,8 +549,8 @@ public final class DynastyState {
         // 이어받을 사람을 표시하기 전에 본다. 다른 플레이어의 왕좌는 건드리지 않는다
         Person ruler = house == null ? null : person(house.ruler);
         boolean crowned = ruler != null && (ruler == next || ruler.player);
+        next.traits();
         next.player = true;
-        next.adult = true;
         if (next.colony == null) {
             next.colony = colony;
         }
@@ -578,6 +594,7 @@ public final class DynastyState {
 
     /** 살아 있는 플레이어가 next의 삶으로 옮겨 간다. old는 시민으로 남는다. 불사의 시조는 다스리지 않으므로 왕좌가 빌 수 있다. */
     public void handOver(Person old, Person next, boolean mortal, boolean leads) {
+        next.traits();
         old.player = false;
         old.colony = next.colony;
         next.player = true;
@@ -593,6 +610,17 @@ public final class DynastyState {
         } else if (!mortal && next.id.equals(house.ruler)) {
             house.ruler = null;
         }
+    }
+
+    /** 가문을 대표하는 사람. 통치자가 없으면 섭정이다. 없으면 null. */
+    public Person head(House house) {
+        Person ruler = person(house.ruler);
+        return ruler != null ? ruler : regent(house);
+    }
+
+    /** 가문을 대표하는 사람 덕에 덜 깎이고 남은 손실. */
+    public static int soften(int loss, Person head, boolean scandal) {
+        return head == null || loss <= 0 ? loss : (int) Math.round(loss * (1 - head.shield(scandal)));
     }
 
     /** 위신을 더한다. 작위가 올랐으면 새 작위, 아니면 null. */

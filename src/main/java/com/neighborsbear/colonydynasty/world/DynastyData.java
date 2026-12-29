@@ -1,5 +1,8 @@
 package com.neighborsbear.colonydynasty.world;
 
+import java.util.Objects;
+import java.util.EnumSet;
+import com.neighborsbear.colonydynasty.core.Trait;
 import com.neighborsbear.colonydynasty.core.Aptitude;
 import com.neighborsbear.colonydynasty.core.Youth;
 import com.neighborsbear.colonydynasty.platform.ModConfig;
@@ -75,6 +78,7 @@ public class DynastyData extends SavedData {
     public static DynastyData get(MinecraftServer server) {
         DynastyData data = server.overworld().getDataStorage().computeIfAbsent(DynastyData::load, DynastyData::new, FILE);
         data.state.adoption = ModConfig.adoption();
+        data.state.now = server.overworld().getGameTime();
         return data;
     }
 
@@ -196,6 +200,9 @@ public class DynastyData extends SavedData {
         tag.putLong("g", p.genome.pack());
         tag.putInt("d", p.depth);
         tag.putLong("t", p.died);
+        if (p.born != Person.UNKNOWN) {
+            tag.putLong("w", p.born);
+        }
         if (p.age != 0) {
             tag.putLong("l", p.age);
         }
@@ -228,6 +235,7 @@ public class DynastyData extends SavedData {
         p.archived = true;
         p.adult = !tag.getBoolean("c");
         p.died = tag.getLong("t");
+        p.born = tag.contains("w") ? tag.getLong("w") : Person.UNKNOWN;
         p.age = tag.getLong("l");
         p.epithet = tag.contains("e") ? tag.getString("e") : null;
         getLearned(tag, "k", p);
@@ -270,6 +278,9 @@ public class DynastyData extends SavedData {
         }
         tag.putLong("age", p.age);
         tag.putLong("died", p.died);
+        if (p.born != Person.UNKNOWN) {
+            tag.putLong("born", p.born);
+        }
         tag.putInt("depth", p.depth);
         tag.putIntArray("base", p.genome.baseArray());
         tag.putIntArray("grades", p.genome.gradeArray());
@@ -283,6 +294,25 @@ public class DynastyData extends SavedData {
         if (p.epithet != null) {
             tag.putString("epithet", p.epithet);
         }
+        if (p.own != null) {
+            tag.putString("traits", String.join(",", p.own.stream().map(Trait::key).toList()));
+        }
+        if (!p.habits.isEmpty()) {
+            CompoundTag habits = new CompoundTag();
+            p.habits.forEach((trait, value) -> habits.putDouble(trait.key(), value));
+            tag.put("habits", habits);
+        }
+        if (!p.skills.isEmpty()) {
+            CompoundTag skills = new CompoundTag();
+            p.skills.forEach(skills::putDouble);
+            tag.put("skills", skills);
+        }
+        if (p.charm != 0) {
+            tag.putInt("charm", p.charm);
+        }
+        if (p.influence != 0) {
+            tag.putDouble("influence", p.influence);
+        }
         if (!p.feelings.isEmpty()) {
             CompoundTag feelings = new CompoundTag();
             p.feelings.forEach((id, amount) -> feelings.putInt(id.toString(), amount));
@@ -295,6 +325,10 @@ public class DynastyData extends SavedData {
             putId(youth, "tutor", p.youth.tutor);
             if (p.youth.lesson != null) {
                 youth.putString("lesson", p.youth.lesson.key());
+            }
+            youth.putLong("together", p.youth.together);
+            if (p.youth.aim != null) {
+                youth.putString("aim", p.youth.aim.key());
             }
             tag.put("youth", youth);
         }
@@ -344,9 +378,20 @@ public class DynastyData extends SavedData {
         p.cured = tag.getBoolean("cured");
         p.age = tag.getLong("age");
         p.died = tag.getLong("died");
+        p.born = tag.contains("born") ? tag.getLong("born") : Person.UNKNOWN;
         getLearned(tag, "learned", p);
         p.nature = Personality.byKey(tag.getString("nature"));
         p.epithet = tag.contains("epithet") ? tag.getString("epithet") : null;
+        if (tag.contains("traits")) {
+            p.own = EnumSet.noneOf(Trait.class);
+            Arrays.stream(tag.getString("traits").split(",")).map(Trait::byKey).filter(Objects::nonNull).forEach(p.own::add);
+        }
+        CompoundTag habits = tag.getCompound("habits");
+        habits.getAllKeys().stream().filter(key -> Trait.byKey(key) != null).forEach(key -> p.habits.put(Trait.byKey(key), habits.getDouble(key)));
+        CompoundTag skills = tag.getCompound("skills");
+        skills.getAllKeys().forEach(key -> p.skills.put(key, skills.getDouble(key)));
+        p.charm = tag.getInt("charm");
+        p.influence = tag.getDouble("influence");
         CompoundTag feelings = tag.getCompound("feelings");
         feelings.getAllKeys().forEach(key -> p.feelings.put(UUID.fromString(key), feelings.getInt(key)));
         if (tag.contains("youth")) {
@@ -356,6 +401,8 @@ public class DynastyData extends SavedData {
             p.youth.events = youth.getInt("events");
             p.youth.tutor = getId(youth, "tutor");
             p.youth.lesson = Aptitude.byKey(youth.getString("lesson"));
+            p.youth.together = youth.getLong("together");
+            p.youth.aim = Trait.byKey(youth.getString("aim"));
         }
         p.partner = getId(tag, "partner");
         for (Tag entry : tag.getList("spouses", Tag.TAG_COMPOUND)) {

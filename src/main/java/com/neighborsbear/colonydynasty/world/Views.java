@@ -1,5 +1,10 @@
 package com.neighborsbear.colonydynasty.world;
 
+import com.neighborsbear.colonydynasty.core.Trait;
+import net.minecraft.nbt.Tag;
+import net.minecraft.nbt.NbtUtils;
+import java.util.HashMap;
+import java.util.Map;
 import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.colony.IColony;
 import com.minecolonies.api.colony.IColonyManager;
@@ -36,8 +41,10 @@ import java.util.stream.Stream;
 
 /** 화면에 보여 줄 내용을 만들어 보내고, 화면에서 온 요청을 처리한다. */
 public final class Views {
-    /** 가계도에서 한 줄에 보내는 최대 인원. */
-    private static final int ROW = 12;
+    /** 가계도 한 장에 보내는 최대 인원. 더 이어지면 가까운 사람부터 보낸다. */
+    private static final int KIN = 1000;
+    /** 한 번에 보내는 얼굴의 수. */
+    private static final int FACES = 40;
     private static final double LOOK_RANGE = 256;
 
     private Views() {
@@ -80,12 +87,7 @@ public final class Views {
                     openTree(player, person);
                 }
             }
-            case "ancestors" -> {
-                Person person = tag.hasUUID("person") ? DynastyData.get(player.server).state.person(tag.getUUID("person")) : null;
-                if (person != null) {
-                    sendAncestors(player, person, tag.getInt("level"));
-                }
-            }
+            case "faces" -> sendFaces(player, tag.getList("people", Tag.TAG_INT_ARRAY));
             case "found" -> {
                 Result result = PlayerService.found(player, tag.getString("name"), tag.getBoolean("female"), tag.getBoolean("mortal"));
                 player.sendSystemMessage(result.message());
@@ -175,19 +177,17 @@ public final class Views {
         }
         double mood = SocialService.mood(citizen);
         lines.add(Component.translatable("text.colonydynasty.mood", Component.translatable("mood.colonydynasty." + (mood >= 7 ? "good" : mood >= 4 ? "fine" : "bad"))));
-        if (bond.opinion >= Bond.CONFIDE) {
+        // 정직한 사람은 속마음을 숨기지 못한다
+        if (bond.opinion >= Bond.CONFIDE || person.has(Trait.HONEST)) {
             lines.add(Component.translatable("text.colonydynasty.gifts",
                     Component.translatable("gift.colonydynasty." + Gift.favorite(person.id).key()).withStyle(ChatFormatting.DARK_GREEN),
                     Component.translatable("gift.colonydynasty." + Gift.disliked(person.id).key()).withStyle(ChatFormatting.DARK_RED)));
         }
-        lines.add(Component.translatable("text.colonydynasty.sex", Component.translatable(person.female ? "text.colonydynasty.female" : "text.colonydynasty.male")));
-        if (!citizen.isChild()) {
-            lines.add(Component.translatable("text.colonydynasty.age", person.age / Life.DAY,
-                    Component.translatable("text.colonydynasty." + (Life.elder(person, ModConfig.citizenDays(), ModConfig.lifeSpread()) ? "elder" : "adult"))));
-        }
         lines.addAll(Whims.circle(data, citizen.getColony(), person));
         List<Component> profile = Texts.profile(data.state, person);
-        lines.addAll(profile.subList(1, profile.size()));
+        // 성별과 나이는 맨 위에 둔다
+        lines.add(0, profile.get(1));
+        lines.addAll(profile.subList(2, profile.size()));
         tag.put("lines", write(lines));
 
         ListTag deeds = new ListTag();
@@ -273,65 +273,52 @@ public final class Views {
             List<Component> lines = colony == null ? List.of() : Texts.overview(colony, state, house);
             tag.put("header", write(lines.subList(0, Math.min(5, lines.size()))));
         }
-        List<Person> parents = center.parents().map(state::person).filter(p -> p != null).toList();
-        List<Person> siblings = parents.stream().flatMap(p -> state.childrenOf(p.id).stream()).distinct().filter(p -> p != center).toList();
-        List<Person> children = state.childrenOf(center.id);
-        // 이혼하거나 사별했어도 아이의 다른 부모는 배우자 자리에 보여 준다. 플레이어끼리의 배우자도 함께 보여 준다
-        List<Person> partners = Stream.concat(Stream.concat(Stream.ofNullable(state.person(center.partner)),
-                center.spouses.stream().map(state::person).filter(p -> p != null)),
-                children.stream().flatMap(Person::parents).map(state::person).filter(p -> p != null && p != center)).distinct().toList();
-        row(player, data, tag, "grandparents", parents.stream().flatMap(Person::parents).map(state::person).filter(p -> p != null).distinct().toList());
-        row(player, data, tag, "parents", parents);
-        row(player, data, tag, "siblings", siblings);
-        row(player, data, tag, "self", List.of(center));
-        row(player, data, tag, "partners", partners);
-        row(player, data, tag, "children", children);
-        row(player, data, tag, "grandchildren", children.stream().flatMap(p -> state.childrenOf(p.id).stream()).distinct().toList());
-        tag.putBoolean("above", !state.ancestors(center, 3).isEmpty());
-        Net.toPlayer(player, tag);
-    }
-
-    /** 가계도를 위로 올릴 때 한 세대씩 보낸다. */
-    private static void sendAncestors(ServerPlayer player, Person center, int level) {
-        DynastyData data = DynastyData.get(player.server);
-        List<Person> all = data.state.ancestors(center, level);
-        // 자리가 모자라도 가문의 핏줄은 남겨서 시조까지 이어지게 한다
-        List<Person> shown = DynastyState.pick(all, ROW, p -> p.house != null && p.house.equals(center.house));
-        CompoundTag tag = message("ancestors");
-        tag.putUUID("center", center.id);
-        tag.putInt("level", level);
-        row(player, data, tag, "row", shown);
-        tag.putInt("rowMore", all.size() - shown.size());
-        tag.putBoolean("above", !data.state.ancestors(center, level + 1).isEmpty());
-        Net.toPlayer(player, tag);
-    }
-
-    private static void row(ServerPlayer player, DynastyData data, CompoundTag tag, String name, List<Person> people) {
-        ListTag list = new ListTag();
-        for (Person person : people.subList(0, Math.min(ROW, people.size()))) {
-            House house = data.state.house(person.house);
+        List<Person> family = state.kinfolk(center, KIN);
+        Map<UUID, Integer> index = new HashMap<>();
+        family.forEach(person -> index.put(person.id, index.size()));
+        ListTag people = new ListTag();
+        for (Person person : family) {
+            House own = state.house(person.house);
             CompoundTag node = new CompoundTag();
             node.putUUID("id", person.id);
             node.putString("name", person.name);
             node.putBoolean("female", person.female);
             node.putBoolean("alive", person.alive);
-            node.putBoolean("child", !person.adult);
             node.putBoolean("player", person.player);
-            node.putBoolean("ruler", house != null && person.id.equals(house.ruler));
+            node.putBoolean("ruler", own != null && person.id.equals(own.ruler));
             node.putInt("generation", person.houseGeneration);
-            node.put("look", Looks.of(data, player.serverLevel(), person));
-            node.put("lines", write(Texts.profile(data.state, person)));
-            if (person.parentA != null) {
-                node.putUUID("parentA", person.parentA);
-            }
-            if (person.parentB != null) {
-                node.putUUID("parentB", person.parentB);
-            }
-            node.putString("house", person.house == null ? "" : person.house.toString());
-            list.add(node);
+            node.putIntArray("parents", known(index, person.parents()));
+            node.putIntArray("guardians", known(index, person.guardians().filter(id -> person.parents().noneMatch(id::equals))));
+            node.putIntArray("partners", known(index, state.spouses(person).stream().map(p -> p.id)));
+            people.add(node);
         }
-        tag.put(name, list);
-        tag.putInt(name + "More", people.size() - list.size());
+        tag.put("people", people);
+        tag.putInt("more", family.size() < KIN ? 0 : KIN);
+        Net.toPlayer(player, tag);
+    }
+
+    private static int[] known(Map<UUID, Integer> index, Stream<UUID> people) {
+        return people.filter(index::containsKey).mapToInt(index::get).toArray();
+    }
+
+    /** 가계도에서 지금 보이는 사람들의 얼굴과 설명. */
+    private static void sendFaces(ServerPlayer player, ListTag asked) {
+        DynastyData data = DynastyData.get(player.server);
+        ListTag faces = new ListTag();
+        for (int i = 0; i < Math.min(FACES, asked.size()); i++) {
+            Person person = data.state.person(NbtUtils.loadUUID(asked.get(i)));
+            if (person != null) {
+                CompoundTag face = new CompoundTag();
+                face.putUUID("id", person.id);
+                face.putBoolean("child", !person.adult);
+                face.put("look", Looks.of(data, player.serverLevel(), person));
+                face.put("lines", write(Texts.profile(data.state, person)));
+                faces.add(face);
+            }
+        }
+        CompoundTag tag = message("faces");
+        tag.put("faces", faces);
+        Net.toPlayer(player, tag);
     }
 
     // ---- 왕조 창건 화면 ----

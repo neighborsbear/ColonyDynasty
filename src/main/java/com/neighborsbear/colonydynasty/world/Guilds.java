@@ -229,6 +229,9 @@ public final class Guilds {
                 Map<Land, Residence.Place> called = new HashMap<>();
                 WorldData.get(player.server).lands.values().stream().filter(l -> l.relations.containsKey(player.getUUID())).forEach(l -> called.put(l, called(player, l)));
                 int gained = me.tell();
+                DynastyData dynasty = DynastyData.get(player.server);
+                SocialService.personOf(dynasty, player).impress(Math.min(8, gained / 6.0));
+                dynasty.setDirty();
                 called.forEach((land, place) -> invite(player, land, place));
                 return me.renown() == before ? Result.ok("reported", gained) : Result.ok("renown", gained, Component.translatable("renown.colonydynasty." + me.renown().key()));
             }

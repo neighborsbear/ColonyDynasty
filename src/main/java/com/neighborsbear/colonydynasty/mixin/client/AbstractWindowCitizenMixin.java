@@ -16,7 +16,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** 시민 창의 왼쪽 맨 위에 대화 탭을 더한다. */
+/** 시민 창의 왼쪽 맨 위에 대화 탭을 더하고, 가족 탭을 이 모드의 가계도로 바꾼다. */
 @Mixin(value = AbstractWindowCitizen.class, remap = false)
 public abstract class AbstractWindowCitizenMixin extends AbstractWindowSkeleton {
     private AbstractWindowCitizenMixin(ResourceLocation resource) {
@@ -35,6 +35,9 @@ public abstract class AbstractWindowCitizenMixin extends AbstractWindowSkeleton 
         addChild(icon, 1);
         registerButton("colonydynastyTab", () -> ClientViews.askCitizen(citizen.getColonyId(), citizen.getId()));
         registerButton("colonydynastyIcon", () -> ClientViews.askCitizen(citizen.getColonyId(), citizen.getId()));
+        // 가족 탭은 이 모드의 가계도를 연다
+        registerButton("familyTab", () -> ClientViews.askFamily(citizen.getColonyId(), citizen.getId()));
+        registerButton("familyIcon", () -> ClientViews.askFamily(citizen.getColonyId(), citizen.getId()));
         PaneBuilders.tooltipBuilder().hoverPane(icon).build().setText(Component.translatable("gui.colonydynasty.talk"));
     }
 

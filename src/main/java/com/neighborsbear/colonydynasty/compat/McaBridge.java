@@ -1,5 +1,7 @@
 package com.neighborsbear.colonydynasty.compat;
 
+import forge.net.conczin.mca.entity.ai.relationship.AgeState;
+import forge.net.conczin.mca.Config;
 import forge.net.conczin.mca.block.TombstoneBlock;
 import forge.net.conczin.mca.entity.EntitiesMCA;
 import forge.net.conczin.mca.entity.VillagerEntityMCA;
@@ -136,11 +138,41 @@ public final class McaBridge {
         return look != null && Genetics.readGender(look) == Gender.FEMALE;
     }
 
-    /** 플레이어를 이 외형으로 보이게 한다. */
-    public static void wear(ServerPlayer player, CompoundTag look) {
+    /** MCA가 마을에 들어가거나 가족이 생길 때마다 주는 책을 끈다. */
+    public static void keepBooks(boolean give) {
+        Config.getInstance().giveAdvancementBooks = give;
+    }
+
+    /** 자란 정도에 맞는 MCA의 나이. */
+    private static int age(int stage) {
+        return switch (stage) {
+            case 1 -> AgeState.BABY.toAge();
+            case 2 -> AgeState.CHILD.toAge();
+            case 3 -> AgeState.TEEN.toAge();
+            default -> 0;
+        };
+    }
+
+    /** 플레이어가 MCA의 모습이고 자란 정도에 맞게 보이는지. */
+    public static boolean shown(ServerPlayer player, int stage) {
+        PlayerSaveData data = PlayerSaveData.get(player);
+        if (!data.isEntityDataSet()) {
+            return false;
+        }
+        CompoundTag look = data.getEntityData();
+        return look.getInt("PlayerModel") == 0 && look.getInt("Age") == age(stage);
+    }
+
+    /** 플레이어를 이 외형으로 보이게 한다. look이 null이면 지금 외형을 그대로 쓴다. stage는 자란 정도다. */
+    public static void wear(ServerPlayer player, CompoundTag look, int stage) {
         PlayerSaveData data = PlayerSaveData.get(player);
         CompoundTag merged = data.getEntityData();
-        merged.merge(look);
+        if (look != null) {
+            // 앞서 살던 사람의 특성이 남지 않게 한다
+            merged.remove("Traits");
+            merged.merge(look);
+        }
+        merged.putInt("Age", age(stage));
         merged.putInt("PlayerModel", 0);
         data.setEntityData(merged);
         data.setEntityDataSet(true);

@@ -1,5 +1,7 @@
 package com.neighborsbear.colonydynasty.world;
 
+import com.minecolonies.api.entity.citizen.Skill;
+import com.neighborsbear.colonydynasty.core.Aptitude;
 import com.neighborsbear.colonydynasty.core.Haul;
 import com.neighborsbear.colonydynasty.core.Land;
 import com.neighborsbear.colonydynasty.core.Relation;
@@ -91,7 +93,7 @@ public final class Market {
         if (stock == null || stock.day != day || !stock.tender.equals(tender)) {
             // 발전한 마을일수록 높은 단계의 물건을 판다
             int level = Math.max(1, Math.min(5, 1 + (int) (land.growth / 20)));
-            stock = new Stock(day, tender, townsman.job == Folk.TRADER ? goods(player.server, land, tender) : craft(townsman, level, land.seed + townsman.slot, tender));
+            stock = new Stock(day, tender, townsman.job == Folk.TRADER ? goods(player, land, tender) : craft(townsman, level, land.seed + townsman.slot, tender));
             // 재고는 저장되어 있다. 월드에 다시 들어오거나 화폐를 바꿔도 새로 차지 않는다
             int[] sold = land.soldDay == day ? land.sold.get(townsman.slot) : null;
             for (int i = 0; sold != null && i < Math.min(sold.length, stock.deals.size()); i++) {
@@ -104,7 +106,10 @@ public final class Market {
     }
 
     /** 특산품은 싸게 팔고, 모자란 물건은 비싸게 산다. 사는 값은 가장 가까운 산지가 멀수록 비싸다. */
-    private static List<Deal> goods(MinecraftServer server, Land land, Money.Tender tender) {
+    private static List<Deal> goods(ServerPlayer player, Land land, Money.Tender tender) {
+        MinecraftServer server = player.server;
+        // 기지가 뛰어난 사람은 가져온 물건을 더 받고 판다
+        double skill = 1 + 0.15 * Skills.merit(player, Aptitude.WIT);
         List<Deal> deals = new ArrayList<>();
         for (Goods.Specialty good : Goods.made(server, land)) {
             long price = tender.money().charge(good.value() * Money.GOLD);
@@ -116,7 +121,7 @@ public final class Market {
         boolean lack = true;
         for (Goods.Specialty good : Goods.wanted(server, land)) {
             double source = Goods.source(server, land, good);
-            long pays = tender.money().pays(Goods.price(server, land, good, lack) * Money.GOLD);
+            long pays = tender.money().pays(Goods.price(server, land, good, lack) * Money.GOLD * skill);
             // 돈으로 쓰는 물건을 그 값보다 비싸게 사들이지도 않는다
             if (pays > 0 && (worth(good.lot()) == 0 || pays <= worth(good.lot()))) {
                 deals.add(new Deal(List.of(good.lot().copy()), 0, ItemStack.EMPTY, pays, source == Haul.UNKNOWN ? -1 : (int) source, lack ? 12 : 4));
@@ -274,6 +279,7 @@ public final class Market {
 
     private static void close(ServerPlayer player, Land land, Deal deal, Money.Tender tender) {
         Money.take(player, deal.price, tender);
+        Skills.practice(player, Skill.Adaptability, 6);
         for (ItemStack want : deal.wants) {
             int left = want.getCount();
             for (ItemStack stack : player.getInventory().items) {

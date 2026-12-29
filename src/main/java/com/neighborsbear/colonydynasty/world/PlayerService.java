@@ -1,5 +1,7 @@
 package com.neighborsbear.colonydynasty.world;
 
+import com.neighborsbear.colonydynasty.core.Adventurer;
+import net.minecraft.nbt.CompoundTag;
 import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.colony.IColony;
 import com.minecolonies.api.colony.IColonyManager;
@@ -36,6 +38,8 @@ public final class PlayerService {
     /** 나이와 출산을 확인하는 간격(틱). */
     public static final int INTERVAL = 100;
     public static final int MAX_NAME = 32;
+    /** 처음 들어온 플레이어가 MCA의 모습을 고를 때까지 기다리는 틱. */
+    private static final int CHOOSING = 600;
 
     private PlayerService() {
     }
@@ -123,8 +127,8 @@ public final class PlayerService {
         DynastyData data = DynastyData.get(player.server);
         Role role = data.roles.get(player.getUUID());
         Person person = data.played(player.getUUID());
-        Body.apply(player, role != null && role.mortal ? person : null);
-        Body.nature(player, role != null && role.mortal ? Looks.traits(data, person) : Set.of(), null);
+        Body.apply(player, role != null && role.mortal ? person : null, person == null ? 0 : Skills.trained(person, Aptitude.MIGHT));
+        Body.nature(player, role == null ? Set.of() : role.mortal ? Looks.traits(data, person) : person.traits(), null);
         player.refreshDisplayName();
         player.refreshTabListName();
         Views.sendRole(player);
@@ -200,7 +204,7 @@ public final class PlayerService {
         if (citizen != null) {
             replace(player, data, colony, citizen);
         } else {
-            McaBridge.wear(player, Looks.of(data, level, now));
+            McaBridge.wear(player, Looks.of(data, level, now), stage(now));
         }
         refresh(player);
         player.setHealth(player.getMaxHealth());
@@ -216,7 +220,8 @@ public final class PlayerService {
     private static void replace(ServerPlayer player, DynastyData data, IColony colony, ICitizenData citizen) {
         ServerLevel home = DynastyService.level(colony);
         BlockPos pos = citizen.getEntity().map(LivingEntity::blockPosition).orElse(citizen.getLastPosition());
-        McaBridge.wear(player, Looks.of(data, home, citizen));
+        McaBridge.wear(player, Looks.of(data, home, citizen), stage(Citizens.person(data, citizen)));
+        Skills.take(Citizens.person(data, citizen), citizen);
         Citizens.remove(citizen, home, pos);
         player.stopRiding();
         player.teleportTo(home, pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, player.getYRot(), 0);
@@ -238,7 +243,7 @@ public final class PlayerService {
         BlockPos place = player.blockPosition();
         // 시민 id가 재사용되므로 자손을 빼기 전에 만든다
         ICitizenData left = Citizens.create(colony, old.name, old.female, false, old.id);
-        DynastyService.addBirthLevels(left, old, data.state, house, ModConfig.rules());
+        Skills.give(old, left);
         ICitizenData partner = Citizens.find(colony, old.partner);
         if (partner != null) {
             left.setPartner(partner.getId());
@@ -254,13 +259,6 @@ public final class PlayerService {
         role.person = next.id;
         role.nextChild = 0;
         role.dead = false;
-        if (!next.adult) {
-            // 아이로 빙의하면 자기 교육이 시작되고, 외형은 플레이어의 MCA 외형을 쓴다
-            if (next.youth == null) {
-                next.youth = new Youth();
-            }
-            Looks.adopt(data, player, next);
-        }
         data.setDirty();
         replace(player, data, colony, citizen);
         Citizens.spawn(colony, left, place);
@@ -321,6 +319,8 @@ public final class PlayerService {
     public static void clear() {
         Followers.clear();
         Whims.clear();
+        Skills.clear();
+        Lifestyle.clear();
         Adoptions.clear();
         Cradles.clear();
         Nursery.clear();
@@ -342,23 +342,32 @@ public final class PlayerService {
     /** INTERVAL마다 부른다. */
     public static void tick(MinecraftServer server) {
         DynastyData data = DynastyData.get(server);
+        Skills.tick(data);
+        Lifestyle.tick(data, server);
         for (ServerPlayer player : List.copyOf(server.getPlayerList().getPlayers())) {
             Role role = data.roles.get(player.getUUID());
             Person person = data.played(player.getUUID());
-            if (role == null || person == null || !role.mortal || !player.isAlive()) {
+            show(data, player, person);
+            if (person != null) {
+                person.renown = Guilds.renown(player).ordinal() / (Adventurer.Renown.values().length - 1.0);
+                // 낮밤과 날씨에 따라 달라지는 특성이 있다
+                Body.nature(player, role.mortal ? Looks.traits(data, person) : person.traits(), null);
+            }
+            if (role == null || person == null || !player.isAlive()) {
+                continue;
+            }
+            if (!person.adult) {
+                // 어린 플레이어는 수명이 있든 없든 자란다
+                childhood(data, player, person);
+                continue;
+            }
+            if (!role.mortal) {
                 continue;
             }
             if (Life.grow(person, ModConfig.playerDays(), ModConfig.lifeSpread(), INTERVAL)) {
                 player.sendSystemMessage(Component.translatable("message.colonydynasty.you_are_old").withStyle(ChatFormatting.GRAY));
             }
             data.setDirty();
-            // 빙의한 아이는 스스로 배우며 자란다. 업데이트 전에 빙의한 아이도 여기서 시작한다
-            if (!person.adult && person.youth == null) {
-                person.youth = new Youth();
-            }
-            if (person.youth != null) {
-                Schooling.self(data, person, INTERVAL);
-            }
             if (Life.over(person, ModConfig.playerDays(), ModConfig.lifeSpread())) {
                 succeed(player);
             }
@@ -393,6 +402,7 @@ public final class PlayerService {
         if (now % Life.DAY < INTERVAL) {
             Archive.run(data, now, ModConfig.archiveDays());
             Lands.newDay(server);
+            Lifestyle.newDay(data);
             Servants.newDay(server);
             Wanderers.newDay(server);
             Wars.newDay(server);
@@ -407,35 +417,69 @@ public final class PlayerService {
         }
     }
 
-    /** 정착지 밖의 아이, 곧 플레이어끼리 낳은 아이가 자란다. */
-    private static void growOutside(DynastyData data) {
-        int days = ModConfig.citizenDays();
-        if (days <= 0) {
+    /** 자란 정도: 0은 어른, 1은 아기, 2와 3은 배우는 아이. */
+    static int stage(Person person) {
+        return person.stage(Math.max(1, ModConfig.youthDays()) * Life.DAY);
+    }
+
+    /** 플레이어를 늘 MCA의 모습으로 보이게 하고, 아이면 자란 만큼 작게 보이게 한다. */
+    private static void show(DynastyData data, ServerPlayer player, Person person) {
+        int stage = person == null ? 0 : stage(person);
+        if (McaBridge.shown(player, stage)) {
             return;
         }
+        CompoundTag look = null;
+        if (McaBridge.playerLook(player) == null) {
+            if (player.tickCount < CHOOSING) {
+                return; // MCA의 첫 화면에서 모습을 고를 틈을 준다
+            }
+            look = person != null ? Looks.of(data, player.serverLevel(), person) : McaBridge.newLook(player.serverLevel(), false, null, null);
+        }
+        McaBridge.wear(player, look, stage);
+    }
+
+    /** 아이인 플레이어의 하루하루. 아기로 하루를 지내고, 스스로 배우다가 어른이 된다. */
+    private static void childhood(DynastyData data, ServerPlayer player, Person person) {
+        data.setDirty();
+        if (person.youth == null) {
+            if (person.days(data.state.now) < 1) {
+                return;
+            }
+            person.youth = new Youth();
+        }
+        Schooling.self(data, person, INTERVAL);
+        if (person.adult) {
+            SocialService.grownUp(data, person);
+            CompoundTag grown = Looks.dress(player.serverLevel(), Looks.of(data, player.serverLevel(), person), person.female, "minecraft:none");
+            data.looks.put(person.id, grown);
+            McaBridge.wear(player, grown, 0);
+            refresh(player);
+            Body.title(player, Component.literal(person.name), Component.translatable("message.colonydynasty.you_grew_up", Texts.epithet(person.epithet)));
+        }
+    }
+
+    /** 정착지 밖의 아이, 곧 플레이어끼리 낳은 아이가 자란다. */
+    private static void growOutside(DynastyData data) {
         for (Person person : List.copyOf(data.state.people())) {
-            if (person.alive && !person.adult && person.colony == null && Life.grow(person, days, ModConfig.lifeSpread(), INTERVAL)) {
+            if (person.alive && !person.adult && !person.player && person.colony == null && person.days(data.state.now) > ModConfig.youthDays()) {
                 person.adult = true;
                 data.setDirty();
             }
         }
     }
 
-    /** 왕조 사람과 그 배우자가 나이를 먹는다. */
-    /** 자란 아이를 어른으로 표시한다. 약혼한 상대가 있었으면 그 자리에서 혼인하고 알린다. */
+    /** 자란 아이를 어른으로 표시한다. */
     private static void growUp(DynastyData data, IColony colony) {
         for (ICitizenData citizen : List.copyOf(colony.getCitizenManager().getCitizens())) {
             Person person = data.state.person(((PersonHolder) citizen).colonydynasty$getPerson());
             if (person == null || person.adult || citizen.isChild()) {
                 continue;
             }
-            Person spouse = SocialService.grownUp(data, person);
-            if (spouse != null) {
-                DynastyService.announce(colony, Component.translatable("message.colonydynasty.married", Texts.person(person), Texts.person(spouse)).withStyle(ChatFormatting.LIGHT_PURPLE));
-            }
+            SocialService.grownUp(data, person);
         }
     }
 
+    /** 왕조 사람과 그 배우자가 나이를 먹는다. */
     private static void age(DynastyData data, IColony colony) {
         int days = ModConfig.citizenDays();
         if (days <= 0) {

@@ -1,5 +1,8 @@
 package com.neighborsbear.colonydynasty.world;
 
+import com.neighborsbear.colonydynasty.core.Faction;
+import com.neighborsbear.colonydynasty.core.Habits;
+import com.neighborsbear.colonydynasty.core.Trait;
 import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.colony.IColony;
 import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
@@ -126,6 +129,7 @@ public final class Schooling {
         Youth youth = child.youth;
         long day = youth.time / Life.DAY;
         youth.time += ticks;
+        youth.together += tutor == null ? 0 : ticks;
         if (tutor == null || youth.lesson == null) {
             return;
         }
@@ -175,6 +179,7 @@ public final class Schooling {
 
     /** 어른이 되었다. 배운 재능만큼 능력 레벨이 오르고 별명을 얻는다. */
     static void comeOfAge(ICitizenData citizen, Person person) {
+        inherit(DynastyService.data(citizen.getColony()), citizen.getColony(), person);
         for (Skill skill : Skill.values()) {
             double learned = person.learned[Aptitude.ofSkill(skill.name()).ordinal()];
             citizen.getCitizenSkillHandler().incrementLevel(skill, (int) Math.round(learned / 5 * ModConfig.rules().birthLevelMultiplier()));
@@ -229,7 +234,40 @@ public final class Schooling {
                 }
             }
         }
+        for (Trait trait : aims(child, data.state.person(child.youth.tutor))) {
+            if (trait != child.youth.aim) {
+                acts.add(Act.of((child.has(trait) ? "mend/" : "pass/") + trait.key(), null, Lifestyle.name(trait), (int) Math.round(chance(data, child) * 100)));
+            }
+        }
         return acts;
+    }
+
+    /** 스승이 물려줄 수 있는 버릇과, 고칠 수 있는 아이의 나쁜 버릇. 몸으로 타고나는 것은 가르칠 수 없다. */
+    private static List<Trait> aims(Person child, Person tutor) {
+        return tutor == null ? List.of() : Trait.HABITS.stream().filter(trait -> child.has(trait) ? trait.worth < 0 : tutor.has(trait)).toList();
+    }
+
+    /** 어른이 될 때 고른 특성을 물려받거나 버릇을 고칠 확률. 스승과 친하고 오래 함께 지낼수록 높다. */
+    static double chance(DynastyData data, Person child) {
+        Person tutor = data.state.person(child.youth.tutor);
+        int opinion = tutor == null ? 0 : tutor.player ? SocialService.opinion(data, tutor, child) : Faction.affinity(child, tutor);
+        return Habits.teach(opinion, child.youth.together / (double) (Math.max(1, ModConfig.youthDays()) * Life.DAY));
+    }
+
+    /** 배우던 특성을 물려받거나 버릇을 고친다. */
+    private static void inherit(DynastyData data, IColony colony, Person child) {
+        Trait aim = child.youth == null ? null : child.youth.aim;
+        if (aim == null || data == null) {
+            return;
+        }
+        boolean mend = child.has(aim);
+        boolean works = RANDOM.nextDouble() < chance(data, child);
+        if (works && mend) {
+            child.lose(aim);
+        } else if (works) {
+            child.gain(aim);
+        }
+        DynastyService.announce(colony, Component.translatable("message.colonydynasty.aim_" + (mend ? "mend" : "pass") + (works ? "" : "_failed"), Texts.person(child), Lifestyle.name(aim)).withStyle(works ? ChatFormatting.GOLD : ChatFormatting.GRAY));
     }
 
     static Component name(Aptitude aptitude) {
@@ -244,7 +282,14 @@ public final class Schooling {
             child.youth.lesson = Aptitude.byKey(value);
             return Result.ok("lesson", child.name, name(child.youth.lesson));
         }
+        if (act.startsWith("pass/") || act.startsWith("mend/")) {
+            child.youth.aim = Trait.byKey(value);
+            return Result.ok("aim", child.name, Lifestyle.name(child.youth.aim), (int) Math.round(chance(data, child) * 100));
+        }
         child.youth.tutor = UUID.fromString(value);
+        if (child.youth.aim != null && !aims(child, data.state.person(child.youth.tutor)).contains(child.youth.aim)) {
+            child.youth.aim = null;
+        }
         return Result.ok("tutor", child.name, data.state.person(child.youth.tutor).name);
     }
 }

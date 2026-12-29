@@ -1,5 +1,10 @@
 package com.neighborsbear.colonydynasty.world;
 
+import net.minecraft.network.chat.MutableComponent;
+import com.minecolonies.api.entity.citizen.Skill;
+import com.neighborsbear.colonydynasty.core.Trait;
+import com.neighborsbear.colonydynasty.core.CourtEvent;
+import com.neighborsbear.colonydynasty.core.Court;
 import com.neighborsbear.colonydynasty.core.Youth;
 import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.colony.IColony;
@@ -215,6 +220,12 @@ public final class Board {
             }
         }
         tag.put("tabs", tabs);
+        // 답을 기다리는 사건이 있으면 어느 탭에서도 보이게 한다
+        IColony colony = Citizens.colonyFor(player);
+        House throne = colony == null ? null : DynastyData.get(player.server).state.houseOf(Citizens.key(colony));
+        if (throne != null && throne.court != null && Realm.judges(player, colony)) {
+            tag.putString("alert", Tab.COURT.key());
+        }
         if (townsman != null) {
             tag.putInt("entity", townsman.getId());
         }
@@ -297,10 +308,6 @@ public final class Board {
                 yield deed == RealmDeed.FOUND && result.success() ? null : answer(result);
             }
             case COURT -> {
-                if (act.equals("audience")) {
-                    Result result = CourtService.show(player);
-                    yield result.success() ? null : answer(result);
-                }
                 yield answer(courtAct(player, colony, id, act));
             }
             case YOUTH -> {
@@ -359,7 +366,6 @@ public final class Board {
             page.tag.put("look", Villages.look(player.serverLevel(), townsman));
             page.lines.add(Component.literal(other.name));
             page.line("personality", Component.translatable("personality.colonydynasty." + other.personality().key()));
-            page.line("age", other.age / Life.DAY, text(Life.elder(other, ModConfig.citizenDays(), ModConfig.lifeSpread()) ? "elder" : "adult"));
             List<Component> profile = Texts.profile(data.state, other);
             page.lines.addAll(profile.subList(1, profile.size()));
             Component wish = Portraits.wish(player, bond, other);
@@ -512,9 +518,13 @@ public final class Board {
         boolean king = Realm.isKing(player, colony);
         page.header.add(text("overview", throne.name, Texts.rank(throne.rank()), colony.getName()));
         page.header.add(text(throne.anointed != null && data.played(Realm.king(colony)) != null && data.played(Realm.king(colony)).id.equals(throne.anointed) ? "anointed" : "not_anointed"));
+        if (throne.court != null && Realm.judges(player, colony) && CourtService.stands(data, colony, throne)
+                && page.row("event", CourtService.title(throne.court.event()), text("court_left", String.format(Locale.ROOT, "%.1f", throne.courtTicks / (double) Life.DAY)), RED, true)) {
+            event(player, page, data, throne);
+        }
         Faction faction = Offices.faction(data, colony);
         if (page.row("people", text("people"), faction == null ? text("calm") : text("faction_share", Texts.percent(faction.share())),
-                faction == null ? GREEN : faction.share() >= Faction.DEMAND ? RED : GOLD, throne.court != null)) {
+                faction == null ? GREEN : faction.share() >= Faction.DEMAND ? RED : GOLD, false)) {
             if (faction == null) {
                 page.line("calm");
                 page.line("calm_long");
@@ -523,9 +533,6 @@ public final class Board {
                 page.lines.add(text("faction", faction.leader().name));
                 page.line("faction_long", faction.followers().size(), faction.adults(), Texts.percent(faction.share()), Texts.percent(Faction.DEMAND));
                 page.line("faction_near", String.join(", ", faction.closest(4).stream().map(p -> p.name).toList()));
-            }
-            if (throne.court != null) {
-                page.act(Act.of("audience", null));
             }
             if (king) {
                 page.act(Act.of("feast", CourtService.gold(player) < FEAST ? Act.why("gold", Money.gold(FEAST)) : null, Money.gold(FEAST)));
@@ -556,6 +563,29 @@ public final class Board {
         servants(player, page, data, colony);
     }
 
+    /** 답을 기다리는 궁정 사건. 고를 수 있는 답이 그대로 버튼이 된다. */
+    private static void event(ServerPlayer player, Page page, DynastyData data, House throne) {
+        Court court = throne.court;
+        List<Person> people = CourtService.people(data, court);
+        List<String> names = people.stream().map(p -> p.name).toList();
+        String key = "court.colonydynasty." + court.event().key();
+        page.tag.put("look", Looks.of(data, player.serverLevel(), people.get(0)));
+        page.tag.putBoolean("child", !people.get(0).adult);
+        page.lines.add(CourtService.title(court.event()));
+        page.lines.add(Component.translatable(key + ".story." + court.story(), CourtService.names(people, throne)));
+        for (Person person : people) {
+            page.line("court_person", person.name, String.format("%+d", SocialService.bond(data, SocialService.personOf(data, player), person).opinion));
+        }
+        int gold = CourtService.gold(player);
+        for (int i = 0; i < court.event().choices.size(); i++) {
+            CourtEvent.Choice choice = court.event().choices.get(i);
+            Component price = CourtTexts.price(choice);
+            Component tip = Component.empty().append(price).append(price.getString().isEmpty() ? "" : "\n").append(CourtTexts.details(choice, names));
+            boolean poor = gold < choice.gold();
+            page.button("answer/" + i, Component.translatable(key + "." + choice.key()), poor ? Act.why("gold", Money.gold(choice.gold())) : tip, !poor, false);
+        }
+    }
+
     /** 급여를 주고 두는 사람들. */
     private static void servants(ServerPlayer player, Page page, DynastyData data, IColony colony) {
         for (Servant role : Servant.values()) {
@@ -579,6 +609,9 @@ public final class Board {
             return Servants.act(data, player, colony, Servant.byKey(id), act);
         }
         House throne = data.state.houseOf(Citizens.key(colony));
+        if (act.startsWith("answer/")) {
+            return CourtService.answer(data, colony, throne, player, Integer.parseInt(act.substring(7)), Math.random(), false);
+        }
         if (act.equals("feast")) {
             CourtService.pay(player, FEAST);
             Person king = SocialService.personOf(data, player);
@@ -642,8 +675,15 @@ public final class Board {
                 if (tutor != null && tutor.player) {
                     page.line("tutor_player");
                 }
+                if (youth.aim != null) {
+                    page.line(person.has(youth.aim) ? "aim_mend" : "aim_pass", Lifestyle.name(youth.aim), (int) Math.round(Schooling.chance(data, person) * 100));
+                }
             }
             page.line("personality", Component.translatable("personality.colonydynasty." + person.personality().key()));
+            Component nature = Texts.nature(Looks.traits(data, person));
+            if (nature != null) {
+                page.lines.add(nature);
+            }
             for (Aptitude aptitude : Aptitude.values()) {
                 int learned = (int) person.learned[aptitude.ordinal()];
                 page.line(learned > 0 ? "learned" : "innate", Schooling.name(aptitude), person.effective(aptitude), learned);
@@ -978,12 +1018,45 @@ public final class Board {
                 page.line("life_how");
             }
         }
+        if (page.row("ability", text("ability"), text("ability_sub", me.charisma(), (int) me.influence), GREEN, false)) {
+            ability(player, page, data, me);
+        }
+        if (page.row("habits", text("habits"), text("habits_sub", Looks.traits(data, me).size()), GREEN, false)) {
+            habits(page, data, me);
+        }
         if (land != null && page.row("home", land.name, Component.translatable("place.colonydynasty." + home.place().key()), GOLD, home.worked < Stories.day(player.server))) {
             page.tag.put("look", Villages.look(player.serverLevel(), land.slot(0), land.female(0), Folk.RULER));
             page.lines.add(text("land_title", land.name, Component.translatable("scale.colonydynasty." + land.scale.key())));
             page.lines.add(where(player, land));
             page.lines.addAll(Residents.lines(player, land, home));
             Residents.homeActs(player, land).forEach(page::act);
+        }
+    }
+
+    /** 재능, 카리스마와 영향력, 마인콜로니 능력과 그것이 주는 도움. */
+    private static void ability(ServerPlayer player, Page page, DynastyData data, Person me) {
+        page.line("charisma_line", me.charisma(), Texts.percent(me.shield(true)));
+        page.line("influence_line", (int) me.influence, Texts.percent(me.shield(false)));
+        House house = data.state.house(me.house);
+        page.line("renown_line", Component.translatable("renown.colonydynasty." + Guilds.renown(player).key()), house == null ? 0 : house.prestige);
+        IColony colony = Citizens.home(player) != null ? Citizens.home(player) : Citizens.colonyFor(player);
+        for (Aptitude aptitude : Aptitude.values()) {
+            MutableComponent levels = Component.empty();
+            for (Skill skill : Skills.of(aptitude)) {
+                levels.append(levels.getSiblings().isEmpty() ? "" : ", ").append(Skills.name(skill)).append(" " + Skills.of(me).get(skill.name()).intValue());
+            }
+            page.line("skill_line", Schooling.name(aptitude), me.effective(aptitude), levels);
+            int own = (int) Math.round(Skills.merit(me, aptitude) * 100);
+            page.line("help_" + aptitude.key(), own, (int) Math.round(Skills.help(colony, aptitude) * 100));
+        }
+    }
+
+    /** 지금의 특성과, 버릇마다 든 정도와 얻는 법. */
+    private static void habits(Page page, DynastyData data, Person me) {
+        Component nature = Texts.nature(Looks.traits(data, me));
+        page.lines.add(nature == null ? text("no_traits") : nature);
+        for (Trait trait : Trait.HABITS) {
+            page.line("habit_line", Lifestyle.name(trait), (int) Math.round(me.habit(trait) * 100), Component.translatable("habit.colonydynasty." + trait.key()));
         }
     }
 

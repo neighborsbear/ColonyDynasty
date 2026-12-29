@@ -1,5 +1,6 @@
 package com.neighborsbear.colonydynasty.client;
 
+import com.neighborsbear.colonydynasty.world.CourtTexts;
 import com.neighborsbear.colonydynasty.core.CourtEvent;
 import com.neighborsbear.colonydynasty.core.CourtEvent.Choice;
 import com.neighborsbear.colonydynasty.core.CourtEvent.Effect;
@@ -37,6 +38,7 @@ public final class CourtScreen extends BaseScreen {
     private final List<Guest> guests = new ArrayList<>();
     /** 고른 답. 아직 고르지 않았으면 null. */
     private final Choice chosen;
+    private final List<String> names;
     private int left;
     private int top;
 
@@ -50,6 +52,7 @@ public final class CourtScreen extends BaseScreen {
             guests.add(new Guest(guest.getString("name"), guest.getInt("opinion"),
                     McaLooks.create(Minecraft.getInstance().level, guest.getCompound("look"), guest.getBoolean("child"))));
         }
+        names = guests.stream().map(Guest::name).toList();
     }
 
     @Override
@@ -65,7 +68,7 @@ public final class CourtScreen extends BaseScreen {
             Choice choice = event.choices.get(i);
             int index = i;
             Button button = addRenderableWidget(Button.builder(Component.translatable(key(choice)), pressed -> answer(index))
-                    .bounds(left + 8, row(i), BUTTON, 20).tooltip(Tooltip.create(details(choice))).build());
+                    .bounds(left + 8, row(i), BUTTON, 20).tooltip(Tooltip.create(CourtTexts.details(choice, names))).build());
             button.active = view.getInt("gold") >= choice.gold();
         }
     }
@@ -106,12 +109,12 @@ public final class CourtScreen extends BaseScreen {
         text(g, Component.translatable(chosen == null ? "court.colonydynasty." + event.key() + ".story." + view.getInt("story")
                 : key(chosen) + (good ? ".good" : ".bad"), names()), x + 6, top + 22, left + WIDTH - 10, Paper.INK);
         if (chosen != null) {
-            text(g, effects(chosen, good), left + 12, top + 126, left + WIDTH - 12, Paper.SOFT_INK);
+            text(g, CourtTexts.effects(chosen, good, names), left + 12, top + 126, left + WIDTH - 12, Paper.SOFT_INK);
             return;
         }
         for (int i = 0; i < event.choices.size(); i++) {
             boolean poor = view.getInt("gold") < event.choices.get(i).gold();
-            g.drawString(font, price(event.choices.get(i)), left + 16 + BUTTON, row(i) + 6, poor ? 0xFFB8443A : Paper.SOFT_INK, false);
+            g.drawString(font, CourtTexts.price(event.choices.get(i)), left + 16 + BUTTON, row(i) + 6, poor ? 0xFFB8443A : Paper.SOFT_INK, false);
         }
     }
 
@@ -128,75 +131,5 @@ public final class CourtScreen extends BaseScreen {
             names[i] = guests.get(i).name;
         }
         return names;
-    }
-
-    /** 버튼 옆의 짧은 설명: 드는 금괴와 성공 확률. */
-    private static Component price(Choice choice) {
-        MutableComponent line = Component.empty();
-        if (choice.gold() > 0) {
-            line.append(Component.translatable("gui.colonydynasty.court.gold", Money.gold(choice.gold())));
-        }
-        if (choice.chance() < 1) {
-            line.append(choice.gold() > 0 ? "  " : "").append(Component.translatable("gui.colonydynasty.court.chance", Math.round(choice.chance() * 100)));
-        }
-        return line;
-    }
-
-    private Component details(Choice choice) {
-        if (choice.chance() >= 1) {
-            return effects(choice, true);
-        }
-        return Component.translatable("gui.colonydynasty.court.good").append("\n").append(effects(choice, true))
-                .append("\n").append(Component.translatable("gui.colonydynasty.court.bad")).append("\n").append(effects(choice, false));
-    }
-
-    private Component effects(Choice choice, boolean good) {
-        Effect effect = choice.effect(good);
-        List<Component> parts = new ArrayList<>();
-        if (effect.prestige() != 0) {
-            parts.add(effect("prestige", signed(effect.prestige())));
-        }
-        for (int i = 0; i < guests.size(); i++) {
-            if (effect.opinion(i) != 0) {
-                parts.add(effect("opinion", guests.get(i).name, signed(effect.opinion(i))));
-            }
-        }
-        if (effect.levels() != 0) {
-            parts.add(effect(effect.levels() > 0 ? "levels" : "weak", guests.get(0).name, signed(effect.levels())));
-        }
-        if (effect.days() != 0) {
-            parts.add(effect("days", guests.get(0).name, effect.days()));
-        }
-        if (good && choice.growth() != null) {
-            if (choice.growth().aptitude() != null) {
-                parts.add(effect("learn", guests.get(0).name, Component.translatable("aptitude.colonydynasty." + choice.growth().aptitude().key()), signed(choice.growth().points())));
-            }
-            if (choice.growth().nature() != null) {
-                parts.add(effect("nature", guests.get(0).name, Component.translatable("personality.colonydynasty." + choice.growth().nature().key())));
-            }
-        }
-        if (choice.act() == CourtEvent.Act.NAME_HEIR) {
-            parts.add(effect("heir", guests.get(0).name));
-        } else if (choice.act() == CourtEvent.Act.REMARRY) {
-            parts.add(effect("remarry", guests.get(0).name, guests.get(2).name));
-        } else if (choice.act() != CourtEvent.Act.NONE) {
-            parts.add(effect(choice.act().name().toLowerCase(Locale.ROOT), guests.get(0).name));
-        }
-        if (parts.isEmpty()) {
-            return effect("none");
-        }
-        MutableComponent all = Component.empty();
-        for (int i = 0; i < parts.size(); i++) {
-            all.append(i == 0 ? "" : "\n").append(parts.get(i));
-        }
-        return all;
-    }
-
-    private static MutableComponent effect(String key, Object... args) {
-        return Component.translatable("gui.colonydynasty.court.effect." + key, args);
-    }
-
-    private static String signed(int value) {
-        return String.format("%+d", value);
     }
 }

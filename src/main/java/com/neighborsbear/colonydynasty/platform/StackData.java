@@ -1,5 +1,7 @@
 package com.neighborsbear.colonydynasty.platform;
 
+import net.minecraft.world.food.FoodProperties;
+import net.minecraft.world.entity.LivingEntity;
 import com.google.gson.JsonObject;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.core.RegistryAccess;
@@ -56,5 +58,11 @@ public final class StackData {
         } else {
             stack.getOrCreateTag().putUUID(key, id);
         }
+    }
+
+    /** 먹었을 때 차는 배. 먹을 수 없으면 0이다. */
+    static int nutrition(ItemStack stack, LivingEntity eater) {
+        FoodProperties food = stack.getFoodProperties(eater);
+        return food == null ? 0 : food.getNutrition();
     }
 }

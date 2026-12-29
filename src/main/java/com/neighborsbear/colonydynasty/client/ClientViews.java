@@ -1,5 +1,6 @@
 package com.neighborsbear.colonydynasty.client;
 
+import net.minecraft.nbt.NbtUtils;
 import com.neighborsbear.colonydynasty.core.Deed;
 import com.neighborsbear.colonydynasty.platform.Net;
 import net.minecraft.client.Minecraft;
@@ -44,10 +45,10 @@ public final class ClientViews {
                     mc.setScreen(new CitizenScreen(tag));
                 }
             }
-            case "tree" -> mc.setScreen(new FamilyTreeScreen(tag, mc.screen instanceof FamilyTreeScreen tree ? tree.parent : mc.screen));
-            case "ancestors" -> {
+            case "tree" -> mc.setScreen(new FamilyTreeScreen(tag, mc.screen));
+            case "faces" -> {
                 if (mc.screen instanceof FamilyTreeScreen tree) {
-                    tree.addAncestors(tag);
+                    tree.addFaces(tag);
                 }
             }
             case "court" -> mc.setScreen(new CourtScreen(tag));
@@ -117,17 +118,31 @@ public final class ClientViews {
         Net.toServer(tag);
     }
 
+    /** 내 능력치를 연다. */
+    static void askSelf() {
+        CompoundTag tag = message("board");
+        tag.putString("tab", "life");
+        tag.putString("id", "ability");
+        Net.toServer(tag);
+    }
+
     static void askTree(UUID person) {
         CompoundTag tag = message("tree");
         tag.putUUID("person", person);
         Net.toServer(tag);
     }
 
-    static void askAncestors(UUID person, int level) {
-        CompoundTag tag = message("ancestors");
-        tag.putUUID("person", person);
-        tag.putInt("level", level);
+    static void askFaces(List<UUID> people) {
+        CompoundTag tag = message("faces");
+        ListTag list = new ListTag();
+        people.forEach(id -> list.add(NbtUtils.createUUID(id)));
+        tag.put("people", list);
         Net.toServer(tag);
+    }
+
+    /** 시민의 가계도를 연다. */
+    public static void askFamily(int colony, int citizen) {
+        act(colony, citizen, Deed.TREE);
     }
 
     static List<Component> lines(CompoundTag tag, String key) {

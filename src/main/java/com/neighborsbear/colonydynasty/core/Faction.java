@@ -24,6 +24,9 @@ public record Faction(Person leader, List<Person> followers, int adults) {
         for (Deed deed : List.of(Deed.CHAT, Deed.JOKE, Deed.STORY, Deed.PRAISE)) {
             score += 6 * mine.taste(deed) * theirs.taste(deed);
         }
+        if (to.has(Trait.BEAUTY)) {
+            score += 10;
+        }
         if (to.id.equals(from.partner)) {
             score += 60;
         }

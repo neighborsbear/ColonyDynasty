@@ -139,7 +139,7 @@ public final class DynastyService {
             return 1;
         }
         return data.state.learning(Citizens.person(data, citizen), Aptitude.ofSkill(skill.name()),
-                data.state.houseOf(Citizens.key(colony)), Nations.bonus(colony), ModConfig.rules());
+                data.state.houseOf(Citizens.key(colony)), Nations.bonus(colony), ModConfig.rules()) * (1 + 0.3 * Skills.help(colony, Aptitude.LEARNING));
     }
 
     public static void onAdult(ICitizenData citizen) {
@@ -149,11 +149,7 @@ public final class DynastyService {
             return;
         }
         Person person = Citizens.person(data, citizen);
-        // 약혼한 상대가 있으면 어른이 되는 순간 혼인한다. grownUp이 adult도 true로 바꾼다
-        Person spouse = SocialService.grownUp(data, person);
-        if (spouse != null) {
-            announce(colony, Component.translatable("message.colonydynasty.married", Texts.person(person), Texts.person(spouse)).withStyle(ChatFormatting.LIGHT_PURPLE));
-        }
+        SocialService.grownUp(data, person);
         if (person.house != null) {
             Schooling.comeOfAge(citizen, person);
         }
@@ -251,6 +247,17 @@ public final class DynastyService {
             Stories.tell(level(colony).getServer(), "rank_up", colony.getName(), house.name, Texts.rank(risen));
             announce(colony, Component.translatable("message.colonydynasty.rank_up", house.name, Texts.rank(risen)).withStyle(ChatFormatting.LIGHT_PURPLE));
         }
+    }
+
+    /** 위신이 깎인다. 추문이면 가문을 대표하는 사람의 카리스마가, 싸움에서 졌으면 영향력이 막아 준다. 깎인 만큼을 돌려준다. */
+    static int lose(IColony colony, DynastyData data, House house, int loss, boolean scandal) {
+        Person head = data.state.head(house);
+        int left = DynastyState.soften(loss, head, scandal);
+        addPrestige(colony, data, house, -left);
+        if (left < loss) {
+            announce(colony, Component.translatable("message.colonydynasty.softened", Texts.person(head), Component.translatable("text.colonydynasty." + (scandal ? "charisma" : "influence")), loss - left).withStyle(ChatFormatting.GRAY));
+        }
+        return left;
     }
 
     static void fillThrone(IColony colony, DynastyData data, House house) {
@@ -351,7 +358,7 @@ public final class DynastyService {
                 houses.add(house);
             }
         }
-        houses.forEach(house -> addPrestige(colony, data, house, -disgrace));
+        houses.forEach(house -> lose(colony, data, house, disgrace, true));
         Person blamed = matchmaker == null ? null : SocialService.personOf(data, matchmaker);
         for (ICitizenData citizen : colony.getCitizenManager().getCitizens()) {
             Person person = Citizens.person(data, citizen);

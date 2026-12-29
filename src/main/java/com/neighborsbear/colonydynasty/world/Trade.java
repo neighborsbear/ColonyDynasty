@@ -309,7 +309,7 @@ public final class Trade {
             Object detail = "";
             switch (find) {
                 case GOLD -> {
-                    int gold = 4 + voyage.reach() * (4 + random.nextInt(5));
+                    int gold = (int) Math.round((4 + voyage.reach() * (4 + random.nextInt(5))) * (1 + 0.3 * Skills.merit(player, Aptitude.WIT)));
                     Wars.gold(player, gold);
                     detail = Money.gold(gold);
                 }

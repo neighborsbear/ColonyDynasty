@@ -1,5 +1,18 @@
 package com.neighborsbear.colonydynasty.platform;
 
+import net.minecraftforge.event.enchanting.EnchantmentLevelSetEvent;
+import net.minecraftforge.event.entity.player.PlayerXpEvent;
+import net.minecraftforge.event.entity.player.PlayerWakeUpEvent;
+import net.minecraftforge.event.entity.living.LivingEntityUseItemEvent;
+import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.level.block.BushBlock;
+import com.minecolonies.api.entity.citizen.Skill;
+import com.neighborsbear.colonydynasty.core.Aptitude;
+import com.neighborsbear.colonydynasty.world.Skills;
+import com.neighborsbear.colonydynasty.world.Lifestyle;
+import com.neighborsbear.colonydynasty.compat.McaBridge;
+import net.minecraftforge.event.server.ServerStartedEvent;
+import net.minecraftforge.event.entity.EntityMountEvent;
 import java.util.Objects;
 import net.minecraft.core.Direction;
 import com.neighborsbear.colonydynasty.world.Cradles;
@@ -85,7 +98,18 @@ public final class ModEvents {
                 Cradles.putDown(player, player.position());
             }
         });
+        bus.addListener((EntityMountEvent event) -> {
+            if (event.isDismounting()) {
+                Cradles.onDismount(event.getEntityMounting(), event.getEntityBeingMounted());
+            }
+        });
+        bus.addListener((ServerStartedEvent event) -> {
+            if (!ModConfig.mcaVillagers()) {
+                McaBridge.keepBooks(false);
+            }
+        });
         KingdomEvents.register(bus);
+        life(bus);
         // 다른 모드가 죽음을 취소할 수 있으므로 마지막에 듣는다
         bus.addListener(EventPriority.LOWEST, (LivingDeathEvent event) -> {
             if (event.getEntity() instanceof ServerPlayer player) {
@@ -132,6 +156,48 @@ public final class ModEvents {
         }
     }
 
+    /** 플레이어의 능력과 버릇이 되는 일. */
+    private static void life(IEventBus bus) {
+        bus.addListener((PlayerEvent.ItemCraftedEvent event) -> {
+            if (event.getEntity() instanceof ServerPlayer player) {
+                Lifestyle.onWork(player);
+                Skills.practice(player, Skill.Dexterity, 2);
+            }
+        });
+        bus.addListener((LivingEntityUseItemEvent.Finish event) -> {
+            if (event.getEntity() instanceof ServerPlayer player && player.getFoodData().getFoodLevel() > 0) {
+                int nutrition = StackData.nutrition(event.getItem(), player);
+                if (nutrition > 0) {
+                    Lifestyle.onEat(player, nutrition);
+                }
+            }
+        });
+        bus.addListener((PlayerWakeUpEvent event) -> {
+            if (event.getEntity() instanceof ServerPlayer player) {
+                Lifestyle.onWake(player);
+            }
+        });
+        // 학식이 높으면 같은 일에서도 더 배우고, 마법 부여가 더 잘 된다
+        bus.addListener((PlayerXpEvent.PickupXp event) -> {
+            if (event.getEntity() instanceof ServerPlayer player) {
+                int value = event.getOrb().value;
+                double more = value * 0.4 * Skills.merit(player, Aptitude.LEARNING);
+                player.giveExperiencePoints((int) more + (player.getRandom().nextDouble() < more - (int) more ? 1 : 0));
+                Skills.practice(player, Skill.Knowledge, value * 0.3);
+            }
+        });
+        bus.addListener((EnchantmentLevelSetEvent event) -> {
+            if (event.getEnchantLevel() > 0 && event.getLevel() instanceof ServerLevel level && level.getNearestPlayer(event.getPos().getX(), event.getPos().getY(), event.getPos().getZ(), 8, false) instanceof ServerPlayer player) {
+                event.setEnchantLevel(Math.max(event.getEnchantLevel(), Math.min(30, event.getEnchantLevel() + (int) Math.round(6 * Skills.merit(player, Aptitude.LEARNING)))));
+            }
+        });
+        bus.addListener((PlayerXpEvent.LevelChange event) -> {
+            if (event.getEntity() instanceof ServerPlayer player && event.getLevels() < 0) {
+                Skills.practice(player, Skill.Mana, -6 * event.getLevels());
+            }
+        });
+    }
+
     /** 이웃 마을을 찾고, 플레이어가 한 일을 알아챈다. */
     private static void world(IEventBus bus) {
         bus.addListener((ChunkEvent.Load event) -> {
@@ -153,16 +219,25 @@ public final class ModEvents {
         bus.addListener((BlockEvent.EntityPlaceEvent event) -> {
             if (event.getLevel() instanceof ServerLevel level && event.getEntity() instanceof ServerPlayer) {
                 Villages.onEdit(level, event.getPos(), true);
+                Lifestyle.onWork((ServerPlayer) event.getEntity());
+                Skills.practice((ServerPlayer) event.getEntity(), Skill.Creativity, 0.4);
             }
         });
         bus.addListener((BlockEvent.BreakEvent event) -> {
             if (event.getLevel() instanceof ServerLevel level && event.getPlayer() instanceof ServerPlayer) {
                 Villages.onEdit(level, event.getPos(), false);
+                Lifestyle.onWork((ServerPlayer) event.getPlayer());
+                Skills.practice((ServerPlayer) event.getPlayer(), event.getState().getBlock() instanceof BushBlock ? Skill.Focus : event.getPos().hashCode() % 2 == 0 ? Skill.Strength : Skill.Stamina, 0.5);
             }
         });
         bus.addListener(EventPriority.LOWEST, (LivingDeathEvent event) -> {
             if (event.getSource().getEntity() instanceof ServerPlayer player) {
                 Residents.onKill(player, event.getEntity());
+                if (event.getEntity() instanceof Enemy) {
+                    Lifestyle.onKill(player);
+                }
+                Skills.practice(player, Skill.Athletics, 4);
+                Skills.practice(player, Skill.Agility, 3);
                 if (event.getEntity() instanceof ServerPlayer victim) {
                     Rivals.onKill(player, victim);
                 }
