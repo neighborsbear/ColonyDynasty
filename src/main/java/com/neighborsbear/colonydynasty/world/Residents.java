@@ -89,8 +89,10 @@ public final class Residents {
         if (!data.state.direct(me, other)) {
             acts.add(Act.of("flirt", tired ? Act.why("tired") : Act.need(bond.opinion >= Bond.FLIRT, "opinion", Bond.FLIRT)));
             if (townsman.slot != 0) {
-                acts.add(Act.of("propose", me.partner != null ? Act.why("you_married") : other.partner != null ? Act.why("they_married")
-                        : bond.opinion < wanted ? Act.why(kinship > 0 ? "opinion_kin" : "opinion", wanted) : SocialService.contract(player).isEmpty() ? Act.why("contract") : room(player)));
+                // 플레이어는 여럿과 혼인할 수 있다. 상대는 살아 있는 배우자가 있으면 안 된다
+                Person theirs = data.state.person(other.partner);
+                acts.add(Act.of("propose", theirs != null && theirs.alive ? Act.why("they_married")
+                        : bond.opinion < wanted ? Act.why(kinship > 0 ? "opinion_kin" : "opinion", wanted) : SocialService.contract(player).isEmpty() ? Act.why("contract") : null));
             }
         }
         if (townsman.slot != 0) {
@@ -145,7 +147,7 @@ public final class Residents {
                 bond.change(20);
                 ICitizenData citizen = move(player, land, townsman, other);
                 SocialService.jilt(data, me, other);
-                data.state.marry(me, other);
+                SocialService.wed(data, me, other);
                 land.relation(player.getUUID()).change(8);
                 DynastyService.announce(citizen.getColony(), Component.translatable("message.colonydynasty.married", me.name, other.name).withStyle(ChatFormatting.LIGHT_PURPLE));
                 DynastyService.scandal(citizen.getColony(), data, me, other, data.state.closeness(me, other), player);

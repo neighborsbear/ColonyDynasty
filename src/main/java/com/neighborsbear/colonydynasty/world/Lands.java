@@ -254,7 +254,7 @@ public final class Lands {
     }
 
     /** 눈앞에 있는 이 사람을 가계도의 진짜 사람으로 만든다. */
-    static Person meet(MinecraftServer server, Land land, Townsman townsman) {
+    public static Person meet(MinecraftServer server, Land land, Townsman townsman) {
         return townsman.guise != null ? Wanderers.meet(server, townsman.guise) : meet(server, land, townsman.slot);
     }
 

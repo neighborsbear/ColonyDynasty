@@ -116,7 +116,50 @@ public final class SocialService {
     }
 
     private static boolean married(Person player, Person citizen) {
-        return citizen.id.equals(player.partner);
+        return citizen.id.equals(player.partner) || player.spouses.contains(citizen.id);
+    }
+
+    /** 아이가 어른이 되었다. 약혼한 상대가 있으면 그 자리에서 혼인한다. 혼인한 상대를 돌려준다(없으면 null). */
+    public static Person grownUp(DynastyData data, Person child) {
+        child.adult = true;
+        Person other = data.state.person(child.betrothed);
+        if (other == null || !child.id.equals(other.betrothed)) {
+            child.betrothed = null;
+            return null;
+        }
+        child.betrothed = null;
+        other.betrothed = null;
+        if (child.partner == null && other.partner == null) {
+            data.state.marry(child, other);
+        } else {
+            if (child.partner == null) {
+                child.partner = other.id;
+            }
+            if (other.partner == null) {
+                other.partner = child.id;
+            }
+            child.spouses.add(other.id);
+            other.spouses.add(child.id);
+        }
+        data.setDirty();
+        return other;
+    }
+
+    /** 플레이어는 여럿과 혼인할 수 있다. 첫 배우자가 partner가 되고, 모두 spouses에 쌓인다. */
+    static void wed(DynastyData data, Person me, Person other) {
+        if (me.partner == null) {
+            data.state.marry(me, other);
+        } else {
+            for (Person one : List.of(me, other)) {
+                Person old = data.state.person(one.betrothed);
+                if (old != null && one.id.equals(old.betrothed)) {
+                    old.betrothed = null;
+                }
+                one.betrothed = null;
+            }
+            other.partner = me.id;
+        }
+        me.spouses.add(other.id);
     }
 
     /** 지금 이 일을 할 수 없는 이유. 할 수 있으면 null, 아예 보여 주지 않을 일이면 빈 글. */
@@ -145,12 +188,12 @@ public final class SocialService {
                     : bond.opinion < Bond.FOLLOW && !Citizens.canManage(player, citizen.getColony()) ? why("opinion", Bond.FOLLOW) : null;
             case RELEASE -> Followers.follows(other.id) || Followers.stays(other.id) ? null : hidden;
             case FLIRT -> child || direct ? hidden : tired ? why("tired") : bond.opinion < Bond.FLIRT ? why("opinion", Bond.FLIRT) : null;
-            case PROPOSE -> child || direct || married(me, other) ? hidden
-                    : me.partner != null ? why("you_married") : DynastyService.taken(citizen, other) ? why("they_married")
+            case PROPOSE -> married(me, other) || child && engaged ? hidden
+                    : DynastyService.taken(data, citizen, other) ? why("they_married")
                     : bond.opinion < wanted ? why(aversion > 0 ? "opinion_kin" : "opinion", wanted)
                     : contract(player).isEmpty() ? why("contract")
                     : needsBlessing(data, player, citizen.getColony(), other) && house.petition(player.getUUID()) != null ? why("petition") : null;
-            case ENGAGE -> child || direct || engaged || married(me, other) || me.partner != null || DynastyService.taken(citizen, other) ? hidden
+            case ENGAGE -> engaged || married(me, other) || me.partner != null || DynastyService.taken(data, citizen, other) ? hidden
                     : me.betrothed != null ? why("you_engaged") : other.betrothed != null ? why("they_engaged")
                     : bond.opinion < Bond.ENGAGE + aversion ? why(aversion > 0 ? "opinion_kin" : "opinion", Bond.ENGAGE + aversion)
                     : ring(player, ENGAGEMENT).isEmpty() ? why("ring") : null;
@@ -159,13 +202,13 @@ public final class SocialService {
             case ADOPT -> Adoptions.obstacle(data, me, citizen, other, bond);
             case BREAK_OFF -> engaged ? null : hidden;
             case CHILD -> !married(me, other) || me.female == other.female ? hidden
-                    : data.pregnancies.stream().anyMatch(p -> p.player().equals(me.id)) ? why("expecting")
+                    : data.pregnancies.stream().anyMatch(p -> p.player().equals(me.id) && p.spouse().equals(other.id)) ? why("expecting")
                     : now(player.server) < data.roles.get(player.getUUID()).nextChild ? why("too_soon")
-                    : infertile(data, me) || infertile(data, other) ? why("infertile") : null;
+                    : infertile(data, me) || infertile(data, other) ? why("infertile", infertile(data, me) ? me.name : other.name) : null;
             case DIVORCE -> married(me, other) ? null : hidden;
             case HEIR -> led == null || !led.id.equals(other.house) || other.id.equals(led.ruler)
                     ? hidden : other.id.equals(led.chosenHeir) ? why("is_heir") : null;
-            case BECOME -> !data.state.raised(other, me) ? hidden : child ? why("young") : reigns(data, player, other) ? why("reigning") : null;
+            case BECOME -> !data.state.raised(other, me) ? hidden : reigns(data, player, other) ? why("reigning") : null;
             case PHOTO -> !Portraits.active() || bond.photoLeave == Stories.day(player.server) ? hidden : null;
             case RAISE -> !child || !Schooling.raises(data, player, citizen.getColony(), other) ? hidden : other.youth == null ? why("baby") : null;
             case TREE -> null;
@@ -264,7 +307,15 @@ public final class SocialService {
                 int joy = token.is(WEDDING) ? 30 : 20;
                 token.shrink(1);
                 jilt(data, me, other);
-                data.state.marry(me, other);
+                if (citizen.isChild()) {
+                    // 아이에게 청혼하면 약혼이다. 어른이 되는 날 혼인한다
+                    me.betrothed = other.id;
+                    other.betrothed = me.id;
+                    bond.change(joy);
+                    DynastyService.announce(citizen.getColony(), Component.translatable("message.colonydynasty.engaged", me.name, other.name).withStyle(ChatFormatting.LIGHT_PURPLE));
+                    yield say("propose", citizen, joy);
+                }
+                wed(data, me, other);
                 bond.change(joy);
                 DynastyService.announce(citizen.getColony(), Component.translatable("message.colonydynasty.married", me.name, other.name).withStyle(ChatFormatting.LIGHT_PURPLE));
                 DynastyService.scandal(citizen.getColony(), data, me, other, data.state.closeness(me, other), player);
@@ -300,8 +351,14 @@ public final class SocialService {
                 yield say("adopt", citizen, 20);
             }
             case DIVORCE -> {
-                me.partner = null;
-                other.partner = null;
+                // 여럿과 혼인했다면 이 사람과만 헤어지고, partner는 남은 배우자 가운데 하나가 된다
+                me.spouses.remove(other.id);
+                if (other.id.equals(me.partner)) {
+                    me.partner = me.spouses.stream().findFirst().orElse(null);
+                }
+                if (me.id.equals(other.partner)) {
+                    other.partner = null;
+                }
                 bond.change(-60);
                 yield say("divorce", citizen, -60);
             }
@@ -363,7 +420,7 @@ public final class SocialService {
 
     /** 아이를 가질 수 없는 특성을 타고났는지. */
     static boolean infertile(DynastyData data, Person person) {
-        return Looks.traits(data, person).contains(Trait.INFERTILE);
+        return !person.cured && Looks.traits(data, person).contains(Trait.INFERTILE);
     }
 
     /** 이 물건을 먹지 못하게 하는 특성. 없으면 null. */

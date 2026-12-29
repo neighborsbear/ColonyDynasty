@@ -202,7 +202,7 @@ public final class Diplomacy {
             return null;
         }
         return colony.getCitizenManager().getCitizens().stream()
-                .filter(c -> !c.isChild() && throne.id.equals(Citizens.person(data, c).house) && !DynastyService.taken(c, Citizens.person(data, c)))
+                .filter(c -> !c.isChild() && throne.id.equals(Citizens.person(data, c).house) && !DynastyService.taken(data, c, Citizens.person(data, c)))
                 .min(Comparator.comparingLong(c -> Citizens.person(data, c).order)).orElse(null);
     }
 

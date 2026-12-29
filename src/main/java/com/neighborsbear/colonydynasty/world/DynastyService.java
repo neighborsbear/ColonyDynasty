@@ -149,7 +149,11 @@ public final class DynastyService {
             return;
         }
         Person person = Citizens.person(data, citizen);
-        person.adult = true;
+        // 약혼한 상대가 있으면 어른이 되는 순간 혼인한다. grownUp이 adult도 true로 바꾼다
+        Person spouse = SocialService.grownUp(data, person);
+        if (spouse != null) {
+            announce(colony, Component.translatable("message.colonydynasty.married", Texts.person(person), Texts.person(spouse)).withStyle(ChatFormatting.LIGHT_PURPLE));
+        }
         if (person.house != null) {
             Schooling.comeOfAge(citizen, person);
         }
@@ -170,8 +174,13 @@ public final class DynastyService {
             return;
         }
         Person person = Citizens.person(data, citizen);
+        ICitizenData spouse = citizen.getPartner();
         Graves.onDeath(data, colony, person, citizen.getLastPosition());
         DynastyState.Succession succession = data.state.die(person, ModConfig.rules());
+        // 살아남은 배우자는 다시 혼인할 수 있도록 MineColonies 배우자 표시를 지운다
+        if (spouse != null && spouse.getPartner() != null && spouse.getPartner().getId() == citizen.getId()) {
+            spouse.setPartner(0);
+        }
         data.setDirty();
         if (succession == null) {
             return;
@@ -301,8 +310,8 @@ public final class DynastyService {
         DynastyData data = data(colony);
         Person a = Citizens.person(data, first);
         Person b = Citizens.person(data, second);
-        if (taken(first, a) || taken(second, b)) {
-            return Result.fail("already_married", (taken(first, a) ? first : second).getName());
+        if (taken(data, first, a) || taken(data, second, b)) {
+            return Result.fail("already_married", (taken(data, first, a) ? first : second).getName());
         }
         double kinship = data.state.kinship(a, b);
         // MineColonies처럼 시민끼리는 형제자매를 맺지 않는다. 플레이어의 청혼은 여기를 지나지 않는다
@@ -360,9 +369,18 @@ public final class DynastyService {
         data.setDirty();
     }
 
-    /** 시민이나 플레이어와 이미 결혼했는지. */
-    static boolean taken(ICitizenData citizen, Person person) {
-        return citizen.getPartner() != null || person.partner != null;
+    /** 살아 있는 배우자가 있으면 혼인한 것이다. 죽은 배우자는 세지 않는다. */
+    static boolean taken(DynastyData data, ICitizenData citizen, Person person) {
+        Person spouse = data.state.person(person.partner);
+        if (spouse != null && spouse.alive) {
+            return true;
+        }
+        ICitizenData mc = citizen.getPartner();
+        if (mc == null) {
+            return false;
+        }
+        Person mcSpouse = data.state.person(((PersonHolder) mc).colonydynasty$getPerson());
+        return mcSpouse == null || mcSpouse.alive;
     }
 
     public static void announce(IColony colony, Component message) {

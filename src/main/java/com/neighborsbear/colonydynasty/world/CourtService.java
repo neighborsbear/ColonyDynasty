@@ -205,7 +205,7 @@ public final class CourtService {
                     for (ICitizenData other : citizens) {
                         Person lover = Citizens.person(data, other);
                         if (other != citizen && !other.isChild() && other.isFemale() == partner.isFemale()
-                                && !DynastyService.taken(other, lover) && data.state.closeness(person, lover) < Kin.NEAR && !data.state.direct(person, lover)) {
+                                && !DynastyService.taken(data, other, lover) && data.state.closeness(person, lover) < Kin.NEAR && !data.state.direct(person, lover)) {
                             casts.add(List.of(person.id, spouse.id, lover.id));
                         }
                     }

@@ -12,6 +12,7 @@ import com.neighborsbear.colonydynasty.core.Heredity;
 import com.neighborsbear.colonydynasty.core.House;
 import com.neighborsbear.colonydynasty.core.Life;
 import com.neighborsbear.colonydynasty.core.Person;
+import com.neighborsbear.colonydynasty.core.Youth;
 import com.neighborsbear.colonydynasty.platform.Body;
 import com.neighborsbear.colonydynasty.platform.ModConfig;
 import com.neighborsbear.colonydynasty.world.DynastyData.Pregnancy;
@@ -222,7 +223,7 @@ public final class PlayerService {
     }
 
     /** 죽지 않고 자손의 삶으로 옮겨 간다. 지금까지의 사람은 시민으로 남아 계속 산다. */
-    static void handOver(ServerPlayer player, ICitizenData citizen) {
+    public static void handOver(ServerPlayer player, ICitizenData citizen) {
         DynastyData data = DynastyData.get(player.server);
         Role role = data.roles.get(player.getUUID());
         Person old = data.played(player.getUUID());
@@ -253,6 +254,13 @@ public final class PlayerService {
         role.person = next.id;
         role.nextChild = 0;
         role.dead = false;
+        if (!next.adult) {
+            // 아이로 빙의하면 자기 교육이 시작되고, 외형은 플레이어의 MCA 외형을 쓴다
+            if (next.youth == null) {
+                next.youth = new Youth();
+            }
+            Looks.adopt(data, player, next);
+        }
         data.setDirty();
         replace(player, data, colony, citizen);
         Citizens.spawn(colony, left, place);
@@ -265,6 +273,15 @@ public final class PlayerService {
     }
 
     // ---- 불로초 ----
+
+    /** 테스트용: 불임 치유 약. 플레이어의 사람에게 불임 판정을 끈다. */
+    public static Result cure(ServerPlayer player) {
+        DynastyData data = DynastyData.get(player.server);
+        Person person = SocialService.personOf(data, player);
+        person.cured = true;
+        data.setDirty();
+        return Result.ok("cured");
+    }
 
     public static Result rejuvenate(ServerPlayer player) {
         DynastyData data = DynastyData.get(player.server);
@@ -335,6 +352,13 @@ public final class PlayerService {
                 player.sendSystemMessage(Component.translatable("message.colonydynasty.you_are_old").withStyle(ChatFormatting.GRAY));
             }
             data.setDirty();
+            // 빙의한 아이는 스스로 배우며 자란다. 업데이트 전에 빙의한 아이도 여기서 시작한다
+            if (!person.adult && person.youth == null) {
+                person.youth = new Youth();
+            }
+            if (person.youth != null) {
+                Schooling.self(data, person, INTERVAL);
+            }
             if (Life.over(person, ModConfig.playerDays(), ModConfig.lifeSpread())) {
                 succeed(player);
             }
@@ -342,6 +366,7 @@ public final class PlayerService {
         for (IColony colony : List.copyOf(IColonyManager.getInstance().getAllColonies())) {
             if (DynastyService.level(colony) != null) {
                 age(data, colony);
+                growUp(data, colony);
                 Schooling.tick(data, colony);
                 Adoptions.tick(data, colony);
                 Cradles.tick(data, colony);
@@ -397,6 +422,20 @@ public final class PlayerService {
     }
 
     /** 왕조 사람과 그 배우자가 나이를 먹는다. */
+    /** 자란 아이를 어른으로 표시한다. 약혼한 상대가 있었으면 그 자리에서 혼인하고 알린다. */
+    private static void growUp(DynastyData data, IColony colony) {
+        for (ICitizenData citizen : List.copyOf(colony.getCitizenManager().getCitizens())) {
+            Person person = data.state.person(((PersonHolder) citizen).colonydynasty$getPerson());
+            if (person == null || person.adult || citizen.isChild()) {
+                continue;
+            }
+            Person spouse = SocialService.grownUp(data, person);
+            if (spouse != null) {
+                DynastyService.announce(colony, Component.translatable("message.colonydynasty.married", Texts.person(person), Texts.person(spouse)).withStyle(ChatFormatting.LIGHT_PURPLE));
+            }
+        }
+    }
+
     private static void age(DynastyData data, IColony colony) {
         int days = ModConfig.citizenDays();
         if (days <= 0) {

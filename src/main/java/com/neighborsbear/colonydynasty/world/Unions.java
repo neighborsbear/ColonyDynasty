@@ -39,8 +39,9 @@ public final class Unions {
         if (me.female == them.female) {
             return "same_sex";
         }
-        Set<UUID> both = Set.of(me.id, them.id);
-        if (dynasty.pregnancies.stream().anyMatch(p -> both.contains(p.player()) || both.contains(p.spouse()))) {
+        // 같은 두 사람 사이의 임신만 막는다. 다른 배우자와의 임신은 따로 간다
+        if (dynasty.pregnancies.stream().anyMatch(p -> p.player().equals(me.id) && p.spouse().equals(them.id)
+                || p.player().equals(them.id) && p.spouse().equals(me.id))) {
             return "expecting";
         }
         Person mother = me.female ? me : them;
