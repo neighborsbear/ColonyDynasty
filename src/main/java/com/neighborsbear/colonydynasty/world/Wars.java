@@ -317,7 +317,7 @@ public final class Wars {
     }
 
     static void gold(ServerPlayer player, int amount) {
-        Money.give(player, amount * (long) Money.GOLD);
+        Money.pay(player, amount * (long) Money.GOLD, Money.any(player));
     }
 
     // ---- 병사 ----

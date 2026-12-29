@@ -2,16 +2,9 @@ package com.neighborsbear.colonydynasty.core;
 
 import java.util.Locale;
 
-/** 화폐 한 벌에 드는 동전. 어느 화폐든 네 닢이 있고, 이름과 모양은 {@link Mint}마다 다르다. */
+/** 화폐 한 벌에 드는 동전. 어느 화폐든 네 닢이 있고, 이름과 모양, 올라가는 단위는 {@link Mint}마다 다르다. */
 public enum Coin {
-    COPPER(1), SILVER(10), GOLD(100), PLATINUM(1000);
-
-    /** 동화 몇 닢의 값인지. */
-    public final int pieces;
-
-    Coin(int pieces) {
-        this.pieces = pieces;
-    }
+    COPPER, SILVER, GOLD, PLATINUM;
 
     public String key() {
         return name().toLowerCase(Locale.ROOT);

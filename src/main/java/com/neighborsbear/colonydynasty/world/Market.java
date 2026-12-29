@@ -18,6 +18,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.trading.MerchantOffer;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -91,6 +92,12 @@ public final class Market {
             // 발전한 마을일수록 높은 단계의 물건을 판다
             int level = Math.max(1, Math.min(5, 1 + (int) (land.growth / 20)));
             stock = new Stock(day, tender, townsman.job == Folk.TRADER ? goods(player.server, land, tender) : craft(townsman, level, land.seed + townsman.slot, tender));
+            // 재고는 저장되어 있다. 월드에 다시 들어오거나 화폐를 바꿔도 새로 차지 않는다
+            int[] sold = land.soldDay == day ? land.sold.get(townsman.slot) : null;
+            for (int i = 0; sold != null && i < Math.min(sold.length, stock.deals.size()); i++) {
+                Deal deal = stock.deals.get(i);
+                deal.left = Math.max(0, deal.left - sold[i]);
+            }
             STOCKS.put(id, stock);
         }
         return stock.deals;
@@ -100,15 +107,27 @@ public final class Market {
     private static List<Deal> goods(MinecraftServer server, Land land, Money.Tender tender) {
         List<Deal> deals = new ArrayList<>();
         for (Goods.Specialty good : Goods.made(server, land)) {
-            deals.add(new Deal(List.of(), tender.price(good.value() * Money.GOLD), good.lot().copy(), 0, -2, 8));
+            long price = tender.money().charge(good.value() * Money.GOLD);
+            // 돈으로 쓰는 물건을 그 값보다 싸게 팔지 않는다
+            if (price >= worth(good.lot())) {
+                deals.add(new Deal(List.of(), price, good.lot().copy(), 0, -2, 8));
+            }
         }
         boolean lack = true;
         for (Goods.Specialty good : Goods.wanted(server, land)) {
             double source = Goods.source(server, land, good);
-            deals.add(new Deal(List.of(good.lot().copy()), 0, ItemStack.EMPTY, tender.price(Goods.price(server, land, good, lack) * Money.GOLD), source == Haul.UNKNOWN ? -1 : (int) source, lack ? 12 : 4));
+            long pays = tender.money().pays(Goods.price(server, land, good, lack) * Money.GOLD);
+            // 돈으로 쓰는 물건을 그 값보다 비싸게 사들이지도 않는다
+            if (pays > 0 && (worth(good.lot()) == 0 || pays <= worth(good.lot()))) {
+                deals.add(new Deal(List.of(good.lot().copy()), 0, ItemStack.EMPTY, pays, source == Haul.UNKNOWN ? -1 : (int) source, lack ? 12 : 4));
+            }
             lack = false;
         }
         return deals;
+    }
+
+    private static long worth(ItemStack stack) {
+        return stack.getCount() * Money.worth(stack);
     }
 
     /** 바닐라 주민의 거래표. */
@@ -125,12 +144,12 @@ public final class Market {
                 }
             }
             boolean paid = offer.getResult().is(Items.EMERALD);
-            long pays = paid ? Money.emeralds(offer.getResult().getCount()) : 0;
+            long pays = paid ? tender.money().pays(Money.emeralds(offer.getResult().getCount())) : 0;
             // 돈으로 쓰는 물건을 그 값보다 싸게 사들이거나 파는 거래는 뺀다
-            if (paid ? wants.stream().mapToLong(want -> want.getCount() * Money.worth(want)).sum() > pays : offer.getResult().getCount() * Money.worth(offer.getResult()) > 0) {
+            if (paid ? pays == 0 || wants.stream().anyMatch(want -> worth(want) > 0) : worth(offer.getResult()) > 0) {
                 continue;
             }
-            deals.add(new Deal(wants, price == 0 ? 0 : tender.price(price), paid ? ItemStack.EMPTY : offer.getResult().copy(), paid ? tender.pays(pays) : 0, -2, offer.getMaxUses()));
+            deals.add(new Deal(wants, price == 0 ? 0 : tender.money().charge(price), paid ? ItemStack.EMPTY : offer.getResult().copy(), pays, -2, offer.getMaxUses()));
         }
         return deals;
     }
@@ -230,12 +249,27 @@ public final class Market {
             said = why(player, deal, tender);
             for (int i = Math.max(1, Math.min(MOST, tag.getInt("count"))); i > 0 && why(player, deal, tender) == null; i--) {
                 close(player, land, deal, tender);
+                sold(land, day(player.server), townsman.slot, index, deals.size());
             }
             if (said == null) {
                 townsman.playSound(SoundEvents.VILLAGER_YES, 0.6F, 1);
             }
         }
         send(player, land, townsman, said == null ? null : said.copy().withStyle(ChatFormatting.DARK_RED));
+    }
+
+    /** 팔린 수를 장부에 적는다. */
+    private static void sold(Land land, long day, int slot, int index, int size) {
+        if (land.soldDay != day) {
+            land.sold.clear();
+            land.soldDay = day;
+        }
+        int[] counts = land.sold.get(slot);
+        if (counts == null || counts.length < size) {
+            counts = counts == null ? new int[size] : Arrays.copyOf(counts, size);
+            land.sold.put(slot, counts);
+        }
+        counts[index]++;
     }
 
     private static void close(ServerPlayer player, Land land, Deal deal, Money.Tender tender) {
@@ -254,7 +288,7 @@ public final class Market {
             player.getInventory().placeItemBackInInventory(deal.gives.copy());
         }
         if (deal.pays > 0) {
-            Money.give(player, deal.pays, tender);
+            Money.pay(player, deal.pays, tender);
         }
         deal.left--;
         land.wealth += 0.5;
