@@ -91,7 +91,7 @@ public final class FamilyTreeScreen extends BaseScreen {
         List<Node> grandchildren = row("grandchildren", y + space * 4);
         link(grandparents, parents, true);
         link(parents, family.stream().filter(n -> !isPartner(n)).toList(), false);
-        link(family.stream().filter(n -> n.id.equals(center) || isPartner(n)).toList(), children, false);
+        linkFamily(family.stream().filter(n -> n.id.equals(center) || isPartner(n)).toList(), children);
         link(children, grandchildren, true);
 
         highest = y;
@@ -217,6 +217,28 @@ public final class FamilyTreeScreen extends BaseScreen {
             int bend = (top + child.y) / 2 + (byParent && couples.size() > 1 ? couples.indexOf(child.parents) % 2 * 6 - 3 : 0);
             for (int from : parents) {
                 lines.add(new int[]{from, byParent ? top : top - NODE_HEIGHT / 2, from, bend, 0xFFE6D6AC});
+                lines.add(new int[]{from, bend, child.middle(), bend, 0xFFE6D6AC});
+                lines.add(new int[]{child.middle(), bend, child.middle(), child.y, 0xFFE6D6AC});
+            }
+        }
+    }
+
+    /** 가운데 줄의 배우자들과 자식을 잇는다. 자식은 자기 부모(배우자 각각)에게서 선이 나간다. 부모를 모르면 가운데에서 낸다. */
+    private void linkFamily(List<Node> upper, List<Node> lower) {
+        if (upper.isEmpty()) {
+            return;
+        }
+        int middle = (upper.get(0).middle() + upper.get(upper.size() - 1).middle()) / 2;
+        int top = upper.get(0).y + NODE_HEIGHT;
+        List<List<UUID>> couples = lower.stream().map(Node::parents).distinct().toList();
+        for (Node child : lower) {
+            List<Integer> parents = upper.stream().filter(p -> child.parents.contains(p.id)).map(Node::middle).toList();
+            if (parents.isEmpty()) {
+                parents = List.of(middle);
+            }
+            int bend = (top + child.y) / 2 + (couples.size() > 1 ? couples.indexOf(child.parents) % 2 * 6 - 3 : 0);
+            for (int from : parents) {
+                lines.add(new int[]{from, top - NODE_HEIGHT / 2, from, bend, 0xFFE6D6AC});
                 lines.add(new int[]{from, bend, child.middle(), bend, 0xFFE6D6AC});
                 lines.add(new int[]{child.middle(), bend, child.middle(), child.y, 0xFFE6D6AC});
             }

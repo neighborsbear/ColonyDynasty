@@ -16,7 +16,7 @@ import java.util.List;
 /** 이 모드의 아이템. 사람에게 쓰는 동작은 ItemActions에 있다. */
 public class DynastyItem extends Item {
     public enum Kind {
-        CHARTER, CONTRACT, CHRONICLE, ELIXIR
+        CHARTER, CONTRACT, CHRONICLE, ELIXIR, CURE
     }
 
     public final Kind kind;

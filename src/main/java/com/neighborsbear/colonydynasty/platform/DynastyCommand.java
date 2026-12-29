@@ -4,7 +4,20 @@ import com.neighborsbear.colonydynasty.compat.Citizens;
 import com.neighborsbear.colonydynasty.core.Bond;
 import com.neighborsbear.colonydynasty.core.CourtEvent;
 import com.neighborsbear.colonydynasty.core.House;
+import com.neighborsbear.colonydynasty.core.Land;
+import com.neighborsbear.colonydynasty.core.Life;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.storage.ServerLevelData;
 import com.neighborsbear.colonydynasty.core.Law;
+import com.neighborsbear.colonydynasty.world.Lands;
+import com.neighborsbear.colonydynasty.world.PlayerService;
+import com.neighborsbear.colonydynasty.world.Townsman;
+import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.Vec3;
 import com.neighborsbear.colonydynasty.core.Person;
 import com.neighborsbear.colonydynasty.core.RealmDeed;
 import com.neighborsbear.colonydynasty.world.Adoptions;
@@ -21,6 +34,7 @@ import com.neighborsbear.colonydynasty.world.Texts;
 import com.neighborsbear.colonydynasty.world.WorldData;
 import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.colony.IColony;
+import com.minecolonies.api.colony.IColonyManager;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
@@ -109,11 +123,17 @@ public final class DynastyCommand {
                             data.setDirty();
                             return ok(player, "renamed", name);
                         }))))
-                // 테스트용. 진행자만 쓴다: /dynasty opinion <citizen id> <amount>
+                // 테스트용. 진행자만 쓴다: /dynasty skip <days>. 게임 시간을 며칠 건너뛴다
+                .then(Commands.literal("skip").requires(source -> source.hasPermission(2))
+                        .then(Commands.argument("days", IntegerArgumentType.integer(1, 3650))
+                                .executes(c -> skip(c.getSource().getPlayerOrException(), IntegerArgumentType.getInteger(c, "days")))))
+                // 테스트용. 진행자만 쓴다: /dynasty possess. 바라보는 시민에게 바로 빙의한다. 아이도, 나이와 상관없이
+                .then(Commands.literal("possess").requires(source -> source.hasPermission(2))
+                        .executes(c -> possess(c.getSource().getPlayerOrException())))
+                // 테스트용. 진행자만 쓴다: /dynasty opinion <amount>. 바라보는 NPC에게 적용한다
                 .then(Commands.literal("opinion").requires(source -> source.hasPermission(2))
-                        .then(Commands.argument("citizen", IntegerArgumentType.integer(1))
-                                .then(Commands.argument("amount", IntegerArgumentType.integer(-100, 100))
-                                        .executes(c -> opinion(c.getSource().getPlayerOrException(), IntegerArgumentType.getInteger(c, "citizen"), IntegerArgumentType.getInteger(c, "amount"))))))
+                        .then(Commands.argument("amount", IntegerArgumentType.integer(-100, 100))
+                                .executes(c -> opinion(c.getSource().getPlayerOrException(), IntegerArgumentType.getInteger(c, "amount")))))
                 .then(Commands.literal("prestige").requires(source -> source.hasPermission(2))
                         .then(Commands.argument("amount", IntegerArgumentType.integer(-100000, 100000))
                                 .executes(c -> run(c.getSource(), false, (player, colony, data, house) -> {
@@ -230,18 +250,76 @@ public final class DynastyCommand {
         return 1;
     }
 
-    /** 테스트용: 시민이 나를 보는 호감도를 바로 올리거나 내린다. */
-    private static int opinion(ServerPlayer player, int id, int amount) {
-        IColony colony = Citizens.colonyFor(player);
-        ICitizenData citizen = colony == null ? null : colony.getCitizenManager().getCivilian(id);
-        if (citizen == null) {
-            return fail(player, colony == null ? "no_colony" : "not_citizen");
+    /** 테스트용: 게임 시간을 며칠 건너뛴다. 임신과 쿨다운이 그만큼 지나고, 성인의 나이도 함께 늘어난다. 시민 아이의 성장은 MineColonies가 따로 세므로 건너뛰지 않는다. */
+    private static int skip(ServerPlayer player, int days) {
+        ServerLevel level = player.server.overworld();
+        long ticks = days * Life.DAY;
+        ((ServerLevelData) level.getLevelData()).setGameTime(level.getGameTime() + ticks);
+        // MineColonies 아이는 AI가 세는 시간으로 자란다. 건너뛴 날이면 모두 자란 것으로 한다
+        for (IColony colony : List.copyOf(IColonyManager.getInstance().getAllColonies())) {
+            for (ICitizenData citizen : List.copyOf(colony.getCitizenManager().getCitizens())) {
+                if (citizen.isChild()) {
+                    citizen.getEntity().ifPresent(e -> e.setIsChild(false));
+                    citizen.setIsChild(false);
+                }
+            }
         }
         DynastyData data = DynastyData.get(player.server);
-        Bond bond = SocialService.bond(data, SocialService.personOf(data, player), Citizens.person(data, citizen));
+        for (Person person : data.state.people()) {
+            if (person.alive && person.adult) {
+                person.age += ticks;
+            }
+        }
+        data.setDirty();
+        return ok(player, "skipped", days);
+    }
+
+    /** 테스트용: 바라보는 시민의 몸으로 바로 빙의한다. 혈연, 나이, 아이 여부, 왕위 조건을 보지 않는다. */
+    private static int possess(ServerPlayer player) {
+        Entity target = gaze(player);
+        if (!(target instanceof AbstractEntityCitizen citizen) || citizen.getCitizenData() == null) {
+            return fail(player, "no_npc");
+        }
+        // 역할 기록이 없는 플레이어도 빙의할 수 있도록 먼저 만든다
+        SocialService.personOf(DynastyData.get(player.server), player);
+        PlayerService.handOver(player, citizen.getCitizenData());
+        return 1;
+    }
+
+    /** 테스트용: 바라보는 NPC의 호감도를 칭찬처럼 바로 올리거나 내린다. 나에 대한 그 사람의 호감도가 바뀐다. */
+    private static int opinion(ServerPlayer player, int amount) {
+        Entity target = gaze(player);
+        DynastyData data = DynastyData.get(player.server);
+        Person other = null;
+        String name = null;
+        if (target instanceof AbstractEntityCitizen entity && entity.getCitizenData() != null) {
+            other = Citizens.person(data, entity.getCitizenData());
+            name = entity.getName().getString();
+        } else if (target instanceof Townsman townsman && townsman.land != null) {
+            Land land = WorldData.get(player.server).lands.get(townsman.land);
+            if (land != null) {
+                other = Lands.meet(player.server, land, townsman);
+                name = other.name;
+            }
+        }
+        if (other == null) {
+            return fail(player, "no_npc");
+        }
+        Bond bond = SocialService.bond(data, SocialService.personOf(data, player), other);
         bond.change(amount);
         data.setDirty();
-        return ok(player, "opinion_set", citizen.getName(), bond.opinion);
+        return ok(player, "opinion_set", name, bond.opinion);
+    }
+
+    /** 플레이어가 바라보는 시민이나 이웃 주민. 없으면 null. */
+    private static Entity gaze(ServerPlayer player) {
+        final double reach = 16;
+        Vec3 eye = player.getEyePosition();
+        Vec3 look = player.getLookAngle().scale(reach);
+        AABB box = player.getBoundingBox().expandTowards(look).inflate(1);
+        EntityHitResult hit = ProjectileUtil.getEntityHitResult(player, eye, eye.add(look), box,
+                e -> e instanceof AbstractEntityCitizen || e instanceof Townsman, reach * reach);
+        return hit == null ? null : hit.getEntity();
     }
 
     private static int chooseHeir(ServerPlayer player, IColony colony, DynastyData data, House house, int id) {

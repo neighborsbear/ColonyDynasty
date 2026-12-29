@@ -29,6 +29,8 @@ public final class Person {
     public boolean female;
     public boolean alive = true;
     public boolean adult = true;
+    /** 불임 치유 약을 먹었다. 불임 특성이 있어도 아이를 가질 수 있다. */
+    public boolean cured;
     /** 어른이 된 뒤로 산 시간(틱). */
     public long age;
     /** 시민과의 혼인에서 정해지는 배우자. 플레이어끼리의 혼인은 spouses에만 쌓는다. */

@@ -41,6 +41,9 @@ public final class ItemActions {
         } else if (kind == DynastyItem.Kind.ELIXIR) {
             ItemStack held = player.getMainHandItem().is(ModItems.ELIXIR.get()) ? player.getMainHandItem() : player.getOffhandItem();
             finish(player, held, PlayerService.rejuvenate(player));
+        } else if (kind == DynastyItem.Kind.CURE) {
+            ItemStack held = player.getMainHandItem().is(ModItems.CURE.get()) ? player.getMainHandItem() : player.getOffhandItem();
+            finish(player, held, PlayerService.cure(player));
         } else if (player.isShiftKeyDown()) {
             Board.open(player, Board.Tab.REALM);
         } else {

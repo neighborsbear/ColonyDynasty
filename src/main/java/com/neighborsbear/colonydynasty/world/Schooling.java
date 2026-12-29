@@ -89,6 +89,29 @@ public final class Schooling {
         }
     }
 
+    /** 빙의한 아이가 스스로 배운다. 배울 것은 플레이어가 정한다. 다 자라면 어른이 된다. */
+    static void self(DynastyData data, Person child, long ticks) {
+        Youth youth = child.youth;
+        long total = Math.max(1, ModConfig.youthDays()) * Life.DAY;
+        if (ModConfig.youthDays() <= 0 || youth.time >= total) {
+            finish(child);
+            return;
+        }
+        youth.time += ticks;
+        if (youth.lesson != null) {
+            child.learn(youth.lesson, Youth.gain(child.effective(youth.lesson), ticks, total) * Youth.PLAYER * ModConfig.youthLearning());
+        }
+        if (youth.time >= total) {
+            finish(child);
+        }
+    }
+
+    private static void finish(Person child) {
+        child.youth = null;
+        child.adult = true;
+        child.epithet = child.nickname();
+    }
+
     /** 플레이어는 아이가 사는 정착지 안에 있어야 가르친다. */
     private static boolean present(DynastyData data, IColony colony, Person tutor) {
         if (!tutor.player) {

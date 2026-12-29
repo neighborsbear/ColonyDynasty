@@ -180,6 +180,7 @@ public final class Views {
                     Component.translatable("gift.colonydynasty." + Gift.favorite(person.id).key()).withStyle(ChatFormatting.DARK_GREEN),
                     Component.translatable("gift.colonydynasty." + Gift.disliked(person.id).key()).withStyle(ChatFormatting.DARK_RED)));
         }
+        lines.add(Component.translatable("text.colonydynasty.sex", Component.translatable(person.female ? "text.colonydynasty.female" : "text.colonydynasty.male")));
         if (!citizen.isChild()) {
             lines.add(Component.translatable("text.colonydynasty.age", person.age / Life.DAY,
                     Component.translatable("text.colonydynasty." + (Life.elder(person, ModConfig.citizenDays(), ModConfig.lifeSpread()) ? "elder" : "adult"))));

@@ -228,8 +228,8 @@ public final class Whims {
 
     private static Component crush(DynastyData data, IColony colony, Person actor, List<Person> others) {
         ICitizenData me = Citizens.find(colony, actor.id);
-        List<Person> single = me == null || DynastyService.taken(me, actor) ? List.of() : others.stream().filter(p -> p.female != actor.female
-                && data.state.closeness(actor, p) < Kin.NEAR / 4 && !data.state.direct(actor, p) && (p.betrothed == null || p.betrothed.equals(actor.id)) && (actor.betrothed == null || actor.betrothed.equals(p.id)) && !DynastyService.taken(Objects.requireNonNull(Citizens.find(colony, p.id)), p)).toList();
+        List<Person> single = me == null || DynastyService.taken(data, me, actor) ? List.of() : others.stream().filter(p -> p.female != actor.female
+                && data.state.closeness(actor, p) < Kin.NEAR / 4 && !data.state.direct(actor, p) && (p.betrothed == null || p.betrothed.equals(actor.id)) && (actor.betrothed == null || actor.betrothed.equals(p.id)) && !DynastyService.taken(data, Objects.requireNonNull(Citizens.find(colony, p.id)), p)).toList();
         if (single.isEmpty()) {
             return befriend(actor, others);
         }

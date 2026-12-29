@@ -265,6 +265,9 @@ public class DynastyData extends SavedData {
         tag.putBoolean("player", p.player);
         tag.putBoolean("alive", p.alive);
         tag.putBoolean("adult", p.adult);
+        if (p.cured) {
+            tag.putBoolean("cured", true);
+        }
         tag.putLong("age", p.age);
         tag.putLong("died", p.died);
         tag.putInt("depth", p.depth);
@@ -339,6 +342,7 @@ public class DynastyData extends SavedData {
                 tag.getBoolean("player"), genome, tag.getInt("depth"), getId(tag, "parentA"), getId(tag, "parentB"));
         p.alive = tag.getBoolean("alive");
         p.adult = !tag.contains("adult") || tag.getBoolean("adult");
+        p.cured = tag.getBoolean("cured");
         p.age = tag.getLong("age");
         p.died = tag.getLong("died");
         getLearned(tag, "learned", p);
