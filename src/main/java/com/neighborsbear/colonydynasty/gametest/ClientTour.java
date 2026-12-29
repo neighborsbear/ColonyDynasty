@@ -386,7 +386,7 @@ public final class ClientTour {
     private static ICitizenData citizen(String name, boolean female, double x, double z, int[] base, int[] grades) {
         ICitizenData citizen = Citizens.create(colony, name, female, false, null);
         UUID id = UUID.randomUUID();
-        data().state.addWild(id, name, female, false, new Genome(base, grades, false)).colony = Citizens.key(colony);
+        data().state.addWild(id, name, female, false, new Genome(base, grades)).colony = Citizens.key(colony);
         ((PersonHolder) citizen).colonydynasty$setPerson(id);
         Citizens.spawn(colony, citizen, BlockPos.containing(x, CENTER.getY(), z));
         pin(entity(citizen), x, z);
@@ -583,7 +583,7 @@ public final class ClientTour {
             ICitizenData sibling = Citizens.create(colony, "", true, true, null);
             sibling.setName("마리 에버하트");
             Person me = data().played(player().getUUID());
-            Person person = data().state.addChild(UUID.randomUUID(), "마리 에버하트", true, new Genome(new int[]{60, 44, 70, 52}, new int[]{0, 0, 1, 0}, false), me, person(mother));
+            Person person = data().state.addChild(UUID.randomUUID(), "마리 에버하트", true, new Genome(new int[]{60, 44, 70, 52}, new int[]{0, 0, 1, 0}), me, person(mother));
             person.colony = Citizens.key(colony);
             ((PersonHolder) sibling).colonydynasty$setPerson(person.id);
             Citizens.spawn(colony, sibling, CENTER.offset(-3, 0, 3));
@@ -707,7 +707,7 @@ public final class ClientTour {
 
         // 12대를 이은 가문에서 휠을 올려 시조까지 본다
         server(5, () -> {
-            Person person = data().state.addWild(UUID.randomUUID(), "시조 에버하트", false, false, new Genome(new int[]{50, 50, 50, 50}, new int[4], false));
+            Person person = data().state.addWild(UUID.randomUUID(), "시조 에버하트", false, false, new Genome(new int[]{50, 50, 50, 50}, new int[4]));
             person.house = house().id;
             person.houseGeneration = 1;
             for (int i = 2; i <= 12; i++) {

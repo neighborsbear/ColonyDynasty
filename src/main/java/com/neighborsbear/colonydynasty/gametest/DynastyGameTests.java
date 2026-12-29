@@ -177,7 +177,7 @@ public class DynastyGameTests {
     }
 
     private static Genome genome(int base, int grade) {
-        return new Genome(new int[]{base, base, base, base}, new int[]{grade, grade, grade, grade}, false);
+        return new Genome(new int[]{base, base, base, base}, new int[]{grade, grade, grade, grade});
     }
 
     /** 재능을 정해 놓은 시민. */
@@ -547,7 +547,7 @@ public class DynastyGameTests {
         Scene s = scene(helper);
         s.ok(PlayerService.found(s.player, "Lion", false, false));
         Person first = s.data.played(s.player.getUUID());
-        Person dead = s.data.state.addChild(UUID.randomUUID(), "Old Lion", true, new Genome(new int[]{100, 1, 57, 33}, new int[]{3, -1, 0, 2}, true), first, null);
+        Person dead = s.data.state.addChild(UUID.randomUUID(), "Old Lion", true, new Genome(new int[]{100, 1, 57, 33}, new int[]{3, -1, 0, 2}), first, null);
         Person child = s.data.state.addChild(UUID.randomUUID(), "Young Lion", false, genome(50, 0), dead, null);
         dead.age = 12345;
         dead.partner = first.id;
@@ -574,7 +574,7 @@ public class DynastyGameTests {
         s.check(read.name.equals("Old Lion") && read.female && !read.alive && read.archived && read.adult == dead.adult && read.age == 12345 && read.died == 1000
                 && read.order == dead.order && read.depth == dead.depth && first.id.equals(read.parentA) && first.id.equals(read.partner)
                 && read.house.equals(dead.house) && read.houseGeneration == 2, "The archived record changed");
-        s.check(read.genome.pack() == dead.genome.pack() && read.genome.total() == dead.genome.total() && read.genome.inbred(), "The aptitudes changed");
+        s.check(read.genome.pack() == dead.genome.pack() && read.genome.total() == dead.genome.total(), "The aptitudes changed");
         s.check(copy.state.childrenOf(first.id).contains(read) && copy.state.ancestors(copy.state.person(child.id), 2).contains(copy.state.person(first.id)), "The family tree broke");
         CompoundTag after = copy.looks.get(dead.id);
         for (String key : after.getAllKeys()) {

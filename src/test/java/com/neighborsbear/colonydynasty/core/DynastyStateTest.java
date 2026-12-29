@@ -14,7 +14,7 @@ class DynastyStateTest {
     private final Random random = new Random(42);
 
     private static Genome genome(int base) {
-        return new Genome(new int[]{base, base, base, base}, new int[4], false);
+        return new Genome(new int[]{base, base, base, base}, new int[4]);
     }
 
     private Person wild(String name, int base) {
@@ -81,6 +81,21 @@ class DynastyStateTest {
             inbred += Heredity.child(genome(60), genome(60), NONE, NONE, 0.25, Rules.DEFAULT, random).total();
         }
         assertTrue(inbred < normal * 0.7);
+    }
+
+    @Test
+    void defectsGrowWithCloseKinAndGenerations() {
+        // 3대까지는 대마다 0.1%씩, 그 뒤에는 세 대마다 50배씩(6대에 15%)
+        assertEquals(0.001, Heredity.defectBonus(1, 0.25), 1e-9);
+        assertEquals(0.003, Heredity.defectBonus(3, 0.25), 1e-9);
+        assertEquals(0.15, Heredity.defectBonus(6, 0.25), 1e-9);
+        assertTrue(Heredity.defectBonus(4, 0.25) > 0.003 && Heredity.defectBonus(5, 0.25) > 2 * Heredity.defectBonus(4, 0.25));
+        assertEquals(0, Heredity.defectBonus(0, 0.25), 1e-9);
+        // 가까울수록 더 크다: 사촌은 형제자매의 1/4
+        assertEquals(0.00025, Heredity.defectBonus(1, 0.0625), 1e-9);
+        assertTrue(Heredity.defectBonus(2, 0.25) > Heredity.defectBonus(2, 0.0625));
+        assertTrue(Heredity.defectBonus(6, 0.25) < Heredity.defectBonus(7, 0.25));
+        assertEquals(0.0375, Heredity.defectBonus(6, 0.0625), 1e-9);
     }
 
     @Test
@@ -423,7 +438,7 @@ class DynastyStateTest {
 
     @Test
     void closeKinRaiseRareButStrongLines() {
-        Genome founder = new Genome(new int[]{60, 60, 60, 60}, new int[]{2, 2, 2, 2}, false);
+        Genome founder = new Genome(new int[]{60, 60, 60, 60}, new int[]{2, 2, 2, 2});
         Rules rules = Rules.DEFAULT;
         java.util.Random random = new java.util.Random(7);
         int pure = 0;
@@ -436,9 +451,9 @@ class DynastyStateTest {
             pure += line.pure() ? 1 : 0;
             flawed += line.lineage() == 0 ? 1 : 0;
             assertEquals(line.lineage(), Genome.unpack(line.pack()).lineage());
-            assertEquals(line.inbred(), Genome.unpack(line.pack()).inbred());
         }
-        assertTrue(pure > 100 && pure < 1600 && flawed > pure, pure + " pure, " + flawed + " flawed");
+        // 사촌끼리 3대는 결함이 드물다(대마다 0.1%의 1/4씩). 그래서 대부분 순수한 혈통이 된다
+        assertTrue(pure > 3800 && flawed > 0 && flawed < 200, pure + " pure, " + flawed + " flawed");
     }
 
     @Test
