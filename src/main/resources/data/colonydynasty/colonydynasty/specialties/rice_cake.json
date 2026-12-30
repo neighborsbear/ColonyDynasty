@@ -1,0 +1,11 @@
+{
+  "item": "colonydynasty:rice_cake",
+  "count": 4,
+  "kind": "food",
+  "value": 2,
+  "weight": 10,
+  "climate": {
+    "min_temperature": 0.5,
+    "max_temperature": 1
+  }
+}

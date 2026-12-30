@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "colonydynasty:porcelain"
+    }
+  ],
+  "result": {
+    "id": "minecraft:flower_pot",
+    "count": 4
+  }
+}

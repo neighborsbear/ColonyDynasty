@@ -1,0 +1,11 @@
+{
+  "item": "colonydynasty:lute",
+  "count": 1,
+  "kind": "music",
+  "value": 6,
+  "weight": 6,
+  "climate": {
+    "min_temperature": 0.2,
+    "max_temperature": 1
+  }
+}

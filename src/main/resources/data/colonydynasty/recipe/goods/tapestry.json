@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "SSS",
+    "CIC",
+    "CCC"
+  ],
+  "key": {
+    "S": {
+      "item": "minecraft:stick"
+    },
+    "C": {
+      "item": "colonydynasty:cotton_cloth"
+    },
+    "I": {
+      "item": "colonydynasty:indigo"
+    }
+  },
+  "result": {
+    "id": "colonydynasty:tapestry",
+    "count": 1
+  }
+}

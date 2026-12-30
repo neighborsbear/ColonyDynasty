@@ -1,0 +1,11 @@
+{
+  "item": "colonydynasty:moon_silk",
+  "count": 1,
+  "kind": "clothing",
+  "value": 16,
+  "weight": 2,
+  "climate": {
+    "max_temperature": 0.2
+  },
+  "hidden": true
+}

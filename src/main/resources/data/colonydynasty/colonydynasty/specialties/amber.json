@@ -1,0 +1,10 @@
+{
+  "item": "colonydynasty:amber",
+  "count": 2,
+  "kind": "jewel",
+  "value": 5,
+  "weight": 8,
+  "climate": {
+    "max_temperature": 0.5
+  }
+}

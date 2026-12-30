@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "DID",
+    " S ",
+    " S "
+  ],
+  "key": {
+    "D": {
+      "item": "colonydynasty:damascus_ingot"
+    },
+    "I": {
+      "item": "minecraft:iron_ingot"
+    },
+    "S": {
+      "item": "minecraft:stick"
+    }
+  },
+  "result": {
+    "id": "colonydynasty:steel_pickaxe",
+    "count": 1
+  }
+}

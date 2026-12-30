@@ -1,0 +1,10 @@
+{
+  "item": "colonydynasty:horn_bow",
+  "count": 1,
+  "kind": "weapon",
+  "value": 9,
+  "weight": 5,
+  "climate": {
+    "max_temperature": 0.5
+  }
+}

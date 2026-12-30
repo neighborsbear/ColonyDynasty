@@ -1,0 +1,11 @@
+{
+  "item": "colonydynasty:riding_boots",
+  "count": 1,
+  "kind": "armor",
+  "value": 5,
+  "weight": 6,
+  "climate": {
+    "min_temperature": 0.2,
+    "max_temperature": 1
+  }
+}

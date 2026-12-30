@@ -1,0 +1,10 @@
+{
+  "item": "colonydynasty:tapestry",
+  "count": 1,
+  "kind": "decoration",
+  "value": 7,
+  "weight": 6,
+  "climate": {
+    "max_temperature": 1
+  }
+}

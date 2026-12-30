@@ -1,0 +1,11 @@
+{
+  "item": "colonydynasty:dragon_tear",
+  "count": 1,
+  "kind": "jewel",
+  "value": 20,
+  "weight": 2,
+  "climate": {
+    "min_temperature": 1.5
+  },
+  "hidden": true
+}

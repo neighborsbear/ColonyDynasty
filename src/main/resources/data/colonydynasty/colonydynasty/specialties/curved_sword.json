@@ -1,0 +1,10 @@
+{
+  "item": "colonydynasty:curved_sword",
+  "count": 1,
+  "kind": "weapon",
+  "value": 8,
+  "weight": 5,
+  "climate": {
+    "min_temperature": 1
+  }
+}

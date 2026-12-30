@@ -1,0 +1,10 @@
+{
+  "item": "colonydynasty:silk_robe",
+  "count": 1,
+  "kind": "clothing",
+  "value": 8,
+  "weight": 6,
+  "climate": {
+    "min_temperature": 0.5
+  }
+}

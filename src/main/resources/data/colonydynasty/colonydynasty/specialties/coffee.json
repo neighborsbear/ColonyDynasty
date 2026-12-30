@@ -1,0 +1,10 @@
+{
+  "item": "colonydynasty:coffee",
+  "count": 2,
+  "kind": "drink",
+  "value": 3,
+  "weight": 10,
+  "climate": {
+    "min_temperature": 1
+  }
+}

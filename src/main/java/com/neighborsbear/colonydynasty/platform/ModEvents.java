@@ -103,6 +103,7 @@ public final class ModEvents {
             });
         }
         bus.addListener((ItemTooltipEvent event) -> Money.describe(event.getItemStack(), event.getToolTip()));
+        bus.addListener((ItemTooltipEvent event) -> Wares.describe(event.getItemStack(), event.getToolTip()));
         // 웅크리고 땅을 우클릭하면 안고 있던 아기를 내려놓는다
         bus.addListener((PlayerInteractEvent.RightClickBlock event) -> {
             if (event.getHand() == InteractionHand.MAIN_HAND && event.getEntity().isShiftKeyDown() && Cradles.carried(event.getEntity()) != null) {

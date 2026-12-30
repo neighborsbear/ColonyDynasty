@@ -1,0 +1,10 @@
+{
+  "item": "colonydynasty:mail_shirt",
+  "count": 1,
+  "kind": "armor",
+  "value": 9,
+  "weight": 5,
+  "climate": {
+    "max_temperature": 1
+  }
+}

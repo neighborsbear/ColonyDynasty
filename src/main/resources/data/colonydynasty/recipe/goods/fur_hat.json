@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "FFF",
+    "F F"
+  ],
+  "key": {
+    "F": {
+      "item": "colonydynasty:fur"
+    }
+  },
+  "result": {
+    "id": "colonydynasty:fur_hat",
+    "count": 1
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "item": "colonydynasty:pearl_necklace",
+  "count": 1,
+  "kind": "decoration",
+  "value": 9,
+  "weight": 4,
+  "climate": {
+    "min_temperature": 0.5
+  }
+}

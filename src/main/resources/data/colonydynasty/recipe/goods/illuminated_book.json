@@ -1,0 +1,22 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "minecraft:book"
+    },
+    {
+      "item": "colonydynasty:indigo"
+    },
+    {
+      "item": "colonydynasty:saffron"
+    },
+    {
+      "item": "minecraft:gold_nugget"
+    }
+  ],
+  "result": {
+    "id": "colonydynasty:illuminated_book",
+    "count": 1
+  }
+}

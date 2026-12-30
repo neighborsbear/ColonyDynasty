@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "PPP",
+    "PSP",
+    " G "
+  ],
+  "key": {
+    "P": {
+      "item": "colonydynasty:pearl"
+    },
+    "S": {
+      "item": "minecraft:string"
+    },
+    "G": {
+      "item": "minecraft:gold_ingot"
+    }
+  },
+  "result": {
+    "id": "colonydynasty:pearl_necklace",
+    "count": 1
+  }
+}

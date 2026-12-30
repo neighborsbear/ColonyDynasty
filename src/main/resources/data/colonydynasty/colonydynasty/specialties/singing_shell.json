@@ -1,0 +1,12 @@
+{
+  "item": "colonydynasty:singing_shell",
+  "count": 1,
+  "kind": "music",
+  "value": 15,
+  "weight": 2,
+  "climate": {
+    "min_temperature": 0.4,
+    "max_temperature": 1
+  },
+  "hidden": true
+}

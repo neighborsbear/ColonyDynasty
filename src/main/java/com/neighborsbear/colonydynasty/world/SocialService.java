@@ -439,11 +439,23 @@ public final class SocialService {
             }
             return new Gifted(hurt, avoids);
         }
-        int change = bond.gift(value(stack), Gift.taste(other.id, kind(stack)), personality);
+        int change = weigh(player.server, bond, other, stack, personality);
         if (!player.getAbilities().instabuild) {
             stack.shrink(1);
         }
         return new Gifted(change, null);
+    }
+
+    /** 선물 하나의 호감도를 재서 올린다. 특산품이면 값을 더 치고, 좋아하는 종류면 취향을 더 얹으며, 까닭을 따로 적는다. */
+    public static int weigh(MinecraftServer server, Bond bond, Person other, ItemStack stack, Personality personality) {
+        Goods.Specialty good = Goods.of(server, stack);
+        if (good == null) {
+            return bond.gift(value(stack), Gift.taste(other.id, kind(stack)), personality);
+        }
+        Gift kind = kind(stack) != null ? kind(stack) : Gift.of(good.kind());
+        int taste = Gift.taste(other.id, kind) + (kind != null && kind == Gift.favorite(other.id) ? 6 : 0);
+        int worth = Math.min(12, Math.max(value(stack), 4 + good.value() / good.lot().getCount()));
+        return bond.gift(worth, taste, personality, "reason.colonydynasty.fine_gift");
     }
 
     /** 다른 사람과 약혼한 채 혼인하면 버림받은 사람이 원망한다. */

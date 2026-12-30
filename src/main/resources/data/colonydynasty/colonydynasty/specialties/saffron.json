@@ -1,0 +1,10 @@
+{
+  "item": "colonydynasty:saffron",
+  "count": 2,
+  "kind": "scent",
+  "value": 5,
+  "weight": 8,
+  "climate": {
+    "min_temperature": 0.8
+  }
+}

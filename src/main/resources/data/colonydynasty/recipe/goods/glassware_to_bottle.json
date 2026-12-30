@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "colonydynasty:glassware"
+    }
+  ],
+  "result": {
+    "id": "minecraft:glass_bottle",
+    "count": 4
+  }
+}

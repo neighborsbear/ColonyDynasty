@@ -1,0 +1,10 @@
+{
+  "item": "colonydynasty:felling_axe",
+  "count": 1,
+  "kind": "tool",
+  "value": 7,
+  "weight": 5,
+  "climate": {
+    "max_temperature": 0.5
+  }
+}

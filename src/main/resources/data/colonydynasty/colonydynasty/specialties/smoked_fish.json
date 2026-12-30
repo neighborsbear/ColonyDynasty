@@ -1,0 +1,10 @@
+{
+  "item": "colonydynasty:smoked_fish",
+  "count": 4,
+  "kind": "food",
+  "value": 2,
+  "weight": 10,
+  "climate": {
+    "max_temperature": 0.4
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "item": "colonydynasty:mead",
+  "count": 2,
+  "kind": "drink",
+  "value": 3,
+  "weight": 10,
+  "climate": {
+    "max_temperature": 0.6
+  }
+}

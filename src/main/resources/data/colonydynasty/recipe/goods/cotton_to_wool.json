@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "colonydynasty:cotton_cloth"
+    },
+    {
+      "item": "colonydynasty:cotton_cloth"
+    }
+  ],
+  "result": {
+    "id": "minecraft:white_wool",
+    "count": 2
+  }
+}

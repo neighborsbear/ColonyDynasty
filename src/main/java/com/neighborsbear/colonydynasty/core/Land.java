@@ -105,6 +105,8 @@ public final class Land {
     public UUID crowned;
     /** 특산품이 여덟 가지뿐이던 때부터 있던 마을인지. good과 lack을 그대로 쓴다. */
     public boolean settledGoods;
+    /** 특산품을 고르는 판의 번호. 예전에 저장한 마을은 0이고, 새로 고른 마을은 지금 판의 번호다. */
+    public int goodsEdition = 1;
     /** 플레이어가 한 번이라도 가 보았거나 소식을 들었는지. */
     public boolean known;
 

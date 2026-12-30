@@ -1,6 +1,8 @@
 {
   "values": [
     "minecraft:milk_bucket",
-    "minecraft:cake"
+    "minecraft:cake",
+    "colonydynasty:aged_cheese",
+    "colonydynasty:chocolate"
   ]
 }
