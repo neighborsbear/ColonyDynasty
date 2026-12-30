@@ -29,7 +29,9 @@ import com.neighborsbear.colonydynasty.world.DynastyData;
 import com.neighborsbear.colonydynasty.world.DynastyService;
 import com.neighborsbear.colonydynasty.world.Goods;
 import com.neighborsbear.colonydynasty.world.Realm;
+import com.neighborsbear.colonydynasty.world.Schooling;
 import com.neighborsbear.colonydynasty.world.SocialService;
+import com.neighborsbear.colonydynasty.world.Suitors;
 import com.neighborsbear.colonydynasty.world.Texts;
 import com.neighborsbear.colonydynasty.world.WorldData;
 import com.minecolonies.api.colony.ICitizenData;
@@ -90,6 +92,30 @@ public final class DynastyCommand {
 
         dispatcher.register(Commands.literal("dynasty")
                 .executes(c -> showOverview(c.getSource().getPlayerOrException()))
+                .then(Commands.literal("offers").executes(c -> {
+                    List<Component> lines = Suitors.list(c.getSource().getPlayerOrException());
+                    if (lines.isEmpty()) {
+                        return say(c.getSource(), Component.translatable("message.colonydynasty.no_offers"));
+                    }
+                    lines.forEach(line -> c.getSource().sendSuccess(() -> line, false));
+                    return lines.size();
+                }))
+                .then(Commands.literal("offer").then(Commands.argument("from", StringArgumentType.word())
+                        .then(Commands.argument("to", StringArgumentType.word())
+                                .then(Commands.argument("answer", StringArgumentType.word()).executes(c -> {
+                                    ServerPlayer player = c.getSource().getPlayerOrException();
+                                    UUID from;
+                                    UUID to;
+                                    try {
+                                        from = UUID.fromString(StringArgumentType.getString(c, "from"));
+                                        to = UUID.fromString(StringArgumentType.getString(c, "to"));
+                                    } catch (IllegalArgumentException e) {
+                                        return 0;
+                                    }
+                                    DynastyService.Result result = Suitors.answer(player, from, to, StringArgumentType.getString(c, "answer").equals("yes"));
+                                    player.sendSystemMessage(result.message());
+                                    return result.success() ? 1 : 0;
+                                })))))
                 .then(Commands.literal("members").executes(c -> run(c.getSource(), false, (player, colony, data, house) -> {
                     Texts.members(colony, data.state, house).forEach(player::sendSystemMessage);
                     return 1;
@@ -250,21 +276,29 @@ public final class DynastyCommand {
         return 1;
     }
 
-    /** 테스트용: 게임 시간을 며칠 건너뛴다. 임신과 쿨다운이 그만큼 지나고, 성인의 나이도 함께 늘어난다. 시민 아이의 성장은 MineColonies가 따로 세므로 건너뛰지 않는다. */
+    /** 테스트용: 게임 시간을 며칠 건너뛴다. 임신과 쿨다운이 그만큼 지나고, 성인의 나이도 함께 늘어난다. 교육을 받는 아이는 건너뛴 만큼 배우고 자란다. */
     private static int skip(ServerPlayer player, int days) {
         ServerLevel level = player.server.overworld();
         long ticks = days * Life.DAY;
         ((ServerLevelData) level.getLevelData()).setGameTime(level.getGameTime() + ticks);
-        // MineColonies 아이는 AI가 세는 시간으로 자란다. 건너뛴 날이면 모두 자란 것으로 한다
+        DynastyData data = DynastyData.get(player.server);
+        // 교육을 받는 시민 아이는 건너뛴 만큼 배우고 자란다. 아기는 MineColonies가 따로 세므로 모두 자란 것으로 한다
         for (IColony colony : List.copyOf(IColonyManager.getInstance().getAllColonies())) {
             for (ICitizenData citizen : List.copyOf(colony.getCitizenManager().getCitizens())) {
-                if (citizen.isChild()) {
+                if (!citizen.isChild()) {
+                    continue;
+                }
+                Person person = Citizens.person(data, citizen);
+                if (person.youth != null) {
+                    Schooling.hurry(data, person, citizen, ticks);
+                } else {
                     citizen.getEntity().ifPresent(e -> e.setIsChild(false));
                     citizen.setIsChild(false);
                 }
             }
         }
-        DynastyData data = DynastyData.get(player.server);
+        // 접속한 플레이어가 아이라면 건너뛴 만큼 배우고 자란다. 다 자라면 어른이 된다
+        PlayerService.slept(player.server, ticks);
         for (Person person : data.state.people()) {
             if (person.alive && person.adult) {
                 person.age += ticks;
@@ -311,15 +345,9 @@ public final class DynastyCommand {
         return ok(player, "opinion_set", name, bond.opinion);
     }
 
-    /** 플레이어가 바라보는 시민이나 이웃 주민. 없으면 null. */
+    /** 플레이어가 바라보는 시민이나 이웃 주민, 없으면 마지막으로 우클릭한 NPC. 둘 다 없으면 null. */
     private static Entity gaze(ServerPlayer player) {
-        final double reach = 16;
-        Vec3 eye = player.getEyePosition();
-        Vec3 look = player.getLookAngle().scale(reach);
-        AABB box = player.getBoundingBox().expandTowards(look).inflate(1);
-        EntityHitResult hit = ProjectileUtil.getEntityHitResult(player, eye, eye.add(look), box,
-                e -> e instanceof AbstractEntityCitizen || e instanceof Townsman, reach * reach);
-        return hit == null ? null : hit.getEntity();
+        return Gaze.of(player);
     }
 
     private static int chooseHeir(ServerPlayer player, IColony colony, DynastyData data, House house, int id) {

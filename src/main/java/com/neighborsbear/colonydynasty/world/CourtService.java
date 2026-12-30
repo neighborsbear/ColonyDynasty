@@ -221,7 +221,30 @@ public final class CourtService {
                 }
             }
         }
+        if (event == CourtEvent.AFFAIR) {
+            affairs(data, house, casts);
+        }
         return casts;
+    }
+
+    /** 배우자가 있는 사람이 애인을 둔 일. 정착지 사람이든 플레이어든 같다. 배우자와 애인이 둘 다 어른이고 살아 있어야 한다. */
+    private static void affairs(DynastyData data, House house, List<List<UUID>> casts) {
+        for (Person person : data.state.people()) {
+            if (!person.alive || !person.adult || person.dating.isEmpty()) {
+                continue;
+            }
+            for (Person spouse : data.state.spouses(person)) {
+                if (!spouse.alive || !spouse.adult || !house.id.equals(person.house) && !house.id.equals(spouse.house)) {
+                    continue;
+                }
+                for (UUID id : person.dating) {
+                    Person lover = data.state.person(id);
+                    if (lover != null && lover.alive && lover.adult && !lover.id.equals(spouse.id) && !person.spouses.contains(id) && !id.equals(person.partner)) {
+                        casts.add(List.of(person.id, spouse.id, lover.id));
+                    }
+                }
+            }
+        }
     }
 
     /** 그사이 죽거나 떠나거나 사정이 바뀌면 사건은 없던 일이 된다. */

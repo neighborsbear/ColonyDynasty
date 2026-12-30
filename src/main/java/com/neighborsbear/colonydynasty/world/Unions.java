@@ -1,5 +1,6 @@
 package com.neighborsbear.colonydynasty.world;
 
+import com.neighborsbear.colonydynasty.core.Courtship;
 import com.neighborsbear.colonydynasty.core.Life;
 import com.neighborsbear.colonydynasty.core.Person;
 import com.neighborsbear.colonydynasty.platform.ModConfig;
@@ -46,6 +47,31 @@ public final class Unions {
         return me.spouses.contains(them.id) ? "already_spouse" : null;
     }
 
+    /** kind(wed, date, engage)를 지금 할 수 없는 이유의 키. 할 수 있으면 null. 사귀기와 약혼은 나이와 상관없다. */
+    static String kindObstacle(DynastyData dynasty, ServerPlayer player, UUID other, String kind) {
+        if (kind.equals("wed")) {
+            return obstacle(dynasty, player, other);
+        }
+        Person me = SocialService.personOf(dynasty, player);
+        Person them = dynasty.played(other);
+        if (them == null) {
+            return "no_person";
+        }
+        if (me == them || !me.alive || !them.alive) {
+            return "dead_one";
+        }
+        if (dynasty.state.direct(me, them)) {
+            return "direct_kin";
+        }
+        if (kind.equals("date")) {
+            return Courtship.dating(me, them) ? "not_now" : Courtship.canDate(me, them, false) ? null : "already_spouse";
+        }
+        if (!Courtship.minors(me, them)) {
+            return "need_minor";
+        }
+        return Courtship.canEngage(me, them, false) ? null : "not_now";
+    }
+
     /** 배우자끼리 아이를 낳을 수 없는 이유의 키. 낳을 수 있으면 null. */
     static String childObstacle(ServerPlayer player, DynastyData dynasty, Person me, Person them) {
         if (!me.adult || !them.adult) {
@@ -73,18 +99,28 @@ public final class Unions {
         List<Act> acts = new ArrayList<>();
         Person me = SocialService.personOf(dynasty, player);
         Person them = dynasty.played(other);
-        // 어느 한쪽이라도 아이거나 부모와 자식처럼 곧장 이어진 사이면 혼인 이야기는 나오지 않는다
+        // 혼인은 어른끼리만 나온다. 사귀기와 약혼은 나이와 상관없고, 부모와 자식처럼 곧장 이어진 사이만 빼고 나온다
         boolean adults = me.adult && them != null && them.adult && !dynasty.state.direct(me, them);
-        if (adults) {
+        if (them != null && !dynasty.state.direct(me, them)) {
             WorldData data = WorldData.get(player.server);
-            Component no = why == null ? null : Act.why(why);
-            if (proposal(data, them, me) != null) {
-                acts.add(Act.grave("wed_accept", no));
+            WorldData.Proposal incoming = proposal(data, them, me);
+            if (incoming != null) {
+                String kind = incoming.kind();
+                String reason = kind.equals("wed") ? why : kindObstacle(dynasty, player, other, kind);
+                Component no = reason == null ? null : Act.why(reason);
+                acts.add(kind.equals("wed") ? Act.grave("wed_accept", no) : Act.of(kind + "_accept", no));
                 acts.add(Act.of("wed_refuse", null));
             } else if (proposal(data, me, them) != null) {
                 acts.add(Act.of("wed_withdraw", null));
             } else {
-                acts.add(Act.of("wed_ask", no != null ? no : Act.need(!contractOf(player).isEmpty(), "contract")));
+                if (adults) {
+                    Component no = why == null ? null : Act.why(why);
+                    acts.add(Act.of("wed_ask", no != null ? no : Act.need(!contractOf(player).isEmpty(), "contract")));
+                }
+                String dating = kindObstacle(dynasty, player, other, "date");
+                acts.add(Act.of("date_ask", dating == null ? null : Act.why(dating)));
+                String engaging = kindObstacle(dynasty, player, other, "engage");
+                acts.add(Act.of("engage_ask", engaging == null ? null : Act.why(engaging)));
             }
         }
         ServerPlayer near = Realm.online(player.server, other);
@@ -109,6 +145,13 @@ public final class Unions {
         }
         Cradles.lift(held ? them : player, held ? player : them);
         return Result.ok("done");
+    }
+
+    /** 나에게 와 있는 제안의 종류(wed, date, engage). 없으면 빈 글. */
+    static String incomingKind(ServerPlayer player, UUID other) {
+        DynastyData dynasty = DynastyData.get(player.server);
+        WorldData.Proposal proposal = proposal(WorldData.get(player.server), dynasty.played(other), dynasty.played(player.getUUID()));
+        return proposal == null ? "" : proposal.kind();
     }
 
     /** from이 to에게 한 청혼이 답을 기다리는지. */
@@ -140,6 +183,20 @@ public final class Unions {
         WorldData.Proposal mine = proposal(data, me, them);
         WorldData.Proposal theirs = proposal(data, them, me);
         switch (act) {
+            case "date_ask", "engage_ask" -> {
+                String kind = act.substring(0, act.indexOf('_'));
+                if (mine != null || theirs != null) {
+                    return Result.fail("not_now");
+                }
+                String reason = kindObstacle(dynasty, player, other, kind);
+                if (reason != null) {
+                    return new Result(false, Act.why(reason).copy().withStyle(ChatFormatting.RED));
+                }
+                data.proposals.add(new WorldData.Proposal(player.getUUID(), me.id, them.id, new CompoundTag(), kind));
+                data.setDirty();
+                tell(player.server, other, Component.translatable("message.colonydynasty.suitor_" + kind, me.name, them.name).withStyle(ChatFormatting.LIGHT_PURPLE));
+                return Result.ok(kind + "_asked", them.name);
+            }
             case "wed_ask" -> {
                 if (why != null) {
                     return new Result(false, Act.why(why).copy().withStyle(ChatFormatting.RED));
@@ -180,11 +237,22 @@ public final class Unions {
                 if (theirs == null) {
                     return Result.fail("not_now");
                 }
-                if (why != null) {
-                    return new Result(false, Act.why(why).copy().withStyle(ChatFormatting.RED));
+                String reason = kindObstacle(dynasty, player, other, theirs.kind());
+                if (reason != null) {
+                    return new Result(false, Act.why(reason).copy().withStyle(ChatFormatting.RED));
                 }
                 data.proposals.remove(theirs);
                 data.setDirty();
+                if (theirs.kind().equals("date")) {
+                    dynasty.state.date(them, me);
+                    dynasty.setDirty();
+                    return Result.ok("date_done", them.name, me.name);
+                }
+                if (theirs.kind().equals("engage")) {
+                    dynasty.state.engage(them, me);
+                    dynasty.setDirty();
+                    return Result.ok("engage_done", them.name, me.name);
+                }
                 return marry(player, other, dynasty, me, them);
             }
         }
@@ -202,6 +270,10 @@ public final class Unions {
 
     /** 계약서를 신청한 사람에게 돌려준다. 접속해 있으면 손에 주고, 아니면 다음 접속 때 건넨다. */
     private static void refund(MinecraftServer server, WorldData.Proposal proposal) {
+        // 사귀기와 약혼은 계약서를 맡기지 않는다
+        if (!proposal.kind().equals("wed")) {
+            return;
+        }
         ServerPlayer online = Realm.online(server, proposal.owner());
         if (online != null) {
             Treaties.give(online, StackData.load(server.registryAccess(), proposal.contract()));
@@ -238,8 +310,13 @@ public final class Unions {
         if (me == null) {
             return;
         }
-        WorldData.get(player.server).proposals.stream().filter(p -> p.to().equals(me.id)).map(p -> dynasty.state.person(p.from()))
-                .filter(from -> from != null && from.alive).forEach(from -> player.sendSystemMessage(ask(from)));
+        WorldData.get(player.server).proposals.stream().filter(p -> p.to().equals(me.id)).forEach(p -> {
+            Person from = dynasty.state.person(p.from());
+            if (from != null && from.alive) {
+                player.sendSystemMessage(p.kind().equals("wed") ? ask(from)
+                        : Rivals.link(Component.translatable("message.colonydynasty.suitor_" + p.kind(), from.name, me.name)));
+            }
+        });
     }
 
     private static Component ask(Person from) {

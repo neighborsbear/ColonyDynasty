@@ -175,9 +175,11 @@ public final class Rivals {
             case "held", "lift" -> {
                 return Unions.lift(player, other, act.equals("held"));
             }
-            case "wed_ask", "wed_withdraw", "wed_refuse", "wed_accept" -> {
+            case "wed_ask", "wed_withdraw", "wed_refuse", "wed_accept", "date_ask", "engage_ask", "date_accept", "engage_accept" -> {
+                // 혼인 문서는 청혼을 받아들여 실제로 혼인했을 때만 남긴다
+                boolean wedding = act.equals("wed_accept") && Unions.incomingKind(player, other).equals("wed");
                 Result result = Unions.act(player, other, act);
-                if (result.success() && act.equals("wed_accept")) {
+                if (result.success() && wedding) {
                     Treaties.sign(player.server, Treaties.Kind.MARRIAGE, Signets.keyOf(player.server, me), Signets.keyOf(player.server, other));
                 }
                 return result;

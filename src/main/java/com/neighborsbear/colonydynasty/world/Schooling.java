@@ -35,6 +35,8 @@ public final class Schooling {
     private static final Random RANDOM = new Random();
     /** 스승으로 권하는 시민의 수. */
     private static final int CANDIDATES = 5;
+    /** 건너뛰기 한 번에 교육 기간의 몇 분의 일이 지나는지. 다섯 번 건너뛰면 어른이 된다. */
+    private static final int HURRY = 5;
 
     private Schooling() {
     }
@@ -271,6 +273,8 @@ public final class Schooling {
                 }
             }
         }
+        // 교육을 아직 고르지 않아도 건너뛸 수 있다. 고르지 않은 채 자라면 교육 없이 어른이 된다
+        acts.add(Act.of("hurry/", null, Math.max(1, ModConfig.youthDays()) * Life.DAY / HURRY / Life.DAY));
         for (Trait trait : aims(child, data.state.person(child.youth.tutor))) {
             if (trait != child.youth.aim) {
                 acts.add(Act.of((child.has(trait) ? "mend/" : "pass/") + trait.key(), null, Lifestyle.name(trait), (int) Math.round(chance(data, child) * 100)));
@@ -289,6 +293,27 @@ public final class Schooling {
         Person tutor = data.state.person(child.youth.tutor);
         int opinion = tutor == null ? 0 : tutor.player ? SocialService.opinion(data, tutor, child) : Faction.affinity(child, tutor);
         return Habits.teach(opinion, child.youth.together / (double) (Math.max(1, ModConfig.youthDays()) * Life.DAY));
+    }
+
+    /** 건너뛰기: 교육 기간의 한 조각만큼 시간이 흐른다. 스승이 있으면 그만큼 배우고, 없으면 시간만 흐른다. 다 자라면 어른이 된다. */
+    public static void hurry(DynastyData data, Person child, ICitizenData citizen, long ticks) {
+        if (child.youth == null) {
+            return;
+        }
+        if (citizen == null) {
+            // 빙의한 자신은 자라는 것을 self가 맡는다. 어른이 되면 PlayerService가 모습을 바꾼다
+            self(data, child, ticks);
+            return;
+        }
+        IColony colony = citizen.getColony();
+        long total = Math.max(1, ModConfig.youthDays()) * Life.DAY;
+        Person tutor = tutorOf(data, colony, child);
+        study(data, colony, child, tutor != null && present(data, colony, tutor) ? tutor : null, ticks, total);
+        if (child.youth.time >= total) {
+            citizen.getEntity().ifPresent(e -> e.setIsChild(false));
+            citizen.setIsChild(false); // onAdult로 이어진다
+        }
+        data.setDirty();
     }
 
     /** 배우던 특성을 물려받거나 버릇을 고친다. */
@@ -317,6 +342,13 @@ public final class Schooling {
     static Result act(DynastyData data, Person child, String act) {
         String value = act.substring(act.indexOf('/') + 1);
         data.setDirty();
+        if (act.startsWith("hurry/")) {
+            IColony colony = child.colony == null ? null : Citizens.byKey(child.colony);
+            ICitizenData citizen = colony == null ? null : Citizens.find(colony, child.id);
+            long days = Math.max(1, ModConfig.youthDays()) * Life.DAY / HURRY / Life.DAY;
+            hurry(data, child, citizen, Math.max(1, ModConfig.youthDays()) * Life.DAY / HURRY);
+            return Result.ok("hurried", child.name, days);
+        }
         if (act.startsWith("lesson/")) {
             child.youth.lesson = Aptitude.byKey(value);
             return Result.ok("lesson", child.name, name(child.youth.lesson));

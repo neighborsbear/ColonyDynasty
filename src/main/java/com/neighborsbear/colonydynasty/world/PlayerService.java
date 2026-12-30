@@ -417,6 +417,7 @@ public final class PlayerService {
             Wanderers.newDay(server);
             Households.newDay(server);
             Wars.newDay(server);
+            Suitors.newDay(server);
         }
         if (server.getTickCount() % INTERVAL == 0) {
             growOutside(data);

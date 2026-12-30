@@ -59,6 +59,8 @@ public final class Person {
     }
     /** 약혼한 사람. */
     public UUID betrothed;
+    /** 사귀는 사람. 기록이 남지 않고, 나이와 성별은 보지 않는다. */
+    public final Set<UUID> dating = new LinkedHashSet<>();
     /** 입양한 부모. 낳은 부모의 기록은 그대로 남는다. */
     public UUID guardianA;
     public UUID guardianB;

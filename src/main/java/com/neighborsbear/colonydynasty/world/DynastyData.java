@@ -350,6 +350,15 @@ public class DynastyData extends SavedData {
             }
             tag.put("spouses", spouses);
         }
+        if (!p.dating.isEmpty()) {
+            ListTag dating = new ListTag();
+            for (UUID id : p.dating) {
+                CompoundTag entry = new CompoundTag();
+                entry.putUUID("s", id);
+                dating.add(entry);
+            }
+            tag.put("dating", dating);
+        }
         if (!p.past.isEmpty()) {
             ListTag past = new ListTag();
             for (Person.Past entry : p.past) {
@@ -441,6 +450,9 @@ public class DynastyData extends SavedData {
         }
         for (Tag entry : tag.getList("again", Tag.TAG_COMPOUND)) {
             p.again.add(((CompoundTag) entry).getUUID("s"));
+        }
+        for (Tag entry : tag.getList("dating", Tag.TAG_COMPOUND)) {
+            p.dating.add(((CompoundTag) entry).getUUID("s"));
         }
         p.betrothed = getId(tag, "betrothed");
         p.guardianA = getId(tag, "guardianA");

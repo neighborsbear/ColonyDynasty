@@ -338,8 +338,8 @@ public class DynastyGameTests {
 
         helper.runAfterDelay(5, () -> {
             s.colony.getCitizenManager().setMaxCitizens(50);
-            // 아이에게는 구애와 청혼이 아예 나오지 않는다
-            for (Deed deed : List.of(Deed.FLIRT, Deed.KISS, Deed.PROPOSE, Deed.CHILD)) {
+            // 아이에게는 청혼과 입맞춤, 아이 가지기가 아예 나오지 않는다. 구애는 나이와 상관없다
+            for (Deed deed : List.of(Deed.KISS, Deed.PROPOSE, Deed.CHILD)) {
                 s.check(SocialService.obstacle(s.data, s.player, kid, deed).getString().isEmpty(), deed + " is offered for a child");
             }
             Bond bond = SocialService.bond(s.data, me, s.person(love));
@@ -360,6 +360,10 @@ public class DynastyGameTests {
             s.refused(DynastyService.marry(love, gifted(s, "Rival Reed", false, 40, 0)));
             s.check(SocialService.withoutPlayersPartners(List.of(love, kid)).equals(List.of(kid)), "The spouse can still marry citizens");
 
+            int fond = bond.opinion;
+            bond.opinion = Bond.CHILD - 1;
+            s.check(SocialService.obstacle(s.data, s.player, love, Deed.CHILD) != null, "A child is allowed with a low opinion");
+            bond.opinion = fond;
             SocialService.act(s.player, love, Deed.CHILD);
             s.check(s.data.pregnancies.size() == 1, "No child is expected");
             s.data.pregnancies.replaceAll(p -> new DynastyData.Pregnancy(p.player(), p.spouse(), 0));
@@ -501,7 +505,7 @@ public class DynastyGameTests {
             s.check(SocialService.obstacle(s.data, s.player, stranger, Deed.BECOME).getString().isEmpty(), "A stranger can be taken over");
             Component young = SocialService.obstacle(s.data, s.player, child, Deed.BECOME);
             s.check(young == null, "A child cannot be taken over");
-            s.check(SocialService.obstacle(s.data, s.player, child, Deed.FLIRT).getString().isEmpty(), "A child is offered flirting");
+            s.check(SocialService.obstacle(s.data, s.player, child, Deed.FLIRT) == null, "A child should be offered dating");
             s.check(SocialService.obstacle(s.data, s.player, child, Deed.PROPOSE).getString().isEmpty(), "A child is offered a proposal");
             child.setIsChild(false);
             s.check(next.id.equals(s.house().ruler), "The grown child does not rule");

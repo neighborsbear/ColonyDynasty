@@ -181,7 +181,7 @@ public final class SocialService {
             case GIFT -> bond.gifted ? why("gifted") : player.getMainHandItem().isEmpty() ? why("empty_hand") : null;
             case HUG -> tired ? why("tired") : bond.opinion < hug(me, other) ? why("opinion", hug(me, other)) : null;
             // 혼인하거나 사귀는 사이, 호감도가 높은 약혼한 사이는 제한 없이 입맞출 수 있다. 약혼은 아이와 하므로 나이는 보지 않는다
-            case KISS -> (direct && !Courtship.dating(me, other)) || !(married(me, other) || Courtship.dating(me, other) || engaged) ? hidden
+            case KISS -> (direct && !married(me, other) && !Courtship.dating(me, other) && !engaged) || !(married(me, other) || Courtship.dating(me, other) || engaged) ? hidden
                     : married(me, other) || Courtship.dating(me, other) ? null
                     : bond.opinion < Bond.FLIRT ? why("opinion", Bond.FLIRT) : null;
             case FOLLOW, STAY -> (deed == Deed.FOLLOW ? Followers.follows(other.id) : Followers.stays(other.id)) ? hidden
@@ -410,6 +410,7 @@ public final class SocialService {
     /** 아이를 가지려 할 때 막는 이유. 막는 것이 없으면 null. 시민과 정착지 없이 사는 배우자가 같이 쓴다. */
     static Component childBlock(DynastyData data, ServerPlayer player, Person me, Person other) {
         return data.pregnancies.stream().anyMatch(p -> p.player().equals(me.id) && p.spouse().equals(other.id)) ? why("expecting")
+                : bond(data, me, other).opinion < Bond.CHILD ? why("opinion", Bond.CHILD)
                 : now(player.server) < data.roles.get(player.getUUID()).nextChild ? why("too_soon")
                 : infertile(data, me) ? why("infertile_you") : infertile(data, other) ? why("infertile", other.name) : null;
     }
