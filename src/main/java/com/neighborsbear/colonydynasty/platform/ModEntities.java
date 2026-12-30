@@ -1,6 +1,7 @@
 package com.neighborsbear.colonydynasty.platform;
 
 import com.neighborsbear.colonydynasty.ColonyDynasty;
+import com.neighborsbear.colonydynasty.world.Hurl;
 import com.neighborsbear.colonydynasty.world.PackLlama;
 import com.neighborsbear.colonydynasty.world.Soldier;
 import com.neighborsbear.colonydynasty.world.ThroneSeat;
@@ -29,6 +30,10 @@ public final class ModEntities {
     /** 우리 편 병사. 싸움 중에만 나온다. 적의 병사만 친다. */
     public static final RegistryObject<EntityType<Trooper>> TROOPER = ENTITIES.register("trooper",
             () -> EntityType.Builder.<Trooper>of(Trooper::new, MobCategory.MISC).sized(0.6F, 1.8F).noSave().clientTrackingRange(8).build("trooper"));
+
+    /** 던져지는 그물과 수면약. */
+    public static final RegistryObject<EntityType<Hurl>> HURL = ENTITIES.register("hurl",
+            () -> EntityType.Builder.<Hurl>of(Hurl::new, MobCategory.MISC).sized(0.25F, 0.25F).clientTrackingRange(4).updateInterval(10).build("hurl"));
 
     /** 상단의 짐을 지는 라마. */
     public static final RegistryObject<EntityType<PackLlama>> PACK_LLAMA = ENTITIES.register("pack_llama",

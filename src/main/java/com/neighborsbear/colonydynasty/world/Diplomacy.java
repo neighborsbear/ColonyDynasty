@@ -3,6 +3,7 @@ package com.neighborsbear.colonydynasty.world;
 import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.colony.IColony;
 import com.neighborsbear.colonydynasty.compat.Citizens;
+import com.neighborsbear.colonydynasty.core.Captive;
 import com.neighborsbear.colonydynasty.core.Battle;
 import com.neighborsbear.colonydynasty.core.Heredity;
 import com.neighborsbear.colonydynasty.core.House;
@@ -46,6 +47,12 @@ public final class Diplomacy {
         Relation relation = land.relation(id);
         long today = Stories.day(player.server);
         War war = relation.war;
+        // 이 이웃 출신 포로가 있으면 몸값을 받거나 그냥 풀어 준다. 전쟁이 끝나도 된다
+        List<Captive> held = Captives.of(data, land.id, id);
+        if (!held.isEmpty()) {
+            acts.add(Act.of("captive_ransom", null, Captives.price(held, land), held.size()));
+            acts.add(Act.of("captive_free", null, held.size()));
+        }
         if (war != null && war.fallen) {
             if (ModConfig.playerKings()) {
                 acts.add(Act.grave("annex", null));
@@ -70,6 +77,9 @@ public final class Diplomacy {
             acts.add(Act.of("order_attack", null));
             acts.add(Act.of("order_defend", null));
             acts.add(Act.of("order_retreat", null));
+            long wait = Battles.yieldWait(player, war.battle);
+            acts.add(Act.of("order_yield", war.battle.phase != Battle.Phase.FIGHT ? Act.why("battle_muster") : wait > 0 ? Act.why("yield_wait", wait) : null,
+                    Texts.percent(Battles.yielding(player, war.battle))));
             return acts;
         }
         if (war != null) {
@@ -136,6 +146,12 @@ public final class Diplomacy {
             case "annex", "tribute", "raze", "spare" -> {
                 return Wars.decide(player, land, act);
             }
+            case "captive_ransom" -> {
+                return Captives.ransom(player, land);
+            }
+            case "captive_free" -> {
+                return Captives.free(player, land);
+            }
             case "tax" -> {
                 int gold = due(land, today);
                 land.taxed = today;
@@ -163,6 +179,9 @@ public final class Diplomacy {
             }
             case "battle_plunder" -> {
                 return Battles.begin(player, land, Battle.Kind.PLUNDER);
+            }
+            case "order_yield" -> {
+                return Battles.yield(player, land);
             }
             case "order_attack" -> {
                 return Battles.order(player, land, Battle.Order.ATTACK);

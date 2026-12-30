@@ -14,6 +14,9 @@ import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.registries.DeferredRegister;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.item.Items;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.RegistryObject;
 
@@ -25,6 +28,7 @@ import java.util.Map;
 public final class ModItems {
     private static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, ColonyDynasty.MOD_ID);
     private static final DeferredRegister<Block> BLOCKS = DeferredRegister.create(ForgeRegistries.BLOCKS, ColonyDynasty.MOD_ID);
+    private static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES = DeferredRegister.create(ForgeRegistries.BLOCK_ENTITY_TYPES, ColonyDynasty.MOD_ID);
 
     public static final RegistryObject<Item> CHARTER = item("dynasty_charter", DynastyItem.Kind.CHARTER, 16);
     public static final RegistryObject<Item> CONTRACT = item("marriage_contract", DynastyItem.Kind.CONTRACT, 1);
@@ -45,6 +49,19 @@ public final class ModItems {
     public static final RegistryObject<Item> EXCHANGE_ITEM = ITEMS.register("exchange_counter", () -> new BlockItem(EXCHANGE.get(), new Item.Properties()));
     public static final RegistryObject<Block> TOY_CHEST = BLOCKS.register("toy_chest", () -> new ToyChestBlock(BlockBehaviour.Properties.copy(Blocks.OAK_PLANKS).noOcclusion()));
     public static final RegistryObject<Item> TOY_CHEST_ITEM = ITEMS.register("toy_chest", () -> new BlockItem(TOY_CHEST.get(), new Item.Properties()));
+    /** 밧줄. 쓰러진 적을 묶는다. */
+    public static final RegistryObject<Item> ROPE = ITEMS.register("rope", () -> new Item(new Item.Properties()));
+    /** 그물. 던져 맞힌 병사를 잠시 묶고, 두 번 맞히면 쓰러뜨린다. */
+    public static final RegistryObject<Item> NET = ITEMS.register("net", () -> new ThrowItem(new Item.Properties().stacksTo(16)));
+    /** 수면약. 던지면 떨어진 자리 둘레의 병사에게 약 기운을 준다. */
+    public static final RegistryObject<Item> DRAUGHT = ITEMS.register("sleeping_draught", () -> new ThrowItem(new Item.Properties().stacksTo(16)));
+    /** 마비 화살. 맞을 때마다 병사에게 약 기운을 준다. */
+    public static final RegistryObject<Item> NUMBING_ARROW = ITEMS.register("numbing_arrow", () -> new NumbingArrowItem(new Item.Properties()));
+    /** 올가미 덫. 땅에 놓으면 밟은 적이 묶인다. */
+    public static final RegistryObject<Block> SNARE = BLOCKS.register("snare", () -> new SnareBlock(BlockBehaviour.Properties.of().noCollission().noOcclusion().strength(0.2F).sound(SoundType.WOOL)));
+    public static final RegistryObject<Item> SNARE_ITEM = ITEMS.register("snare", () -> new BlockItem(SNARE.get(), new Item.Properties()));
+    public static final RegistryObject<BlockEntityType<SnareBlockEntity>> SNARE_ENTITY = BLOCK_ENTITIES.register("snare",
+            () -> BlockEntityType.Builder.of(SnareBlockEntity::new, SNARE.get()).build(null));
     private static final Map<Good, RegistryObject<Item>> GOODS = new EnumMap<>(Good.class);
     private static final Map<String, RegistryObject<Item>> WARES = new HashMap<>();
     private static final Map<String, RegistryObject<Item>> COINS = new HashMap<>();
@@ -95,6 +112,22 @@ public final class ModItems {
         return SEALED_LETTER.get();
     }
 
+    public static Item rope() {
+        return ROPE.get();
+    }
+
+    public static Item net() {
+        return NET.get();
+    }
+
+    public static Item draught() {
+        return DRAUGHT.get();
+    }
+
+    public static BlockEntityType<SnareBlockEntity> snareEntity() {
+        return SNARE_ENTITY.get();
+    }
+
     public static Item elixir() {
         return ELIXIR.get();
     }
@@ -102,6 +135,7 @@ public final class ModItems {
     public static void register(IEventBus modBus) {
         BLOCKS.register(modBus);
         ITEMS.register(modBus);
+        BLOCK_ENTITIES.register(modBus);
         modBus.addListener((BuildCreativeModeTabContentsEvent event) -> {
             if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {
                 // 숨긴 특산품은 창작 탭에 넣지 않는다

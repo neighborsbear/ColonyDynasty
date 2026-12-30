@@ -29,6 +29,8 @@ public class Trooper extends Townsman {
     /** 치르는 싸움과 이 병사의 칸. 저장하지 않는다. */
     Battle battle;
     Battle.Troop troop;
+    /** 쓰러진 플레이어를 일으키러 가는 플레이어. 없으면 null. 저장하지 않는다. */
+    ServerPlayer aidFor;
 
     public Trooper(EntityType<? extends Trooper> type, Level level) {
         super(type, level);
@@ -48,7 +50,14 @@ public class Trooper extends Townsman {
         return InteractionResult.PASS;
     }
 
-    /** 같은 편과 시민에게는 다치지 않는다. 치명상이면 몸은 사라지고 Battles가 부상이나 죽음을 정한다. */
+    /** 싸움에 내보낸다. 명령을 내린 플레이어와 싸움, 병사의 칸을 준다. */
+    public void enlist(UUID lordId, Battle fight, Battle.Troop slot) {
+        lord = lordId;
+        battle = fight;
+        troop = slot;
+    }
+
+    /** 같은 편과 시민에게는 다치지 않는다. */
     @Override
     public boolean hurt(DamageSource source, float amount) {
         if (source.getEntity() instanceof ServerPlayer player && player.getUUID().equals(lord)
@@ -59,11 +68,29 @@ public class Trooper extends Townsman {
         return super.hurt(source, amount);
     }
 
-    /** 쓰러지면 주검을 남기지 않고 Battles가 부상이나 죽음을 정한다. */
+    /** 60초가 지났다. 지금의 판정(부상 또는 죽음)을 받는다. */
+    @Override
+    void onFallEnd() {
+        if (battle != null && troop != null) {
+            Battles.fall(this);
+        }
+    }
+
+    @Override
+    boolean sameSide(Townsman other) {
+        return other instanceof Trooper trooper && battle != null && trooper.battle == battle && lord != null && lord.equals(trooper.lord);
+    }
+
+    /** 죽을 상처면 먼저 쓰러져 체력 10으로 버틴다. 다시 맞아 다하면 주검을 남기지 않고 Battles가 부상이나 죽음을 정한다. */
     @Override
     public void die(DamageSource source) {
         if (battle != null && troop != null && !level().isClientSide) {
-            Battles.fall(this);
+            if (down == 0) {
+                setHealth(10);
+                Downed.knock(this, Downed.FALL);
+            } else {
+                Battles.fall(this);
+            }
         } else {
             super.die(source);
         }
@@ -77,7 +104,7 @@ public class Trooper extends Townsman {
             return;
         }
         ServerPlayer player = Realm.online(server, lord);
-        if (battle.phase != Battle.Phase.FIGHT && battle.phase != Battle.Phase.MUSTER) {
+        if (down > 0 || battle.phase != Battle.Phase.FIGHT && battle.phase != Battle.Phase.MUSTER) {
             return;
         }
         if (battle.phase == Battle.Phase.MUSTER) {
@@ -90,14 +117,14 @@ public class Trooper extends Townsman {
                 Soldier foe = foe(blockPosition(), 48);
                 aim(foe);
                 if (foe == null) {
-                    follow(player, 6);
+                    rescue(player, 6);
                 }
             }
             case DEFEND -> {
                 Soldier foe = foe(player == null ? home : player.blockPosition(), 16);
                 aim(foe);
                 if (foe == null) {
-                    follow(player, 12);
+                    rescue(player, 12);
                 }
             }
             case RETREAT -> {
@@ -111,13 +138,22 @@ public class Trooper extends Townsman {
     private Soldier foe(BlockPos around, double radius) {
         Vec3 center = Vec3.atCenterOf(around);
         return level().getEntitiesOfClass(Soldier.class, new AABB(around).inflate(radius),
-                        soldier -> soldier.battle == battle && soldier.isAlive() && soldier.position().distanceTo(center) <= radius)
+                        soldier -> soldier.battle == battle && soldier.isAlive() && soldier.down == 0 && !soldier.bound && soldier.position().distanceTo(center) <= radius)
                 .stream().min(Comparator.comparingDouble(soldier -> soldier.distanceToSqr(this))).orElse(null);
     }
 
     private void aim(Soldier foe) {
         if (getTarget() != foe) {
             setTarget(foe);
+        }
+    }
+
+    /** 쓰러진 플레이어가 있으면 일으키러 간다. 없으면 명령을 내린 플레이어 곁에 선다. */
+    private void rescue(ServerPlayer player, double radius) {
+        if (Downing.downed(aidFor)) {
+            getNavigation().moveTo(aidFor, 1.0);
+        } else if (helpTo == null) {
+            follow(player, radius);
         }
     }
 

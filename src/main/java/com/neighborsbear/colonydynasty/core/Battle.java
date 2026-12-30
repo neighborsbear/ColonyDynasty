@@ -1,8 +1,11 @@
 package com.neighborsbear.colonydynasty.core;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 import java.util.random.RandomGenerator;
 
@@ -116,7 +119,13 @@ public final class Battle {
     public boolean bossReady;
     /** 플레이어가 전장에서 떠난 틱. 가까이 있으면 -1. */
     public long away = -1;
+    /** 이 틱부터 항복을 다시 권할 수 있다. 저장하지 않는다. */
+    public long yieldAt;
     public final List<Troop> troops = new ArrayList<>();
+    /** 한 번이라도 사기를 깎은 적. 같은 적은 두 번 세지 않는다. 저장하지 않는다. */
+    private final Set<Object> counted = Collections.newSetFromMap(new IdentityHashMap<>());
+    /** 지금 쓰러져 전장에 없는 적. 저장하지 않는다. */
+    private final Set<Object> fallen = Collections.newSetFromMap(new IdentityHashMap<>());
 
     public Battle(Kind kind, String dimension, int x, int y, int z, int start) {
         this.kind = kind;
@@ -144,22 +153,56 @@ public final class Battle {
         return kind == Kind.FIELD || kind == Kind.SIEGE;
     }
 
-    /** 적 하나가 쓰러진다. 우두머리였다면 후계자가 이으면 true를 돌려준다. */
-    public boolean foeDown(boolean leaderWasHit, RandomGenerator random) {
-        out = Math.max(0, out - 1);
-        morale -= 80.0 / Math.max(1, start);
-        if (!leaderWasHit) {
+    /** 서 있던 적 하나가 쓰러지거나 죽는다. 이미 쓰러진 적이면 아무것도 세지 않는다. 우두머리가 죽었으면(leaderWasHit) 후계자가 이으면 true다. */
+    public boolean foeDown(Object foe, boolean leaderWasHit, RandomGenerator random) {
+        if (!fallen.add(foe)) {
             return false;
         }
+        out = Math.max(0, out - 1);
+        if (counted.add(foe)) {
+            morale -= 80.0 / Math.max(1, start);
+        }
+        return leaderWasHit && leaderFell(random);
+    }
+
+    /** 몸이 없는 적을 셈하는 자리. 시험과 옛 호출이 쓴다. */
+    public boolean foeDown(boolean leaderWasHit, RandomGenerator random) {
+        return foeDown(new Object(), leaderWasHit, random);
+    }
+
+    /** 쓰러졌던 적이 다시 일어난다. 준비된 수가 아니라 전장의 수로 돌아온다. */
+    public void foeRise(Object foe) {
+        if (fallen.remove(foe)) {
+            out++;
+        }
+    }
+
+    /** 쓰러진 적이 전장을 떠나거나 쓰러진 채 죽는다. 이미 셈했으므로 수는 바뀌지 않는다. */
+    public void forget(Object foe) {
+        fallen.remove(foe);
+    }
+
+    /** 쓰러진 적인지. 쓰러진 적은 전장의 수에 없다. */
+    public boolean isFallen(Object foe) {
+        return fallen.contains(foe);
+    }
+
+    /** 우두머리가 죽었다. 후계자가 있으면 이어지고 true, 아니면 지도자가 간다. */
+    public boolean leaderFell(RandomGenerator random) {
         if (!heirUsed && random.nextInt(3) == 0) {
             heirUsed = true;
             bossReady = true;
             morale -= 30;
             return true;
         }
+        leaderGone();
+        return false;
+    }
+
+    /** 우두머리가 쓰러져 있거나 포박되어 지도자가 간다. 60초가 지났을 때도 이렇게 된다. */
+    public void leaderGone() {
         leader = Leader.GONE;
         morale -= 40;
-        return false;
     }
 
     /** 사기가 20 미만이면 남은 적이 달아난다. */
@@ -186,6 +229,35 @@ public final class Battle {
             }
         }
         return count;
+    }
+
+    /** 항복 권유가 통할 확률(0.02~0.9). 사기가 낮고, 남은 적이 적을수록(ratio는 남은 수 / 처음 수), 말솜씨(0~100)가 높을수록 높다. */
+    public static double yield(double morale, double ratio, int charm) {
+        double low = clamp01((100 - morale) / 100.0);
+        double few = clamp01(1 - ratio);
+        double talk = clamp01(charm / 100.0);
+        return Math.max(0.02, Math.min(0.9, 0.02 + 0.4 * low + 0.3 * few + 0.2 * talk));
+    }
+
+    /** 포로에서 탈출할 확률(0.15~0.75). 힘, 지혜, 재주(각 0~100)의 합이 클수록 높다. */
+    public static double escape(int might, int wit, int finesse) {
+        double sum = clamp100(might) + clamp100(wit) + clamp100(finesse);
+        return Math.max(0.15, Math.min(0.75, 0.15 + sum / 300.0 * 0.6));
+    }
+
+    /** 경비병이 구출할 확률(0~0.6). 남은 경비병 수와 힘, 지혜에 따른다. */
+    public static double rescue(int guards, int might, int wit) {
+        double crowd = clamp01(guards / 10.0) * 0.4;
+        double skill = (clamp100(might) + clamp100(wit)) / 200.0 * 0.2;
+        return Math.max(0, Math.min(0.6, crowd + skill));
+    }
+
+    private static double clamp01(double value) {
+        return Math.max(0, Math.min(1, value));
+    }
+
+    private static double clamp100(int value) {
+        return Math.max(0, Math.min(100, value));
     }
 
     /** 싸움의 점수. 후퇴는 진 것의 절반이다. */

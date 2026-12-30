@@ -23,6 +23,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
@@ -45,6 +46,7 @@ import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.ai.goal.RandomStrollGoal;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.UUID;
 
@@ -52,12 +54,32 @@ import java.util.UUID;
 public class Townsman extends PathfinderMob {
     /** 정착지 없이 사는 아이인지. 클라이언트도 알아야 아이 모습으로 그린다. */
     private static final EntityDataAccessor<Boolean> LODGER_CHILD = SynchedEntityData.defineId(Townsman.class, EntityDataSerializers.BOOLEAN);
+    /** 쓰러짐, 묶임, 그물과 덫 상태를 한 바이트로 보낸다. 클라이언트는 이것으로 눕는 자세를 안다. */
+    private static final EntityDataAccessor<Byte> FLAGS = SynchedEntityData.defineId(Townsman.class, EntityDataSerializers.BYTE);
 
     @Override
     protected void defineSynchedData() {
         super.defineSynchedData();
         this.entityData.define(LODGER_CHILD, false);
+        this.entityData.define(FLAGS, (byte) 0);
     }
+
+    /** 쓰러져 있는 동안 남은 틱. 0이면 서 있다. */
+    public int down;
+    /** 그물이나 덫에 묶여 움직이지 못하는 남은 틱. */
+    public int held;
+    /** 약 기운. 쌓이면 쓰러진다. 20초마다 하나씩 빠진다. */
+    public int dose;
+    /** 맞은 수. 그물에 묶인 뒤나 빈손으로 때린 수를 센다. */
+    public int hits;
+    /** 같은 편이 붙어서 일으키는 동안 쌓이는 틱. */
+    public int aid;
+    /** 포박되었는지. */
+    public boolean bound;
+    /** 포박된 적을 따라 걷게 한 플레이어. 없으면 그 자리에 있다. */
+    public UUID captor;
+    /** 쓰러진 같은 편에게 가는 병사. 없으면 null. */
+    public Townsman helpTo;
 
     @Override
     public boolean isBaby() {
@@ -162,6 +184,10 @@ public class Townsman extends PathfinderMob {
     @Override
     protected void customServerAiStep() {
         super.customServerAiStep();
+        if (Downed.tick(this)) {
+            onFallEnd();
+        }
+        Downed.help(this);
         if (talk > 0 && talking != null && talking.distanceToSqr(this) < 64 && getTarget() == null) {
             talk--;
             getNavigation().stop();
@@ -266,6 +292,47 @@ public class Townsman extends PathfinderMob {
     @Override
     protected Component getTypeName() {
         return Component.translatable("folk.colonydynasty." + job.key());
+    }
+
+    /** 쓰러짐이나 그물 때문에 움직이지 못하면 걷지 않는다. 포박된 사람은 따라 걸을 수 있다. */
+    @Override
+    public void travel(Vec3 input) {
+        super.travel(down > 0 || held > 0 ? Vec3.ZERO : input);
+    }
+
+    /** 쓰러져 있으면 자는 자세로 그린다. 클라이언트는 플래그로 안다. */
+    @Override
+    public Pose getPose() {
+        boolean lying = down > 0 || (entityData.get(FLAGS) & Downed.LYING) != 0;
+        return lying ? Pose.SLEEPING : super.getPose();
+    }
+
+    /** 상태 플래그를 클라이언트에 보낸다. 바뀐 것만 나간다. */
+    void sync() {
+        byte flags = 0;
+        if (bound) {
+            flags |= Downed.BOUND;
+        }
+        if (down > 0) {
+            flags |= Downed.LYING;
+        }
+        if (held > 0) {
+            flags |= Downed.HELD;
+        }
+        entityData.set(FLAGS, flags);
+    }
+
+    /** 쓰러짐이 60초를 채워 끝났다. 병사마다 다르게 처리한다. */
+    void onFallEnd() {
+    }
+
+    /** 같은 편이 붙어 일어났다. */
+    void onRise() {
+    }
+
+    /** 같은 편인지. 쓰러진 같은 편을 일으키려고 찾는다. */
+    boolean sameSide(Townsman other) {
+        return false;
     }
 
     void settleAt(BlockPos center, int radius) {

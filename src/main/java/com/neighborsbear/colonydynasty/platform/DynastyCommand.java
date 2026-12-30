@@ -26,6 +26,7 @@ import com.neighborsbear.colonydynasty.world.Adoptions;
 import com.neighborsbear.colonydynasty.world.Horses;
 import com.neighborsbear.colonydynasty.world.Portraits;
 import com.neighborsbear.colonydynasty.world.Battles;
+import com.neighborsbear.colonydynasty.world.Downing;
 import com.neighborsbear.colonydynasty.world.Board;
 import com.neighborsbear.colonydynasty.world.CourtService;
 import com.neighborsbear.colonydynasty.world.DynastyData;
@@ -168,7 +169,15 @@ public final class DynastyCommand {
                                 .executes(c -> say(c.getSource(), Battles.debug(c.getSource().getPlayerOrException(), "start", Battle.Kind.byKey(StringArgumentType.getString(c, "kind")))))))
                         .then(Commands.literal("win").executes(c -> say(c.getSource(), Battles.debug(c.getSource().getPlayerOrException(), "win", Battle.Kind.FIELD))))
                         .then(Commands.literal("lose").executes(c -> say(c.getSource(), Battles.debug(c.getSource().getPlayerOrException(), "lose", Battle.Kind.FIELD))))
-                        .then(Commands.literal("skip").executes(c -> say(c.getSource(), Battles.debug(c.getSource().getPlayerOrException(), "skip", Battle.Kind.FIELD)))))
+                        .then(Commands.literal("skip").executes(c -> say(c.getSource(), Battles.debug(c.getSource().getPlayerOrException(), "skip", Battle.Kind.FIELD))))
+                        .then(Commands.literal("down").executes(c -> say(c.getSource(), Battles.debug(c.getSource().getPlayerOrException(), "down", Battle.Kind.FIELD))))
+                        .then(Commands.literal("capture").executes(c -> say(c.getSource(), Battles.debug(c.getSource().getPlayerOrException(), "capture", Battle.Kind.FIELD)))))
+                // 포로: 붙잡힌 사람이 몸값을 내거나 탈출을 시도한다. 진행자는 돈 없이 풀어 준다
+                .then(Commands.literal("captive")
+                        .then(Commands.literal("ransom").executes(c -> say(c.getSource(), Downing.ransom(c.getSource().getPlayerOrException()).message())))
+                        .then(Commands.literal("escape").executes(c -> say(c.getSource(), Downing.escape(c.getSource().getPlayerOrException()).message())))
+                        .then(Commands.literal("free").requires(source -> source.hasPermission(2))
+                                .executes(c -> say(c.getSource(), Downing.free(c.getSource().getPlayerOrException()).message()))))
                 // 테스트용. 진행자만 쓴다: /dynasty skip <days>. 게임 시간을 며칠 건너뛴다
                 .then(Commands.literal("skip").requires(source -> source.hasPermission(2))
                         .then(Commands.argument("days", IntegerArgumentType.integer(1, 3650))

@@ -53,6 +53,9 @@ public final class Stories {
         icon("minecraft:golden_sword", "battle_won_field", "battle_won_plunder", "battle_won_defend");
         icon("minecraft:iron_sword", "battle_lost_field");
         icon("minecraft:skeleton_skull", "battle_leader");
+        icon("minecraft:lead", "battle_captured");
+        icon("minecraft:iron_bars", "player_captured");
+        icon("minecraft:emerald", "player_freed");
         icon("minecraft:bell", "land_grew");
         icon("minecraft:red_bed", "moved_in", "recruit_refugee", "recruit_claimant", "place_resident");
         icon("minecraft:writable_book", "place_officer");

@@ -137,4 +137,34 @@ class BattleTest {
         assertEquals(Battle.State.READY, battle.troops.get(0).state);
         assertEquals(Battle.State.HURT, battle.troops.get(1).state);
     }
+
+    /** 항복 확률은 사기와 입장에 따라 0.02에서 0.9 사이이고, 사기가 높을수록 낮다. */
+    @Test
+    void yieldIsMonotonicAndInRange() {
+        // 사기만 바꿔 본다. 사기가 낮을수록 잘 항복한다
+        double high = Battle.yield(100, 0.5, 50);
+        double low = Battle.yield(0, 0.5, 50);
+        org.junit.jupiter.api.Assertions.assertTrue(high >= 0.02 && high <= 0.9, "high out of range " + high);
+        org.junit.jupiter.api.Assertions.assertTrue(low >= 0.02 && low <= 0.9, "low out of range " + low);
+        org.junit.jupiter.api.Assertions.assertTrue(low > high, "low morale should yield more");
+    }
+
+    /** 탈출 확률은 0.15에서 0.75 사이이고, 힘과 지혜와 재치가 높을수록 커진다. */
+    @Test
+    void escapeIsMonotonicAndInRange() {
+        double weak = Battle.escape(0, 0, 0);
+        double strong = Battle.escape(100, 100, 100);
+        org.junit.jupiter.api.Assertions.assertTrue(weak >= 0.15 && weak <= 0.75, "weak out of range " + weak);
+        org.junit.jupiter.api.Assertions.assertTrue(strong >= 0.15 && strong <= 0.75, "strong out of range " + strong);
+        org.junit.jupiter.api.Assertions.assertTrue(strong > weak, "stronger should escape more");
+    }
+
+    /** 구조 확률은 0에서 0.6 사이다. */
+    @Test
+    void rescueIsInRange() {
+        double none = Battle.rescue(0, 0, 0);
+        double many = Battle.rescue(20, 100, 100);
+        org.junit.jupiter.api.Assertions.assertTrue(none >= 0 && none <= 0.6, "none out of range " + none);
+        org.junit.jupiter.api.Assertions.assertTrue(many >= 0 && many <= 0.6, "many out of range " + many);
+    }
 }
