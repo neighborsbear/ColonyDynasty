@@ -50,6 +50,11 @@ public final class ClientViews {
                     mc.setScreen(new CitizenScreen(tag));
                 }
             }
+            case "citizen_seals" -> {
+                sealColony = tag.getInt("colony");
+                sealCitizen = tag.getInt("citizen");
+                seals = tag.getList("seals", Tag.TAG_COMPOUND);
+            }
             case "tree" -> mc.setScreen(new FamilyTreeScreen(tag, mc.screen));
             case "faces" -> {
                 if (mc.screen instanceof FamilyTreeScreen tree) {
@@ -57,6 +62,7 @@ public final class ClientViews {
                 }
             }
             case "court" -> mc.setScreen(new CourtScreen(tag));
+            case "open_seal" -> mc.setScreen(new SealScreen(tag, mc.screen));
             case "board" -> {
                 if (mc.screen instanceof BoardScreen screen) {
                     screen.update(tag);
@@ -99,6 +105,23 @@ public final class ClientViews {
         CompoundTag tag = new CompoundTag();
         tag.putString("type", type);
         return tag;
+    }
+
+    /** 시민 창이 마지막으로 받은 인장. 정착지와 시민 id가 맞을 때만 쓴다. */
+    private static int sealColony = -1;
+    private static int sealCitizen = -1;
+    private static ListTag seals = new ListTag();
+
+    public static void askSeal(int colony, int citizen) {
+        CompoundTag tag = message("citizen_seal");
+        tag.putInt("colony", colony);
+        tag.putInt("citizen", citizen);
+        Net.toServer(tag);
+    }
+
+    /** 시민 창이 그릴 인장. 다른 시민의 것이면 빈 목록이다. */
+    public static ListTag sealsOf(int colony, int citizen) {
+        return colony == sealColony && citizen == sealCitizen ? seals : new ListTag();
     }
 
     public static void askCitizen(int colony, int citizen) {

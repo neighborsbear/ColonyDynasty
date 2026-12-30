@@ -376,8 +376,10 @@ public final class Settlements {
             int gx = x & ~3;
             int gz = z & ~3;
             int y = known.computeIfAbsent(ChunkPos.asLong(gx, gz), key -> {
-                int floor = generator.getFirstOccupiedHeight(gx, gz, Heightmap.Types.OCEAN_FLOOR_WG, heights, random);
-                return generator.getFirstOccupiedHeight(gx, gz, Heightmap.Types.WORLD_SURFACE_WG, heights, random) > floor ? Integer.MIN_VALUE : floor;
+                int surface = generator.getFirstOccupiedHeight(gx, gz, Heightmap.Types.WORLD_SURFACE_WG, heights, random);
+                // 바다와 강은 해수면까지만 찬다. 그보다 높은 땅은 물 밑을 다시 재지 않는다
+                return surface < generator.getSeaLevel() && surface > generator.getFirstOccupiedHeight(gx, gz, Heightmap.Types.OCEAN_FLOOR_WG, heights, random)
+                        ? Integer.MIN_VALUE : surface;
             });
             return y == Integer.MIN_VALUE ? null : y;
         }

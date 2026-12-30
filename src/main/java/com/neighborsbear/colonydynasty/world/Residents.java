@@ -3,6 +3,7 @@ package com.neighborsbear.colonydynasty.world;
 import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.colony.IColony;
 import com.neighborsbear.colonydynasty.compat.Citizens;
+import com.neighborsbear.colonydynasty.compat.McaBridge;
 import com.neighborsbear.colonydynasty.core.Aptitude;
 import com.neighborsbear.colonydynasty.core.Bond;
 import com.neighborsbear.colonydynasty.core.Deed;
@@ -408,7 +409,7 @@ public final class Residents {
             DynastyData data = DynastyData.get(player.server);
             Person me = data.played(player.getUUID());
             if (me.house == null) {
-                data.state.foundNoble(UUID.randomUUID(), land.key(), me, player.getGameProfile().getName(), data.roles.get(player.getUUID()).mortal, player.getUUID());
+                data.state.foundNoble(UUID.randomUUID(), land.key(), me, McaBridge.playerName(player), data.roles.get(player.getUUID()).mortal, player.getUUID());
                 data.setDirty();
             }
         }

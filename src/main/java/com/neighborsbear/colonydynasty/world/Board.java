@@ -39,6 +39,7 @@ import com.neighborsbear.colonydynasty.platform.Net;
 import com.neighborsbear.colonydynasty.world.DynastyService.Result;
 import net.minecraft.ChatFormatting;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.network.chat.Component;
@@ -220,6 +221,7 @@ public final class Board {
         Page page = build(player, tab, selected, townsman);
         CompoundTag tag = page.tag;
         tag.putString("type", "board");
+        tag.put("seals", pageSeals(player, tab, page.selected, townsman));
         tag.putString("tab", tab.key());
         tag.putString("selected", page.selected);
         tag.put("header", Views.write(page.header));
@@ -248,10 +250,82 @@ public final class Board {
         Net.toPlayer(player, tag);
     }
 
+    /** 화면 위의 인장. 고른 줄에 맞춘다. 정착지나 이웃, 사람, 나, 길드만 보이고 나머지 탭은 비운다. */
+    private static ListTag pageSeals(ServerPlayer player, Tab tab, String selected, Townsman townsman) {
+        MinecraftServer server = player.server;
+        DynastyData data = DynastyData.get(server);
+        ListTag list = new ListTag();
+        switch (tab) {
+            case GUILD -> list.add(Signets.view(server, Signets.GUILD));
+            case LIFE -> {
+                return Signets.seals(server, SocialService.personOf(data, player));
+            }
+            case FOLK -> {
+                Land land = townsman == null || townsman.land == null ? null : WorldData.get(server).lands.get(townsman.land);
+                return viewOf(server, land == null ? null : Signets.groupOf(land));
+            }
+            case REALM -> {
+                Person chosen = personOf(data, selected);
+                // 플레이어의 줄은 계정의 id다
+                return Signets.seals(server, chosen == null && uuidOf(selected) != null ? data.played(uuidOf(selected)) : chosen);
+            }
+            case WORLD -> {
+                if (selected.startsWith(Rivals.ROW)) {
+                    return viewOf(server, Signets.keyOf(server, uuidOf(selected.substring(Rivals.ROW.length()))));
+                }
+                Land land = WorldData.get(server).lands.get(uuidOf(selected));
+                return viewOf(server, land == null ? null : Signets.groupOf(land));
+            }
+            default -> {
+            }
+        }
+        return list;
+    }
+
+    /** 줄에 붙이는 이웃이나 다른 왕, 청혼한 사람의 인장. 줄의 "seals"로 간다. */
+    private static void markRows(ServerPlayer player, Tab tab, Page page) {
+        for (int i = 0; i < page.rows.size(); i++) {
+            CompoundTag row = page.rows.getCompound(i);
+            String id = row.getString("id");
+            String key = null;
+            if (id.startsWith(Rivals.ROW)) {
+                key = Signets.keyOf(player.server, uuidOf(id.substring(Rivals.ROW.length())));
+            } else if (tab == Tab.WORLD && WorldData.get(player.server).lands.containsKey(uuidOf(id))) {
+                key = Signets.groupOf(WorldData.get(player.server).lands.get(uuidOf(id)));
+            }
+            if (key != null) {
+                row.put("seals", viewOf(player.server, key));
+            }
+        }
+    }
+
+    /** 집단 하나의 인장 목록. 열쇠가 없으면 빈 목록이다. */
+    private static ListTag viewOf(MinecraftServer server, String key) {
+        ListTag list = new ListTag();
+        if (key != null) {
+            list.add(Signets.view(server, key));
+        }
+        return list;
+    }
+
+    private static UUID uuidOf(String text) {
+        try {
+            return UUID.fromString(text);
+        } catch (IllegalArgumentException | NullPointerException wrong) {
+            return null;
+        }
+    }
+
+    private static Person personOf(DynastyData data, String id) {
+        UUID uuid = uuidOf(id);
+        return uuid == null ? null : data.state.person(uuid);
+    }
+
     private static Page build(ServerPlayer player, Tab tab, String selected, Townsman townsman) {
         Page page = new Page();
         page.selected = selected;
         fill(player, tab, page, townsman);
+        markRows(player, tab, page);
         boolean there = page.rows.stream().anyMatch(row -> ((CompoundTag) row).getString("id").equals(page.selected));
         if (!there && page.rows.size() > 0) {
             // 고른 줄이 없어졌으면 첫 줄을 고른다
@@ -284,6 +358,13 @@ public final class Board {
             return null;
         }
         IColony colony = Citizens.colonyFor(player);
+        if (act.equals("seal")) {
+            return seal(player, tab, id, colony, data);
+        }
+        if (act.equals("seal_again")) {
+            String key = sealKey(tab, id, colony, data);
+            return key == null ? answer(Result.fail("not_now")) : Signets.reengrave(player, key);
+        }
         if (id.startsWith(WISH)) {
             // 줄은 마을의 번호와 그 마을이 바라는 것의 차례로 되어 있다
             String[] key = id.split(":");
@@ -363,6 +444,18 @@ public final class Board {
         };
     }
 
+    /** 인장 꾸미기. 화면을 열었으면 null. 수장이 아니면 이유를 돌려준다. */
+    private static Component seal(ServerPlayer player, Tab tab, String id, IColony colony, WorldData data) {
+        String key = sealKey(tab, id, colony, data);
+        return key == null ? answer(Result.fail("not_now")) : Signets.open(player, key);
+    }
+
+    /** 화면이 가리키는 집단의 인장 열쇠. 없으면 null. */
+    private static String sealKey(Tab tab, String id, IColony colony, WorldData data) {
+        Land land = tab == Tab.WORLD ? data.lands.get(UUID.fromString(id)) : null;
+        return tab == Tab.REALM && colony != null ? Signets.groupOf(colony) : land != null ? Signets.groupOf(land) : null;
+    }
+
     private static CompoundTag closed() {
         CompoundTag tag = new CompoundTag();
         tag.putString("type", "close");
@@ -393,14 +486,22 @@ public final class Board {
     // ---- 이웃 사람 ----
 
     /** 땅이 사라진 정착지 없는 사람의 대화 화면. 땅과 관계된 줄은 빼고, 대화와 행동만 보인다. */
+    /** 정착지 밖에서 함께 사는 사람이 나에게 누구인지. */
+    private static Component kin(DynastyData data, Person me, Person other) {
+        return text(other.id.equals(me.partner) || me.spouses.contains(other.id) ? "lodger_spouse"
+                : data.state.raisedBy(me.id).contains(other) ? "lodger_child"
+                : data.state.raisedBy(other.id).contains(me) ? "lodger_parent" : "lodger_with");
+    }
+
     private static void lodgerFolk(ServerPlayer player, Page page, Townsman townsman) {
         DynastyData data = DynastyData.get(player.server);
         Person other = data.state.person(townsman.guise);
         if (other == null) {
             return;
         }
-        Component job = Component.translatable("folk.colonydynasty." + townsman.job.key());
+        Component job = kin(data, SocialService.personOf(data, player), other);
         page.header.add(Component.literal(other.name));
+        page.header.add(job);
         if (page.row("person", other.name, job, GREEN, false)) {
             Bond bond = SocialService.bond(data, SocialService.personOf(data, player), other);
             page.tag.putInt("opinion", bond.opinion);
@@ -426,9 +527,9 @@ public final class Board {
             return;
         }
         Person other = Lands.meet(player.server, land, townsman);
-        Component job = Component.translatable("folk.colonydynasty." + townsman.job.key());
+        Component job = townsman.lodger ? kin(data, SocialService.personOf(data, player), other) : Component.translatable("folk.colonydynasty." + townsman.job.key());
         page.header.add(Component.literal(other.name));
-        page.header.add(text(townsman.job == Folk.ADVENTURER ? "folk_at" : "folk_of", land.name, job));
+        page.header.add(townsman.lodger ? job : text(townsman.job == Folk.ADVENTURER ? "folk_at" : "folk_of", land.name, job));
         Relation relation = land.relation(player.getUUID());
         if (page.row("person", other.name, job, GREEN, false)) {
             Bond bond = SocialService.bond(data, SocialService.personOf(data, player), other);
@@ -547,6 +648,12 @@ public final class Board {
                 subject(player, page, data, colony, throne, id, person, house, petition);
             }
         }
+        // 정착지의 인장은 수장이 꾸민다. 고른 사람과 상관없이 맨 아래에 둔다
+        String seal = Signets.groupOf(colony);
+        if (Signets.isHead(player.server, player, seal)) {
+            page.act(Act.of("seal", null));
+            page.act(Act.of("seal_again", null));
+        }
     }
 
     private static void subject(ServerPlayer viewer, Page page, DynastyData data, IColony colony, House throne, UUID id, Person person, House house, Petition petition) {
@@ -659,7 +766,7 @@ public final class Board {
             page.line("court_person", person.name, String.format("%+d", SocialService.bond(data, SocialService.personOf(data, player), person).opinion));
         }
         int gold = CourtService.gold(player);
-        double shrink = CourtService.courtShrink(data, throne);
+        double[] shrink = CourtService.courtShrink(data, throne);
         for (int i = 0; i < court.event().choices.size(); i++) {
             CourtEvent.Choice choice = court.event().choices.get(i);
             Component price = CourtTexts.price(choice);
@@ -852,7 +959,7 @@ public final class Board {
         kings.stream().filter(k -> !Rivals.busy(data, player.getUUID(), k)).forEach(k -> rival(player, page, k));
         // 왕이 아니어도 혼인할 수 있다. 왕이 아닌 다른 플레이어도 보여 준다
         DynastyData dynasty = DynastyData.get(player.server);
-        dynasty.roles.keySet().stream().filter(id -> !id.equals(player.getUUID()) && !kings.contains(id)).forEach(id -> suitor(player, page, dynasty, id));
+        List.copyOf(dynasty.roles.keySet()).stream().filter(id -> !id.equals(player.getUUID()) && !kings.contains(id)).forEach(id -> suitor(player, page, dynasty, id));
     }
 
     /** 혼인할 수 있는 다른 플레이어와, 그 사람과 할 수 있는 일. */
@@ -861,8 +968,9 @@ public final class Board {
         if (person == null || !person.alive) {
             return;
         }
+        Person me = dynasty.played(player.getUUID());
         String name = Realm.nameOfPlayer(player.server, other);
-        if (!page.row(Rivals.ROW + other, name, text("suitor"), Realm.online(player.server, other) != null ? GREEN : GRAY, false)) {
+        if (!page.row(Rivals.ROW + other, name, text(Unions.waiting(player, other) ? "suitor_asked" : me != null && me.spouses.contains(person.id) ? "suitor_spouse" : "suitor"), Realm.online(player.server, other) != null ? GREEN : GRAY, Unions.waiting(player, other))) {
             return;
         }
         page.lines.add(Component.literal(name));
@@ -878,7 +986,7 @@ public final class Board {
         String name = Realm.nameOfPlayer(player.server, king);
         boolean war = rivalry != null && rivalry.state == Rivalry.State.WAR;
         if (!page.row(Rivals.ROW + king, name, war ? text("at_war", String.format("%+d", rivalry.score(me))) : text("rival_king"),
-                war ? RED : Realm.online(player.server, king) != null ? GREEN : GRAY, Rivals.waiting(rivalry, me))) {
+                war ? RED : Realm.online(player.server, king) != null ? GREEN : GRAY, Rivals.waiting(rivalry, me) || Unions.waiting(player, king))) {
             return;
         }
         Person person = dynasty.played(king);
@@ -896,6 +1004,7 @@ public final class Board {
             page.lines.add(Rivals.news(player, rivalry).copy().withStyle(war ? ChatFormatting.DARK_RED : ChatFormatting.DARK_PURPLE));
         }
         Rivals.acts(player, king).forEach(page::act);
+        Unions.acts(player, king).forEach(page::act);
     }
 
     /** 이웃의 모습과 할 수 있는 일. */
@@ -948,6 +1057,10 @@ public final class Board {
         }
         Residents.homeActs(player, land).forEach(page::act);
         Diplomacy.acts(player, land).forEach(page::act);
+        if (id.equals(land.owner) && Signets.isHead(player.server, player, Signets.groupOf(land))) {
+            page.act(Act.of("seal", null));
+            page.act(Act.of("seal_again", null));
+        }
     }
 
     /** 어느 쪽으로 얼마나 먼지. */

@@ -52,6 +52,50 @@ public final class StackData {
         return ItemStack.of(tag);
     }
 
+    /** 글. 없으면 빈 글이다. */
+    public static String getText(ItemStack stack, String key) {
+        return stack.getTag() != null && stack.getTag().contains(key, Tag.TAG_STRING) ? stack.getTag().getString(key) : "";
+    }
+
+    public static void setText(ItemStack stack, String key, String text) {
+        stack.getOrCreateTag().putString(key, text);
+    }
+
+    /** 수. 없으면 0이다. */
+    public static int getInt(ItemStack stack, String key) {
+        return stack.getTag() == null ? 0 : stack.getTag().getInt(key);
+    }
+
+    public static void setInt(ItemStack stack, String key, int value) {
+        stack.getOrCreateTag().putInt(key, value);
+    }
+
+    public static long getLong(ItemStack stack, String key) {
+        return stack.getTag() == null ? 0 : stack.getTag().getLong(key);
+    }
+
+    public static void setLong(ItemStack stack, String key, long value) {
+        stack.getOrCreateTag().putLong(key, value);
+    }
+
+    /** 참 거짓. 없으면 거짓이다. */
+    public static boolean getFlag(ItemStack stack, String key) {
+        return stack.getTag() != null && stack.getTag().getBoolean(key);
+    }
+
+    public static void setFlag(ItemStack stack, String key, boolean value) {
+        stack.getOrCreateTag().putBoolean(key, value);
+    }
+
+    /** 복합 자료. 없으면 빈 자료다. 돌려받은 것을 고쳐도 아이템에는 반영되지 않는다. */
+    public static CompoundTag getCompound(ItemStack stack, String key) {
+        return stack.getTag() == null ? new CompoundTag() : stack.getTag().getCompound(key);
+    }
+
+    public static void setCompound(ItemStack stack, String key, CompoundTag value) {
+        stack.getOrCreateTag().put(key, value);
+    }
+
     static void setId(ItemStack stack, String key, UUID id) {
         if (id == null) {
             stack.removeTagKey(key);

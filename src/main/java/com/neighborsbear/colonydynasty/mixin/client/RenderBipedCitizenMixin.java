@@ -26,8 +26,13 @@ public abstract class RenderBipedCitizenMixin extends MobRenderer<AbstractEntity
             at = @At("HEAD"), cancellable = true, remap = false)
     private void colonydynasty$drawAsMca(AbstractEntityCitizen citizen, float yaw, float partialTicks, PoseStack matrices, MultiBufferSource buffers, int light, CallbackInfo callback) {
         // 유령 시간과, 후원자의 전용 그림이 있는 시민은 원래대로 그린다
-        if (RenderBipedCitizen.isItGhostTime || citizen.getCitizenDataView() != null && citizen.getCitizenDataView().getCustomTexture() != null
-                || !Puppets.render(citizen, yaw, partialTicks, matrices, buffers, light)) {
+        if (RenderBipedCitizen.isItGhostTime || citizen.getCitizenDataView() != null && citizen.getCitizenDataView().getCustomTexture() != null) {
+            return;
+        }
+        if (!Puppets.render(citizen, yaw, partialTicks, matrices, buffers, light)) {
+            if (Puppets.waiting(citizen)) {
+                callback.cancel();
+            }
             return;
         }
         if (shouldShowName(citizen)) {

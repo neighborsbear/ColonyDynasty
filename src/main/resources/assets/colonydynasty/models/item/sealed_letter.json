@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "colonydynasty:item/sealed_letter",
+    "layer1": "colonydynasty:item/sealed_letter_wax"
+  }
+}

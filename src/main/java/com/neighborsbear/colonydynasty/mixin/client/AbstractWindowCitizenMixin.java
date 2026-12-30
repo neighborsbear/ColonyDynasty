@@ -8,6 +8,7 @@ import com.minecolonies.core.client.gui.AbstractWindowSkeleton;
 import com.minecolonies.core.client.gui.citizen.AbstractWindowCitizen;
 import com.neighborsbear.colonydynasty.ColonyDynasty;
 import com.neighborsbear.colonydynasty.client.ClientViews;
+import com.neighborsbear.colonydynasty.client.SealPane;
 import com.neighborsbear.colonydynasty.platform.Ids;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -39,6 +40,11 @@ public abstract class AbstractWindowCitizenMixin extends AbstractWindowSkeleton 
         registerButton("familyTab", () -> ClientViews.askFamily(citizen.getColonyId(), citizen.getId()));
         registerButton("familyIcon", () -> ClientViews.askFamily(citizen.getColonyId(), citizen.getId()));
         PaneBuilders.tooltipBuilder().hoverPane(icon).build().setText(Component.translatable("gui.colonydynasty.talk"));
+        // 창의 오른쪽 아래, 붉은 밀랍이 그려진 자리에 시민의 집단 인장을 찍는다. 서버에 인장을 물어 둔다
+        SealPane seal = new SealPane(citizen.getColonyId(), citizen.getId());
+        seal.setPosition(getWidth() - seal.getWidth() - 8, 202);
+        addChild(seal);
+        ClientViews.askSeal(citizen.getColonyId(), citizen.getId());
     }
 
     private static ButtonImage colonydynasty$button(String id, ResourceLocation image, int x, int y, int width, int height) {

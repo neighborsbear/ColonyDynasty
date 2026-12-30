@@ -33,7 +33,9 @@ import com.neighborsbear.colonydynasty.world.Money;
 import com.neighborsbear.colonydynasty.world.Portraits;
 import com.neighborsbear.colonydynasty.world.Residents;
 import com.neighborsbear.colonydynasty.world.Rivals;
+import com.neighborsbear.colonydynasty.world.Unions;
 import com.neighborsbear.colonydynasty.world.Rumors;
+import com.neighborsbear.colonydynasty.world.Views;
 import com.neighborsbear.colonydynasty.world.Villages;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
@@ -52,6 +54,8 @@ import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.player.ItemTooltipEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
+import net.minecraftforge.event.entity.living.LivingDropsEvent;
+import com.neighborsbear.colonydynasty.world.Signets;
 import net.minecraftforge.event.level.BlockEvent;
 import net.minecraftforge.event.level.ChunkEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
@@ -108,6 +112,12 @@ public final class ModEvents {
                 event.setCancellationResult(InteractionResult.SUCCESS);
             }
         });
+        // 묻기를 기다리지 않고 외형을 먼저 보낸다. 늦으면 시민이 잠깐 다른 모습으로 보인다
+        bus.addListener((PlayerEvent.StartTracking event) -> {
+            if (event.getEntity() instanceof ServerPlayer player) {
+                Views.showLook(player, event.getTarget());
+            }
+        });
         bus.addListener((PlayerEvent.PlayerLoggedOutEvent event) -> {
             if (event.getEntity() instanceof ServerPlayer player) {
                 Cradles.putDown(player, player.position());
@@ -141,11 +151,24 @@ public final class ModEvents {
                 Families.onLogin(player);
                 Guilds.onLogin(player);
                 Rivals.remind(player);
+                Unions.remind(player);
             }
         });
         bus.addListener((PlayerEvent.PlayerRespawnEvent event) -> {
             if (event.getEntity() instanceof ServerPlayer player) {
                 PlayerService.onRespawn(player);
+                Signets.returnAfterDeath(player);
+            }
+        });
+        // 죽을 때 지금의 인장은 떨어지지 않게 빼 두고, 되살아날 때 돌려준다
+        bus.addListener((LivingDropsEvent event) -> {
+            if (event.getEntity() instanceof ServerPlayer player) {
+                Signets.keepForDeath(player, event.getDrops());
+            }
+        });
+        bus.addListener((PlayerEvent.Clone event) -> {
+            if (event.getEntity() instanceof ServerPlayer player && event.getOriginal() instanceof ServerPlayer original) {
+                Signets.carry(original, player);
             }
         });
         bus.addListener((PlayerEvent.NameFormat event) -> {

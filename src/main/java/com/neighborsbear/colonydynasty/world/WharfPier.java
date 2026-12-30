@@ -4,6 +4,7 @@ import com.neighborsbear.colonydynasty.platform.ModPieces;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LevelAccessor;
@@ -51,7 +52,7 @@ public class WharfPier extends StructurePiece implements PieceBeardifierModifier
         build(level, at, box, false);
     }
 
-    /** 잔교를 같은 방법으로 짓는다. box는 지을 범위이고 null이면 어디든 짓는다. careful이면 단단한 블록을 건너뛴다. */
+    /** 잔교를 같은 방법으로 짓는다. box는 지을 범위이고 null이면 어디든 짓는다. careful이면 자연 땅만 파내고 사람이 놓은 블록은 건너뛴다. */
     public static void build(LevelAccessor level, int[] at, BoundingBox box, boolean careful) {
         int ex = at[0];
         int ez = at[1];
@@ -128,9 +129,10 @@ public class WharfPier extends StructurePiece implements PieceBeardifierModifier
         return false;
     }
 
-    /** 공기, 물, 풀처럼 밀어낼 수 있는 블록인지. */
+    /** 공기, 물, 풀처럼 밀어낼 수 있거나 자연 땅의 블록인지. */
     private static boolean clearable(BlockState state) {
-        return state.isAir() || state.canBeReplaced();
+        return state.isAir() || state.canBeReplaced() || state.is(BlockTags.DIRT) || state.is(BlockTags.SAND) || state.is(Blocks.GRAVEL) || state.is(Blocks.CLAY)
+                || state.is(BlockTags.BASE_STONE_OVERWORLD) || state.is(Blocks.SANDSTONE) || state.is(Blocks.RED_SANDSTONE) || state.is(BlockTags.TERRACOTTA) || state.is(BlockTags.LEAVES) || state.is(BlockTags.FLOWERS);
     }
 
     private static BlockState stairs(int dx, int dz) {

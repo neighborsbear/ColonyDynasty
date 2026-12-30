@@ -149,15 +149,12 @@ public final class Diplomacy {
             }
             case "envoy" -> {
                 CourtService.pay(player, GIFT);
-                relation.envoy = today;
-                int change = 7 + RANDOM.nextInt(6);
-                relation.change(change);
-                relation.remember(Relation.Memory.GIFTS);
-                return Result.ok("envoy", land.name, "+" + change);
+                return sendEnvoy(land, relation, today);
             }
             case "ally" -> {
                 relation.allied = true;
                 relation.change(10);
+                Treaties.sign(player.server, Treaties.Kind.ALLY, Signets.groupOf(player.server, player), Signets.groupOf(land));
                 Stories.tell(player.server, "alliance", land.name, name);
                 return Result.ok("allied", land.name);
             }
@@ -166,6 +163,7 @@ public final class Diplomacy {
                 relation.change(-50);
                 relation.remember(Relation.Memory.BETRAYED);
                 Lands.gossip(data, id, land, -8, null);
+                Treaties.breakOff(player.server, Treaties.Kind.ALLY, Signets.groupOf(player.server, player), Signets.groupOf(land));
                 Stories.tell(player.server, "alliance_broken", land.name, name);
                 return Result.ok("done");
             }
@@ -181,12 +179,33 @@ public final class Diplomacy {
                 if (route.stops.isEmpty()) {
                     data.routes.remove(route);
                 }
+                Treaties.breakOff(player.server, Treaties.Kind.TRADE, Signets.groupOf(player.server, player), Signets.groupOf(land));
                 return Result.ok("done");
             }
             default -> {
                 return Result.fail("not_now");
             }
         }
+    }
+
+    /** 사절을 보낸다. 값은 치르지 않는다. 지난 사절에서 며칠이 지나지 않았으면 이유를 돌려준다. */
+    public static Result envoyBy(ServerPlayer player, Land land) {
+        Relation relation = land.relation(player.getUUID());
+        long today = Stories.day(player.server);
+        if (relation.envoy >= 0 && today - relation.envoy < ENVOY_DAYS) {
+            return Result.fail("envoy_wait", ENVOY_DAYS - (today - relation.envoy));
+        }
+        WorldData.get(player.server).setDirty();
+        return sendEnvoy(land, relation, today);
+    }
+
+    /** 사절의 결과. 값을 치르는 것은 호출한 쪽이 한다. */
+    private static Result sendEnvoy(Land land, Relation relation, long today) {
+        relation.envoy = today;
+        int change = 7 + RANDOM.nextInt(6);
+        relation.change(change);
+        relation.remember(Relation.Memory.GIFTS);
+        return Result.ok("envoy", land.name, "+" + change);
     }
 
     static int due(Land land, long today) {
@@ -222,6 +241,7 @@ public final class Diplomacy {
         relation.kin = true;
         relation.remember(Relation.Memory.KIN);
         relation.change(25);
+        Treaties.sign(player.server, Treaties.Kind.MARRIAGE, Signets.groupOf(player.server, player), Signets.groupOf(land));
         Stories.tell(player.server, "royal_marriage", land.name, mine.name, theirs.name);
         DynastyService.announce(colony, Component.translatable("story.colonydynasty.royal_marriage", land.name, mine.name, theirs.name).withStyle(ChatFormatting.LIGHT_PURPLE));
         return result;

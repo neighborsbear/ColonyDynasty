@@ -371,9 +371,10 @@ public final class CourtService {
         return change;
     }
 
-    /** 사건의 당사자(첫 사람)의 가족 몫에 방패를 곱한 값. 음수 위신은 이만큼 줄어 보인다. */
-    static double courtShrink(DynastyData data, House house) {
-        return data.state.familyShare(people(data, house.court).get(0)) * ModConfig.rules().familyShield();
+    /** 위신이 깎일 때 막아 주는 몫. {가문을 대표하는 사람의 카리스마, 사건의 당사자(첫 사람)의 가족 몫에 방패를 곱한 값}. */
+    static double[] courtShrink(DynastyData data, House house) {
+        Person head = data.state.head(house);
+        return new double[]{head == null ? 0 : head.shield(true), data.state.familyShare(people(data, house.court).get(0)) * ModConfig.rules().familyShield()};
     }
 
     /** 모든 어른이 왕에게 품은 마음이 달라진다. */

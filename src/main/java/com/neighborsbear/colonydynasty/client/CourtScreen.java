@@ -68,7 +68,7 @@ public final class CourtScreen extends BaseScreen {
             Choice choice = event.choices.get(i);
             int index = i;
             Button button = addRenderableWidget(Button.builder(Component.translatable(key(choice)), pressed -> answer(index))
-                    .bounds(left + 8, row(i), BUTTON, 20).tooltip(Tooltip.create(CourtTexts.details(choice, names, view.getDouble("shrink")))).build());
+                    .bounds(left + 8, row(i), BUTTON, 20).tooltip(Tooltip.create(CourtTexts.details(choice, names, new double[]{view.getDouble("shield"), view.getDouble("shrink")}))).build());
             button.active = view.getInt("gold") >= choice.gold();
         }
     }
@@ -89,28 +89,41 @@ public final class CourtScreen extends BaseScreen {
         onClose();
     }
 
+    /** 궁정 사건의 정착지 인장. 이웃 인장은 사건에 이웃이 적히지 않아 아직 없다. */
+    @Override
+    protected void drawFront(GuiGraphics g, int mouseX, int mouseY) {
+        super.drawFront(g, mouseX, mouseY);
+        SealBadge.draw(g, font, SealBadge.of(view), left + WIDTH - 8, top + 8, mouseX, mouseY);
+    }
+
     @Override
     protected void drawBack(GuiGraphics g, int mouseX, int mouseY) {
         Paper.panel(g, left, top, WIDTH, HEIGHT);
         g.drawString(font, title, left + 10, top + 8, Paper.INK, false);
         Component side = chosen == null ? Component.translatable("gui.colonydynasty.court.left", view.getString("left")) : Component.empty();
-        g.drawString(font, side, left + WIDTH - 10 - font.width(side), top + 8, Paper.SOFT_INK, false);
+        int seals = SealBadge.width(SealBadge.of(view));
+        g.drawString(font, side, left + WIDTH - 10 - (seals > 0 ? seals + 4 : 0) - font.width(side), top + 8, Paper.SOFT_INK, false);
         int x = left + 8;
         for (Guest guest : guests) {
             Paper.inset(g, x, top + 20, PORTRAIT, 74);
             drawPerson(g, guest.body, x + 1, top + 21, x + PORTRAIT - 1, top + 93, top + 90, 31, mouseX, mouseY);
-            String name = font.plainSubstrByWidth(guest.name, PORTRAIT);
-            g.drawString(font, name, x + (PORTRAIT - font.width(name)) / 2, top + 97, Paper.INK, false);
+            // 긴 이름은 자르지 않고 칸에 맞게 줄여 쓴다
+            float fit = Math.min(1F, (float) PORTRAIT / font.width(guest.name));
+            g.pose().pushPose();
+            g.pose().translate(x + (PORTRAIT - font.width(guest.name) * fit) / 2, top + 97 + (1 - fit) * 4, 0);
+            g.pose().scale(fit, fit, 1);
+            g.drawString(font, guest.name, 0, 0, Paper.INK, false);
+            g.pose().popPose();
             String opinion = String.format("%+d", guest.opinion);
             g.drawString(font, opinion, x + (PORTRAIT - font.width(opinion)) / 2, top + 107, guest.opinion >= 0 ? 0xFF3F7A2C : 0xFFB8443A, false);
             x += PORTRAIT + 4;
         }
         boolean good = view.getBoolean("good");
         text(g, Component.translatable(chosen == null ? "court.colonydynasty." + event.key() + ".story." + view.getInt("story")
-                : key(chosen) + (good ? ".good" : ".bad"), names()), x + 6, top + 22, left + WIDTH - 10, Paper.INK);
+                : key(chosen) + (good ? ".good" : ".bad"), names()), x + 6, top + 22, left + WIDTH - 10 - (seals > 0 ? seals + 4 : 0), Paper.INK);
         if (chosen != null) {
             Integer actual = view.contains("prestige") ? view.getInt("prestige") : null;
-            text(g, CourtTexts.effects(chosen, good, names, view.getDouble("shrink"), actual), left + 12, top + 126, left + WIDTH - 12, Paper.SOFT_INK);
+            text(g, CourtTexts.effects(chosen, good, names, new double[]{view.getDouble("shield"), view.getDouble("shrink")}, actual), left + 12, top + 126, left + WIDTH - 12, Paper.SOFT_INK);
             return;
         }
         for (int i = 0; i < event.choices.size(); i++) {

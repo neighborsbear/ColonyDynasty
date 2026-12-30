@@ -139,6 +139,7 @@ public final class Looks {
             look = look.copy();
             // 시민이 되었을 때 이름표가 겹치지 않게 한다
             look.putString("villagerName", "");
+            look.remove("CustomName");
             McaBridge.setAge(look, 0);
             data.looks.put(person.id, look);
             data.setDirty();

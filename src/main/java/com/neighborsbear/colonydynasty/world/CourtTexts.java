@@ -27,7 +27,7 @@ public final class CourtTexts {
         return line;
     }
 
-    public static Component details(Choice choice, List<String> names, double shrink) {
+    public static Component details(Choice choice, List<String> names, double[] shrink) {
         if (choice.chance() >= 1) {
             return effects(choice, true, names, shrink, null);
         }
@@ -35,13 +35,13 @@ public final class CourtTexts {
                 .append("\n").append(Component.translatable("gui.colonydynasty.court.bad")).append("\n").append(effects(choice, false, names, shrink, null));
     }
 
-    /** actual이 있으면 실제로 바뀐 위신이고, 없으면 가족 몫(shrink)만큼 줄인 미리보기다. */
-    /** 가족 몫만큼 줄어든 미리보기 위신. 음수 위신에만 적용하며 DynastyState.familyReduce와 같은 식이다. */
-    static int shown(int prestige, double shrink) {
-        return prestige >= 0 ? prestige : -(int) Math.round(-prestige * (1 - shrink));
+    /** 미리보기 위신. 깎일 때만 줄며, DynastyService.lose처럼 가문을 대표하는 사람의 카리스마와 가족 몫이 차례로 막아 준다. shrink는 그 둘이다. */
+    static int shown(int prestige, double[] shrink) {
+        return prestige >= 0 ? prestige : -(int) Math.round(Math.round(-prestige * (1 - shrink[0])) * (1 - shrink[1]));
     }
 
-    public static Component effects(Choice choice, boolean good, List<String> names, double shrink, Integer actual) {
+    /** actual이 있으면 실제로 바뀐 위신이고, 없으면 미리보기다. */
+    public static Component effects(Choice choice, boolean good, List<String> names, double[] shrink, Integer actual) {
         Effect effect = choice.effect(good);
         List<Component> parts = new ArrayList<>();
         if (effect.prestige() != 0) {

@@ -165,6 +165,7 @@ public final class Rivals {
                 tell(player.server, other, link(Component.translatable("message.colonydynasty.truce_offer", name)));
             }
             case "truce_accept" -> {
+                Treaties.sign(player.server, Treaties.Kind.PEACE, Signets.keyOf(player.server, me), Signets.keyOf(player.server, other));
                 refund(player.server, rivalry);
                 rest(player.server, rivalry, TRUCE);
                 Stories.tell(player.server, "rival_peace", name, Realm.nameOfPlayer(player.server, other));
@@ -174,8 +175,12 @@ public final class Rivals {
             case "held", "lift" -> {
                 return Unions.lift(player, other, act.equals("held"));
             }
-            case "marry" -> {
-                return Unions.marry(player, other);
+            case "wed_ask", "wed_withdraw", "wed_refuse", "wed_accept" -> {
+                Result result = Unions.act(player, other, act);
+                if (result.success() && act.equals("wed_accept")) {
+                    Treaties.sign(player.server, Treaties.Kind.MARRIAGE, Signets.keyOf(player.server, me), Signets.keyOf(player.server, other));
+                }
+                return result;
             }
             case "child" -> {
                 return Unions.child(player, other);
@@ -189,7 +194,7 @@ public final class Rivals {
 
     // ---- 알림 ----
 
-    private static Component link(MutableComponent text) {
+    static Component link(MutableComponent text) {
         return text.withStyle(style -> style.withColor(ChatFormatting.LIGHT_PURPLE).withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/dynasty world")));
     }
 
@@ -230,6 +235,12 @@ public final class Rivals {
 
     /** 걸 것을 내고 전쟁을 시작한다. */
     public static void begin(ServerPlayer defender, ServerPlayer attacker, Rivalry rivalry) {
+        // 싸움이 시작되면 화친, 동맹, 교역 약속은 모두 깨진다
+        for (Treaties.Kind kind : Treaties.Kind.values()) {
+            if (kind != Treaties.Kind.MARRIAGE) {
+                Treaties.breakOff(defender.server, kind, Signets.groupOf(defender.server, defender), Signets.groupOf(attacker.server, attacker));
+            }
+        }
         if (rivalry.stake == Rivalry.Stake.GOLD) {
             CourtService.pay(defender, Rivalry.GOLD);
             CourtService.pay(attacker, Rivalry.GOLD);

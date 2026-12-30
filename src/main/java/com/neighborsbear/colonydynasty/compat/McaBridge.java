@@ -1,5 +1,7 @@
 package com.neighborsbear.colonydynasty.compat;
 
+import net.minecraft.nbt.Tag;
+import com.neighborsbear.colonydynasty.platform.Net;
 import forge.net.conczin.mca.entity.ai.relationship.AgeState;
 import forge.net.conczin.mca.Config;
 import forge.net.conczin.mca.block.TombstoneBlock;
@@ -132,6 +134,30 @@ public final class McaBridge {
         return data.isEntityDataSet() ? data.getEntityData() : null;
     }
 
+    /** 외형에 적힌 플레이어의 이름. MCA의 화면은 CustomName에 적는다. 없으면 빈 글이다. */
+    public static String chosenName(CompoundTag look) {
+        if (look == null) {
+            return "";
+        }
+        if (look.contains("CustomName", Tag.TAG_STRING)) {
+            try {
+                String name = Net.read(look.getString("CustomName")).getString().trim();
+                if (!name.isEmpty()) {
+                    return name;
+                }
+            } catch (RuntimeException broken) {
+                // 읽을 수 없는 이름은 없는 것으로 본다
+            }
+        }
+        return look.getString("villagerName");
+    }
+
+    /** 플레이어가 MCA의 첫 화면에서 적은 이름. 적지 않았으면 계정 이름이다. */
+    public static String playerName(ServerPlayer player) {
+        String chosen = chosenName(playerLook(player));
+        return chosen.isEmpty() ? player.getGameProfile().getName() : chosen;
+    }
+
     /** 플레이어가 MCA에서 정한 성별. 정하지 않았으면 남성으로 본다. */
     public static boolean isFemale(ServerPlayer player) {
         CompoundTag look = playerLook(player);
@@ -171,9 +197,13 @@ public final class McaBridge {
         PlayerSaveData data = PlayerSaveData.get(player);
         CompoundTag merged = data.getEntityData();
         if (look != null) {
-            // 앞서 살던 사람의 특성이 남지 않게 한다
+            // 앞서 살던 사람의 특성이 남지 않게 한다. 이름은 플레이어가 정한 것이라 빈 이름으로 덮지 않는다
+            String chosen = merged.getString("villagerName");
             merged.remove("Traits");
             merged.merge(look);
+            if (look.getString("villagerName").isEmpty() && !chosen.isEmpty()) {
+                merged.putString("villagerName", chosen);
+            }
         }
         setAge(merged, age(grown));
         merged.putInt("PlayerModel", 0);

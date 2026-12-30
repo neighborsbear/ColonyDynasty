@@ -166,6 +166,7 @@ final class Colonize {
         data.routes.removeIf(route -> route.stops.isEmpty());
         data.lands.remove(land.id);
         data.turned.add(land.id);
+        Signets.turn(server, land, colony);
         data.setDirty();
         Secrets.turned(server);
 

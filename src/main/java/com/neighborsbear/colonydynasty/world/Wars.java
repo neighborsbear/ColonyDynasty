@@ -87,6 +87,12 @@ public final class Wars {
         relation.war = new War(cause, defending);
         relation.war.ticks = Life.DAY;
         relation.allied = false;
+        // 전쟁이 나면 동맹, 화친, 교역 약속은 모두 깨진다
+        for (Treaties.Kind kind : Treaties.Kind.values()) {
+            if (kind != Treaties.Kind.MARRIAGE) {
+                Treaties.breakOff(player.server, kind, Signets.groupOf(player.server, player), Signets.groupOf(land));
+            }
+        }
         relation.change(-40);
         data.routes.removeIf(route -> route.player.equals(player.getUUID()) && route.stops.contains(land.id));
         if (!defending && cause == War.Cause.NONE) {
@@ -119,6 +125,7 @@ public final class Wars {
         }
         CourtService.pay(player, gold);
         end(player.server, relation);
+        Treaties.sign(player.server, Treaties.Kind.PEACE, Signets.groupOf(player.server, player), Signets.groupOf(land));
         relation.change(10);
         Stories.tell(player.server, "peace", land.name, PlayerService.nameOf(player));
         return Result.ok("peace", land.name);

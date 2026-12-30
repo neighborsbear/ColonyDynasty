@@ -83,7 +83,7 @@ public final class SocialService {
         Role role = new Role();
         role.person = id;
         data.roles.put(player.getUUID(), role);
-        Person person = data.state.addWild(id, player.getGameProfile().getName(), McaBridge.isFemale(player), true, Heredity.wild(new Random(), ModConfig.playerMean()));
+        Person person = data.state.addWild(id, McaBridge.playerName(player), McaBridge.isFemale(player), true, Heredity.wild(new Random(), ModConfig.playerMean()));
         Looks.adopt(data, player, person);
         data.setDirty();
         return person;

@@ -13,6 +13,7 @@ import com.neighborsbear.colonydynasty.core.Residence;
 import com.neighborsbear.colonydynasty.core.Rivalry;
 import com.neighborsbear.colonydynasty.core.Route;
 import com.neighborsbear.colonydynasty.core.Scale;
+import com.neighborsbear.colonydynasty.core.Signet;
 import com.neighborsbear.colonydynasty.core.Secret;
 import com.neighborsbear.colonydynasty.core.Story;
 import com.neighborsbear.colonydynasty.core.Voyage;
@@ -80,6 +81,20 @@ public class WorldData extends SavedData {
     public final Map<UUID, Spot> hearths = new HashMap<>();
     /** 정착지 없이 사는 사람. */
     public final Map<UUID, Lodger> lodgers = new HashMap<>();
+    /** 집단마다의 인장. 열쇠는 Signets 참고. */
+    public final Map<String, Signet> seals = new HashMap<>();
+    /** 살아 있는 조약. 키는 두 집단 열쇠와 종류, 값은 조약서의 id다. */
+    public final Map<String, UUID> treaties = new HashMap<>();
+    /** 접속하지 않은 수장에게 건널 조약서. 사람 id와 조약서 스택(StackData.save)이다. */
+    public record DuePaper(UUID person, CompoundTag item) {
+    }
+
+    public final List<DuePaper> papers = new ArrayList<>();
+    /** 플레이어가 다른 플레이어에게 한 청혼. 신청한 플레이어(owner)의 계약서를 맡아 둔다. from과 to는 사람의 id라서 다른 삶으로 옮기면 이어지지 않는다. */
+    public record Proposal(UUID owner, UUID from, UUID to, CompoundTag contract) {
+    }
+
+    public final List<Proposal> proposals = new ArrayList<>();
     /** 시작 왕국의 자리. 없으면 비어 있다. */
     public CompoundTag kingdom = new CompoundTag();
 
@@ -184,6 +199,16 @@ public class WorldData extends SavedData {
         hiding.getAllKeys().forEach(key -> data.hiding.put(UUID.fromString(key), hiding.getLong(key)));
         each(tag, "goods", data.goods::add);
         strings(tag, "goodsOff", data.goodsOff::add);
+        each(tag, "seals", t -> {
+            Signet signet = new Signet();
+            signet.seal = t.contains("seal") ? Seals.read(t.getCompound("seal")) : null;
+            signet.engraving = t.getInt("engraving");
+            signet.holder = t.hasUUID("holder") ? t.getUUID("holder") : null;
+            data.seals.put(t.getString("key"), signet);
+        });
+        each(tag, "treaties", t -> data.treaties.put(t.getString("key"), t.getUUID("id")));
+        each(tag, "papers", t -> data.papers.add(new DuePaper(t.getUUID("person"), t.getCompound("item"))));
+        each(tag, "proposals", t -> data.proposals.add(new Proposal(t.getUUID("owner"), t.getUUID("from"), t.getUUID("to"), t.getCompound("contract"))));
         data.kingdom = tag.getCompound("kingdom");
         each(tag, "hearths", t -> data.hearths.put(t.getUUID("player"), readSpot(t)));
         each(tag, "lodgers", t -> {
@@ -452,6 +477,35 @@ public class WorldData extends SavedData {
         tag.put("hiding", Secrets.days(hiding));
         tag.put("goods", list(goods, (good, t) -> good.copy()));
         tag.put("goodsOff", strings(goodsOff));
+        tag.put("seals", list(seals.entrySet(), (entry, t) -> {
+            Signet signet = entry.getValue();
+            t.putString("key", entry.getKey());
+            if (signet.seal != null) {
+                t.put("seal", Seals.write(signet.seal, new CompoundTag()));
+            }
+            t.putInt("engraving", signet.engraving);
+            if (signet.holder != null) {
+                t.putUUID("holder", signet.holder);
+            }
+            return t;
+        }));
+        tag.put("proposals", list(proposals, (proposal, t) -> {
+            t.putUUID("owner", proposal.owner());
+            t.putUUID("from", proposal.from());
+            t.putUUID("to", proposal.to());
+            t.put("contract", proposal.contract());
+            return t;
+        }));
+        tag.put("papers", list(papers, (paper, t) -> {
+            t.putUUID("person", paper.person());
+            t.put("item", paper.item());
+            return t;
+        }));
+        tag.put("treaties", list(treaties.entrySet(), (entry, t) -> {
+            t.putString("key", entry.getKey());
+            t.putUUID("id", entry.getValue());
+            return t;
+        }));
         tag.put("kingdom", kingdom);
         return tag;
     }

@@ -1,6 +1,7 @@
 package com.neighborsbear.colonydynasty.world;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -37,7 +38,7 @@ public final class Wharf {
     public static final int WATER = Integer.MIN_VALUE;
     public static final int UNKNOWN = Integer.MIN_VALUE + 1;
     /** 잔교의 길이, 너비, 끝 네 칸의 너비. */
-    public static final int PIER = 16;
+    public static final int PIER = 20;
     public static final int PIER_WIDE = 2;
     public static final int PIER_END = 4;
     /** 항구의 배 상인이 있는 땅인지. 설정이 끄면 없고, 모드에 맡기면 배 모드가 있을 때만이다. 물가인지는 자리를 찾을 때 본다. */
@@ -64,14 +65,18 @@ public final class Wharf {
         return water && new Random(land.seed ^ 0x5EA).nextInt(100) < 85;
     }
 
-    /** 마을 가운데에서 잔교를 찾을 수 있는 가장 먼 거리와, 옆으로 어긋나는 범위와 간격. */
-    public static final int REACH = 64;
-    public static final int SIDE = 48;
+    /** 마을 가운데에서 항구를 찾는 가장 먼 거리와 간격. */
+    public static final int REACH = 84;
     private static final int STEP = 4;
-    private static final int SIDE_STEP = 16;
+    /** 물가를 먼저 성기게 살피는 간격. */
+    private static final int COARSE = 16;
+    /** 항구 땅의 높이(해수면에서)와, 그 땅에서 높이가 달라도 되는 만큼. */
     private static final int SURF_LOW = -1;
-    private static final int SURF_HIGH = 3;
-    private static final int WATER_LENGTH = 32;
+    private static final int SURF_HIGH = 6;
+    private static final int UNEVEN = 4;
+    /** 해안이 고르지 않으므로 잔교의 앞 열두 칸은 땅 위를 지나도 된다. 거기서 잔교 끝을 조금 지난 곳까지는 물이다. */
+    private static final int LEAD = 12;
+    private static final int WATER_END = 24;
     private static final int[][] DIRECTIONS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
     /** 판매대 뒤에 서는 배 상인의 자리(설계 좌표). */
     private static final int MERCHANT_X = 5;
@@ -138,28 +143,66 @@ public final class Wharf {
 
     // ---- 자리 ----
 
-    /** 마을 가운데(cx, cz)에서 네 방향으로 찾는 자리. 앞의 32칸은 물이고 땅은 해수면 근처다. 가장 가까운 자리를 돌려준다. 없으면 null. */
+    /** 마을 가운데(cx, cz) 둘레에서 찾은 가장 가까운 자리. 잔교의 끝은 물이고 땅은 해수면 근처다. 없으면 null. */
     public static Land.Plot site(int cx, int cz, IntBinaryOperator surface, Predicate<Land.Plot> taken, int sea) {
-        Land.Plot best = null;
-        long bestDistance = Long.MAX_VALUE;
-        for (int[] dir : DIRECTIONS) {
-            int[] perp = {-dir[1], dir[0]};
-            for (int out = STEP; out <= REACH; out += STEP) {
-                for (int side = -SIDE; side <= SIDE; side += SIDE_STEP) {
-                    // 앞 끝의 가운데. 바다는 dir쪽에 있다
-                    int ex = cx + dir[0] * out + perp[0] * side;
-                    int ez = cz + dir[1] * out + perp[1] * side;
-                    Land.Plot plot = plotBehind(ex, ez, dir, surface);
-                    long distance = (long) (ex - cx) * (ex - cx) + (long) (ez - cz) * (ez - cz);
-                    if (distance >= bestDistance || !fits(plot, ex, ez, dir, perp, surface, sea) || taken.test(plot)) {
-                        continue;
+        // 높이를 재는 일이 무거우니 물이 어디쯤 있는지 성기게 먼저 본다
+        int cells = (REACH + WATER_END) / COARSE + 1;
+        boolean[][] wet = new boolean[2 * cells + 1][2 * cells + 1];
+        boolean any = false;
+        for (int i = -cells; i <= cells; i++) {
+            for (int k = -cells; k <= cells; k++) {
+                boolean water = surface.applyAsInt(cx + i * COARSE, cz + k * COARSE) == WATER;
+                wet[i + cells][k + cells] = water;
+                any |= water;
+            }
+        }
+        if (!any) {
+            return null;
+        }
+        List<int[]> spots = new ArrayList<>();
+        for (int dx = -REACH; dx <= REACH; dx += STEP) {
+            for (int dz = -REACH; dz <= REACH; dz += STEP) {
+                spots.add(new int[]{dx, dz});
+            }
+        }
+        spots.sort(Comparator.comparingInt(s -> s[0] * s[0] + s[1] * s[1]));
+        for (int[] spot : spots) {
+            for (int[] dir : DIRECTIONS) {
+                int i = Math.floorDiv(spot[0] + dir[0] * (PIER - 1), COARSE) + cells;
+                int k = Math.floorDiv(spot[1] + dir[1] * (PIER - 1), COARSE) + cells;
+                if (!wet[i][k] && !wet[i + 1][k] && !wet[i][k + 1] && !wet[i + 1][k + 1]) {
+                    continue;
+                }
+                Land.Plot best = plotAt(cx + spot[0], cz + spot[1], dir, surface, taken, sea);
+                // 잔교가 땅 위를 덜 지나도록 물 쪽으로 더 나갈 수 있으면 나간다
+                for (int out = STEP; best != null && out <= LEAD; out += STEP) {
+                    Land.Plot nearer = plotAt(cx + spot[0] + dir[0] * out, cz + spot[1] + dir[1] * out, dir, surface, taken, sea);
+                    if (nearer == null) {
+                        break;
                     }
-                    best = plot;
-                    bestDistance = distance;
+                    best = nearer;
+                }
+                if (best != null) {
+                    return best;
                 }
             }
         }
-        return best;
+        return null;
+    }
+
+    /** 앞 끝이 (ex, ez)이고 dir을 보는 자리. 맞지 않으면 null. */
+    private static Land.Plot plotAt(int ex, int ez, int[] dir, IntBinaryOperator surface, Predicate<Land.Plot> taken, int sea) {
+        int[] perp = {-dir[1], dir[0]};
+        for (int along = LEAD; along <= WATER_END; along += 2) {
+            int half = along >= PIER - PIER_END ? 2 * PIER_WIDE : PIER_WIDE;
+            for (int side = -half; side <= half; side += half) {
+                if (surface.applyAsInt(ex + dir[0] * along + perp[0] * side, ez + dir[1] * along + perp[1] * side) != WATER) {
+                    return null;
+                }
+            }
+        }
+        Land.Plot plot = plotBehind(ex, ez, dir, surface);
+        return level(plot, surface, sea) && open(plot, ex, ez, dir, perp, surface) && !taken.test(plot) ? plot : null;
     }
 
     /** 앞 끝 (ex, ez)의 뒤에 놓이는 땅. 앞이 dir을 향하고 높이는 가운데의 땅이다. */
@@ -174,23 +217,26 @@ public final class Wharf {
         return new Land.Plot(KIND, mx - width / 2, surface.applyAsInt(mx, mz), mz - depth / 2, width, depth, rotation);
     }
 
-    private static boolean fits(Land.Plot plot, int ex, int ez, int[] dir, int[] perp, IntBinaryOperator surface, int sea) {
-        // 땅 검사는 모서리와 가운데다
-        int[] xs = {plot.x, plot.x + plot.width / 2, plot.x + plot.width - 1};
-        int[] zs = {plot.z, plot.z + plot.depth / 2, plot.z + plot.depth - 1};
-        for (int x : xs) {
-            for (int z : zs) {
+    /** 땅의 모서리와 가운데가 해수면 근처이고 고른지. */
+    private static boolean level(Land.Plot plot, IntBinaryOperator surface, int sea) {
+        int low = Integer.MAX_VALUE;
+        int high = Integer.MIN_VALUE;
+        for (int x : new int[]{plot.x, plot.x + plot.width / 2, plot.x + plot.width - 1}) {
+            for (int z : new int[]{plot.z, plot.z + plot.depth / 2, plot.z + plot.depth - 1}) {
                 int y = surface.applyAsInt(x, z);
-                if (y < sea + SURF_LOW || y > sea + SURF_HIGH) {
-                    return false;
-                }
+                low = Math.min(low, y);
+                high = Math.max(high, y);
             }
         }
-        for (int k = 0; k < WATER_LENGTH; k++) {
-            for (int side = -DEPTH / 2; side <= DEPTH / 2; side++) {
-                int x = ex + dir[0] * k + perp[0] * side;
-                int z = ez + dir[1] * k + perp[1] * side;
-                if (surface.applyAsInt(x, z) != WATER) {
+        return low >= sea + SURF_LOW && high <= sea + SURF_HIGH && high - low <= UNEVEN;
+    }
+
+    /** 잔교가 지나는 땅이 항구보다 높지 않은지. */
+    private static boolean open(Land.Plot plot, int ex, int ez, int[] dir, int[] perp, IntBinaryOperator surface) {
+        for (int along = 0; along < LEAD; along += 2) {
+            for (int side = -PIER_WIDE; side <= PIER_WIDE; side += PIER_WIDE) {
+                int y = surface.applyAsInt(ex + dir[0] * along + perp[0] * side, ez + dir[1] * along + perp[1] * side);
+                if (y == UNKNOWN || y != WATER && y > plot.y + 1) {
                     return false;
                 }
             }

@@ -233,6 +233,7 @@ public final class FamilyTreeScreen extends BaseScreen {
 
     @Override
     protected void drawFront(GuiGraphics g, int mouseX, int mouseY) {
+        SealBadge.draw(g, font, SealBadge.of(view), width - 8, 20, mouseX, mouseY);
         int over = hovered(mouseX, mouseY);
         if (over >= 0) {
             Face face = faces.get(people.get(over).getUUID("id"));

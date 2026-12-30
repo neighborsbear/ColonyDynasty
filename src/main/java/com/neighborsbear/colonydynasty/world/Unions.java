@@ -3,11 +3,16 @@ package com.neighborsbear.colonydynasty.world;
 import com.neighborsbear.colonydynasty.core.Life;
 import com.neighborsbear.colonydynasty.core.Person;
 import com.neighborsbear.colonydynasty.platform.ModConfig;
+import com.neighborsbear.colonydynasty.platform.ModItems;
+import com.neighborsbear.colonydynasty.platform.StackData;
 import com.neighborsbear.colonydynasty.world.DynastyData.Pregnancy;
 import com.neighborsbear.colonydynasty.world.DynastyData.Role;
 import com.neighborsbear.colonydynasty.world.DynastyService.Result;
 import net.minecraft.ChatFormatting;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.ArrayList;
@@ -16,7 +21,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-/** 플레이어끼리의 혼인과 출산. 세계 화면에서 한다. 왕이 아니어도, 배우자가 있어도, 중혼도 된다. 혈연, 나이, 호감도로 막지 않는다. */
+/** 플레이어끼리의 혼인과 출산. 세계 화면에서 한다. 한쪽이 청혼하고 다른 쪽이 받아들여야 한다. 왕이 아니어도, 배우자가 있어도 되고
+ * 성별, 호감도, 어른끼리의 나이 차이로 막지 않는다. 아이와 직계의 혼인은 없다. */
 public final class Unions {
     private Unions() {
     }
@@ -33,6 +39,9 @@ public final class Unions {
         }
         if (!me.adult || !them.adult) {
             return "not_adults";
+        }
+        if (dynasty.state.direct(me, them)) {
+            return "direct_kin";
         }
         return me.spouses.contains(them.id) ? "already_spouse" : null;
     }
@@ -64,10 +73,19 @@ public final class Unions {
         List<Act> acts = new ArrayList<>();
         Person me = SocialService.personOf(dynasty, player);
         Person them = dynasty.played(other);
-        // 어느 한쪽이라도 아이면 혼인 이야기는 나오지 않는다
-        boolean adults = me.adult && them != null && them.adult;
+        // 어느 한쪽이라도 아이거나 부모와 자식처럼 곧장 이어진 사이면 혼인 이야기는 나오지 않는다
+        boolean adults = me.adult && them != null && them.adult && !dynasty.state.direct(me, them);
         if (adults) {
-            acts.add(Act.grave("marry", why == null ? null : Act.why(why)));
+            WorldData data = WorldData.get(player.server);
+            Component no = why == null ? null : Act.why(why);
+            if (proposal(data, them, me) != null) {
+                acts.add(Act.grave("wed_accept", no));
+                acts.add(Act.of("wed_refuse", null));
+            } else if (proposal(data, me, them) != null) {
+                acts.add(Act.of("wed_withdraw", null));
+            } else {
+                acts.add(Act.of("wed_ask", no != null ? no : Act.need(!contractOf(player).isEmpty(), "contract")));
+            }
         }
         ServerPlayer near = Realm.online(player.server, other);
         if (near != null && them != null && dynasty.state.raised(me, them) && Cradles.small(me)) {
@@ -93,24 +111,156 @@ public final class Unions {
         return Result.ok("done");
     }
 
-    static Result marry(ServerPlayer player, UUID other) {
-        DynastyData dynasty = DynastyData.get(player.server);
-        String why = obstacle(dynasty, player, other);
-        if (why != null) {
-            return new Result(false, Act.why(why).copy().withStyle(ChatFormatting.RED));
+    /** from이 to에게 한 청혼이 답을 기다리는지. */
+    static boolean asked(WorldData data, Person from, Person to) {
+        return proposal(data, from, to) != null;
+    }
+
+    private static WorldData.Proposal proposal(WorldData data, Person from, Person to) {
+        if (from == null || to == null) {
+            return null;
         }
+        return data.proposals.stream().filter(p -> p.from().equals(from.id) && p.to().equals(to.id)).findFirst().orElse(null);
+    }
+
+    /** 답을 기다리는 청혼이 이 플레이어에게 와 있는지. */
+    static boolean waiting(ServerPlayer player, UUID other) {
+        DynastyData dynasty = DynastyData.get(player.server);
+        return asked(WorldData.get(player.server), dynasty.played(other), dynasty.played(player.getUUID()));
+    }
+
+    /** 청혼하기, 거두기, 받아들이기, 거절하기. 청혼하는 쪽은 계약서를 맡기고, 혼인은 받아들일 때만 이루어진다. 거두거나 거절하면 계약서를 돌려준다. */
+    static Result act(ServerPlayer player, UUID other, String act) {
+        DynastyData dynasty = DynastyData.get(player.server);
+        WorldData data = WorldData.get(player.server);
         Person me = SocialService.personOf(dynasty, player);
         Person them = dynasty.played(other);
+        // 청혼할 때와 받아들일 때 모두 다시 본다. 그사이에 삶이 바뀌었을 수 있다
+        String why = obstacle(dynasty, player, other);
+        WorldData.Proposal mine = proposal(data, me, them);
+        WorldData.Proposal theirs = proposal(data, them, me);
+        switch (act) {
+            case "wed_ask" -> {
+                if (why != null) {
+                    return new Result(false, Act.why(why).copy().withStyle(ChatFormatting.RED));
+                }
+                if (mine != null || theirs != null) {
+                    return Result.fail("not_now");
+                }
+                ItemStack paper = contractOf(player);
+                if (paper.isEmpty()) {
+                    return new Result(false, Act.why("contract").copy().withStyle(ChatFormatting.RED));
+                }
+                CompoundTag kept = StackData.save(player.server.registryAccess(), paper.split(1));
+                data.proposals.add(new WorldData.Proposal(player.getUUID(), me.id, them.id, kept));
+                data.setDirty();
+                tell(player.server, other, ask(me));
+                return Result.ok("wed_asked", them.name);
+            }
+            case "wed_withdraw" -> {
+                if (mine == null) {
+                    return Result.fail("not_now");
+                }
+                data.proposals.remove(mine);
+                data.setDirty();
+                refund(player.server, mine);
+                return Result.ok("done");
+            }
+            case "wed_refuse" -> {
+                if (theirs == null) {
+                    return Result.fail("not_now");
+                }
+                data.proposals.remove(theirs);
+                data.setDirty();
+                refund(player.server, theirs);
+                tell(player.server, other, Component.translatable("message.colonydynasty.wed_refused", me.name).withStyle(ChatFormatting.GRAY));
+                return Result.ok("done");
+            }
+            default -> {
+                if (theirs == null) {
+                    return Result.fail("not_now");
+                }
+                if (why != null) {
+                    return new Result(false, Act.why(why).copy().withStyle(ChatFormatting.RED));
+                }
+                data.proposals.remove(theirs);
+                data.setDirty();
+                return marry(player, other, dynasty, me, them);
+            }
+        }
+    }
+
+    /** 신청한 쪽의 계약서. 있으면 그 스택을 돌려주고 없으면 빈 스택이다. 시험용 창조 모드는 새 계약서를 준다. */
+    private static ItemStack contractOf(ServerPlayer player) {
+        for (ItemStack stack : player.getInventory().items) {
+            if (stack.is(ModItems.CONTRACT.get())) {
+                return stack;
+            }
+        }
+        return player.getAbilities().instabuild ? new ItemStack(ModItems.CONTRACT.get()) : ItemStack.EMPTY;
+    }
+
+    /** 계약서를 신청한 사람에게 돌려준다. 접속해 있으면 손에 주고, 아니면 다음 접속 때 건넨다. */
+    private static void refund(MinecraftServer server, WorldData.Proposal proposal) {
+        ServerPlayer online = Realm.online(server, proposal.owner());
+        if (online != null) {
+            Treaties.give(online, StackData.load(server.registryAccess(), proposal.contract()));
+            return;
+        }
+        Person now = DynastyData.get(server).played(proposal.owner());
+        WorldData data = WorldData.get(server);
+        data.papers.add(new WorldData.DuePaper(now == null ? proposal.from() : now.id, proposal.contract()));
+        data.setDirty();
+    }
+
+    /** 내가 한 청혼 가운데 어느 한쪽이 죽거나 다른 삶으로 옮겨 답을 들을 수 없게 된 것을 거두고 계약서를 돌려준다. */
+    static void tidy(ServerPlayer player) {
+        WorldData data = WorldData.get(player.server);
+        DynastyData dynasty = DynastyData.get(player.server);
+        for (WorldData.Proposal proposal : List.copyOf(data.proposals)) {
+            if (proposal.owner().equals(player.getUUID()) && !(living(dynasty, proposal.from()) && living(dynasty, proposal.to()))) {
+                data.proposals.remove(proposal);
+                data.setDirty();
+                refund(player.server, proposal);
+            }
+        }
+    }
+
+    private static boolean living(DynastyData dynasty, UUID id) {
+        Person person = dynasty.state.person(id);
+        return person != null && person.alive && dynasty.roleOf(person) != null;
+    }
+
+    /** 접속한 플레이어에게 답하지 않은 청혼을 알린다. */
+    public static void remind(ServerPlayer player) {
+        DynastyData dynasty = DynastyData.get(player.server);
+        Person me = dynasty.played(player.getUUID());
+        if (me == null) {
+            return;
+        }
+        WorldData.get(player.server).proposals.stream().filter(p -> p.to().equals(me.id)).map(p -> dynasty.state.person(p.from()))
+                .filter(from -> from != null && from.alive).forEach(from -> player.sendSystemMessage(ask(from)));
+    }
+
+    private static Component ask(Person from) {
+        return Rivals.link(Component.translatable("message.colonydynasty.wed_ask", from.name));
+    }
+
+    private static void tell(MinecraftServer server, UUID player, Component message) {
+        ServerPlayer online = Realm.online(server, player);
+        if (online != null) {
+            online.sendSystemMessage(message);
+        }
+    }
+
+    private static Result marry(ServerPlayer player, UUID other, DynastyData dynasty, Person me, Person them) {
         me.spouses.add(them.id);
         them.spouses.add(me.id);
         dynasty.state.noteAgain(me, them);
         dynasty.state.noteAgain(them, me);
         dynasty.setDirty();
-        // 배우자가 접속해 있으면 그 사람에게도 알린다
-        ServerPlayer spouse = Realm.online(player.server, other);
-        if (spouse != null) {
-            spouse.sendSystemMessage(Component.translatable("message.colonydynasty.married", me.name, them.name).withStyle(ChatFormatting.LIGHT_PURPLE));
-        }
+        // 청혼한 사람이 접속해 있으면 그 사람에게도 알린다
+        tell(player.server, other, Component.translatable("message.colonydynasty.married", me.name, them.name).withStyle(ChatFormatting.LIGHT_PURPLE));
         return Result.ok("married", me.name, them.name);
     }
 
