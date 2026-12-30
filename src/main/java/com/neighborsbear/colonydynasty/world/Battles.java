@@ -199,6 +199,31 @@ public final class Battles {
         return Result.ok("order_" + order.key());
     }
 
+    /** 항복 권유가 통할 확률. */
+    static double yielding(ServerPlayer player, Battle battle) {
+        Person me = DynastyData.get(player.server).played(player.getUUID());
+        return Battle.yield(battle.morale, (battle.reserve + battle.out) / (double) Math.max(1, battle.start), me == null ? 50 : me.effective(Aptitude.WIT));
+    }
+
+    /** 다시 권하기까지 남은 초. 지금 권할 수 있으면 0. */
+    static long yieldWait(ServerPlayer player, Battle battle) {
+        return Math.max(0, (battle.yieldAt - player.server.overworld().getGameTime() + 19) / 20);
+    }
+
+    /** 적에게 항복을 권한다. 통하면 남은 적이 무기를 버리고, 안 통하면 30초 뒤에 다시 권할 수 있다. */
+    public static Result yield(ServerPlayer player, Land land) {
+        War war = land.relation(player.getUUID()).war;
+        if (war == null || war.battle == null || war.battle.phase != Battle.Phase.FIGHT || yieldWait(player, war.battle) > 0) {
+            return Result.fail("not_now");
+        }
+        if (RANDOM.nextDouble() < yielding(player, war.battle)) {
+            finish(player, land, war, war.battle, true);
+            return Result.ok("yielded", land.name);
+        }
+        war.battle.yieldAt = player.server.overworld().getGameTime() + 600;
+        return Result.fail("not_yielded", land.name);
+    }
+
     // ---- 저장 ----
 
     /** 싸움을 저장한다. 병사의 몸은 저장하지 않는다. */
@@ -321,7 +346,7 @@ public final class Battles {
         if (!near) {
             withdraw(server, battle);
         } else {
-            count(player, battle);
+            count(player, land, battle);
             deploy(player, battle);
             if (battle.phase == Battle.Phase.FIGHT) {
                 summon(player, land, battle);
@@ -337,7 +362,7 @@ public final class Battles {
     }
 
     /** 몸이 정말 있는지 센다. 청크가 사라져 없어진 병사와 적은 다시 나오게 하고, 적은 플레이어에게 다가가게 한다. */
-    private static void count(ServerPlayer player, Battle battle) {
+    private static void count(ServerPlayer player, Land land, Battle battle) {
         ServerLevel level = player.serverLevel();
         Set<Battle.Troop> bodies = new HashSet<>();
         level.getEntities(ModEntities.TROOPER.get(), trooper -> trooper.battle == battle && trooper.isAlive()).forEach(trooper -> bodies.add(trooper.troop));
@@ -347,16 +372,24 @@ public final class Battles {
             }
         }
         List<? extends Soldier> foes = level.getEntities(ModEntities.SOLDIER.get(), soldier -> soldier.battle == battle && soldier.isAlive());
-        if (foes.size() < battle.out) {
-            battle.reserve += battle.out - foes.size();
-            battle.out = foes.size();
+        // 포박된 적이 전장을 48칸 넘게 벗어나면 그 자리에서 포로가 된다
+        for (Soldier foe : foes) {
+            if (foe.bound && foe.distanceToSqr(battle.x + 0.5, battle.y, battle.z + 0.5) > 48 * 48) {
+                Captives.seize(player.server, land, player.getUUID(), foe);
+                foe.discard();
+            }
+        }
+        int standing = (int) foes.stream().filter(foe -> !battle.isFallen(foe)).count();
+        if (standing < battle.out) {
+            battle.reserve += battle.out - standing;
+            battle.out = standing;
         }
         if (battle.phase == Battle.Phase.FIGHT && battle.hasLeader() && battle.leader == Battle.Leader.UP && battle.reserve > 0 && foes.stream().noneMatch(foe -> foe.boss)) {
             battle.bossReady = true;
         }
         boolean march = battle.kind == Battle.Kind.FIELD || battle.kind == Battle.Kind.DEFEND;
         for (Soldier foe : foes) {
-            if (foe.getTarget() != null || !foe.getNavigation().isDone()) {
+            if (foe.down > 0 || foe.held > 0 || foe.bound || foe.helpTo != null || foe.getTarget() != null || !foe.getNavigation().isDone()) {
                 continue;
             }
             if (foe.guarding != null && foe.guarding.isAlive()) {
@@ -533,7 +566,7 @@ public final class Battles {
     }
 
     /** 플레이어와 같은 층의 설 자리. 지붕 아래나 굴 속에서도 곁에 선다. 없으면 둘레의 열린 땅이다. */
-    private static BlockPos beside(ServerLevel level, BlockPos center, int radius) {
+    static BlockPos beside(ServerLevel level, BlockPos center, int radius) {
         for (int i = 0; i < 24; i++) {
             BlockPos at = center.offset(RANDOM.nextInt(2 * radius + 1) - radius, 0, RANDOM.nextInt(2 * radius + 1) - radius);
             for (int y : new int[]{0, 1, -1, 2, -2, 3, -3}) {
@@ -566,7 +599,9 @@ public final class Battles {
         if (battle.phase != Battle.Phase.FIGHT && battle.phase != Battle.Phase.MUSTER) {
             return;
         }
-        boolean heir = battle.foeDown(soldier.boss, RANDOM);
+        // 쓰러진 채 죽은 적은 이미 셈했으므로 우두머리 판정만 한다
+        boolean heir = battle.isFallen(soldier) ? soldier.boss && battle.leaderFell(RANDOM) : battle.foeDown(soldier, soldier.boss, RANDOM);
+        battle.forget(soldier);
         if (!soldier.boss) {
             return;
         }
@@ -629,6 +664,22 @@ public final class Battles {
         WorldData data = WorldData.get(server);
         boolean retreat = battle.order == Battle.Order.RETREAT;
         battle.phase = won ? Battle.Phase.WON : Battle.Phase.LOST;
+        // 이겼으면 포박된 적은 모두 포로가 된다.
+        if (won) {
+            for (Soldier foe : boundFoes(server, battle)) {
+                Captives.seize(server, land, player.getUUID(), foe);
+            }
+        }
+        // 끝날 때 쓰러져 있던 우리 병사: 이겼으면 부상으로 거두고, 졌으면 살아남는지 정한다
+        for (ServerLevel level : server.getAllLevels()) {
+            for (Trooper trooper : level.getEntities(ModEntities.TROOPER.get(), trooper -> trooper.battle == battle && trooper.down > 0)) {
+                if (won) {
+                    trooper.troop.state = Battle.State.HURT;
+                } else {
+                    fall(trooper);
+                }
+            }
+        }
         clearField(server, battle);
         int dead = 0;
         data.wounded.values().removeIf(day -> day <= Stories.day(server));
@@ -664,6 +715,22 @@ public final class Battles {
         }
         data.setDirty();
         Wars.settle(player, land, war);
+    }
+
+    /** 이긴 싸움이 끝났음을 알린다. 지는 쪽의 끝도 여기로 온다. Downing이 플레이어가 붙잡힐 때 부른다. */
+    static void defeat(ServerPlayer player, Land land, War war) {
+        if (war.battle != null) {
+            finish(player, land, war, war.battle, false);
+        }
+    }
+
+    /** 포박된 적 병사들이 전장에 남아 있다. */
+    private static List<Soldier> boundFoes(MinecraftServer server, Battle battle) {
+        List<Soldier> bound = new ArrayList<>();
+        for (ServerLevel level : server.getAllLevels()) {
+            level.getEntities(ModEntities.SOLDIER.get(), soldier -> soldier.battle == battle && soldier.bound).forEach(bound::add);
+        }
+        return bound;
     }
 
     /** 플레이어가 전장을 떠나 있을 때: 병사는 몸을 거두고, 적은 아직 나오지 않은 수가 된다. */
@@ -762,6 +829,26 @@ public final class Battles {
             case "skip" -> {
                 battle.ticks = 0;
                 return Component.literal("skip");
+            }
+            case "down", "capture" -> {
+                Soldier foe = null;
+                for (Soldier candidate : player.serverLevel().getEntities(ModEntities.SOLDIER.get(), s -> s.battle == battle && s.isAlive() && !s.bound)) {
+                    if (foe == null || candidate.distanceToSqr(player) < foe.distanceToSqr(player)) {
+                        foe = candidate;
+                    }
+                }
+                if (foe == null) {
+                    return Component.literal("foe not found");
+                }
+                if (verb.equals("down")) {
+                    foe.fall();
+                    return Component.literal("down");
+                }
+                if (foe.down == 0 && foe.held == 0) {
+                    foe.fall();
+                }
+                foe.bind(player.getUUID());
+                return Component.literal("capture");
             }
             default -> {
                 return Component.literal("unknown " + verb);

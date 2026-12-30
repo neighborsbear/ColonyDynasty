@@ -89,6 +89,7 @@ public final class ModConfig {
     private static final ModConfigSpec.BooleanValue LAND_WARS = reg(BUILDER.comment("Let neighbors conquer each other.").define("lands.wars", true));
     private static final ModConfigSpec.BooleanValue PIRATE_RAIDS = reg(BUILDER.comment("Let raids on coastal colonies come by pirate ship from Not So Friendly Ships, which sails to the shore and lands pirates.").define("lands.pirateRaids", true));
     private static final ModConfigSpec.BooleanValue RAIDS = reg(BUILDER.comment("Let hostile neighbors declare war on players and send soldiers to their colonies. Only while the player is online.").define("lands.raids", true));
+    private static final ModConfigSpec.BooleanValue PLAYER_DOWN = reg(BUILDER.comment("Let a player who falls in a battle lie down for a minute instead of dying. Then the neighbor takes the player captive, unless the player is lifted before.").define("lands.playerDown", true));
     private static final ModConfigSpec.BooleanValue DISTANT_BATTLES = reg(BUILDER.comment("Fight wars with numbers once a day without going to the battlefield. Off: a day without a battle moves the war score by 3, and every third day the neighbor sends a raid that the player must defend on the field.").define("lands.distantBattles", false));
     private static final ModConfigSpec.IntValue MAX_TROOPS = reg(BUILDER.comment("Most citizens of the player who join a battle on the field.").defineInRange("lands.maxTroops", 24, 0, 64));
     private static final ModConfigSpec.EnumValue<Horses.Trade> HORSE_TRADE = reg(BUILDER.comment("When towns and larger neighbors have a stable with a horse trader. MOD: only with Icy's Better Horses. ALWAYS: also without it, selling vanilla horses.").defineEnum("lands.horseTraders", Horses.Trade.MOD));
@@ -377,6 +378,10 @@ public final class ModConfig {
 
     public static boolean landWars() {
         return LAND_WARS.get();
+    }
+
+    public static boolean playerDown() {
+        return PLAYER_DOWN.get();
     }
 
     public static boolean pirateRaids() {

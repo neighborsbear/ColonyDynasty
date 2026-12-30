@@ -1,5 +1,7 @@
 package com.neighborsbear.colonydynasty.gametest;
 
+import com.neighborsbear.colonydynasty.world.Jail;
+import com.neighborsbear.colonydynasty.world.Downing;
 import com.neighborsbear.colonydynasty.world.ShipMod;
 import com.neighborsbear.colonydynasty.world.Wharf;
 import com.neighborsbear.colonydynasty.world.KoreanNames;
@@ -48,6 +50,7 @@ import com.neighborsbear.colonydynasty.core.Errand;
 import com.neighborsbear.colonydynasty.core.Faction;
 import com.neighborsbear.colonydynasty.core.House;
 import com.neighborsbear.colonydynasty.core.Land;
+import com.neighborsbear.colonydynasty.core.Captive;
 import com.neighborsbear.colonydynasty.core.Life;
 import com.neighborsbear.colonydynasty.core.Nation;
 import com.neighborsbear.colonydynasty.core.Office;
@@ -2168,6 +2171,24 @@ public class WorldGameTests {
         done(s);
     }
 
+    /** 포로 명부는 저장하고 읽어도 남는다. */
+    @GameTest(template = EMPTY, batch = "worldBattle", timeoutTicks = 100)
+    public static void captivesSurviveSaveAndLoad(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        UUID me = s.player().getUUID();
+        WorldData data = world(s);
+        data.captives.add(new Captive(UUID.randomUUID(), "Enemy Guard", null, false, me, 3L, false));
+        data.captives.add(new Captive(UUID.randomUUID(), "Enemy Lord", UUID.randomUUID(), true, me, 4L, true));
+        WorldData copy = WorldData.load(data.save(new CompoundTag(), s.level().registryAccess()), s.level().registryAccess());
+        s.check(copy.captives.size() == 2, "Captives were not saved");
+        Captive guard = copy.captives.get(0);
+        s.check(guard.name().equals("Enemy Guard") && guard.person() == null && guard.captor().equals(me) && !guard.ruler(), "Guard was changed");
+        Captive lord = copy.captives.get(1);
+        s.check(lord.ruler() && lord.female() && lord.day() == 4L && lord.person() != null, "Ruler was changed");
+        data.captives.clear();
+        done(s);
+    }
+
     /** 부상자는 사흘 동안 부르지 못하고, 병사가 없어도 플레이어가 서 있으면 지지 않으며, 후퇴는 진 것이다. */
     @GameTest(template = EMPTY, batch = "worldBattle", timeoutTicks = 400)
     public static void battleWoundedWaitAndRetreatLoses(GameTestHelper helper) {
@@ -2198,6 +2219,117 @@ public class WorldGameTests {
         s.ok(Battles.begin(s.player(), enemy, Battle.Kind.FIELD));
         s.check(war.battle.troops.size() == 1, "The healed guard could not go out");
         done(s);
+    }
+
+    /** 시험장 안에 선 적 병사. */
+    private static Soldier foe(Scene s, Land land, Battle battle) {
+        Soldier foe = ModEntities.SOLDIER.get().create(s.level());
+        s.check(foe != null, "No soldier");
+        foe.moveTo(s.center().getX() + 5, s.center().getY(), s.center().getZ() + 5, 0, 0);
+        foe.land = land.id;
+        foe.enemy = s.player().getUUID();
+        foe.battle = battle;
+        s.level().addFreshEntity(foe);
+        battle.reserve--;
+        battle.out++;
+        return foe;
+    }
+
+    /** 제압: 빈손 세 번, 그물 뒤 두 번, 약 세 번, 덫. 우두머리를 묶으면 이기고 통치자는 산 채로 포로가 된다. */
+    @GameTest(template = EMPTY, batch = "worldBattle", timeoutTicks = 400)
+    public static void battleTakesCaptives(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        UUID me = s.player().getUUID();
+        Land enemy = land(s, 900, Scale.TOWN);
+        s.ok(Wars.declare(s.player(), enemy, false));
+        s.player().setPos(s.center().getX() + 250, s.center().getY(), s.center().getZ());
+        s.ok(Battles.begin(s.player(), enemy, Battle.Kind.FIELD));
+        War war = enemy.relation(me).war;
+        Battle battle = war.battle;
+        battle.phase = Battle.Phase.FIGHT;
+        battle.reserve = 12;
+        var fist = s.level().damageSources().playerAttack(s.player());
+        Soldier one = foe(s, enemy, battle);
+        one.setHealth(3);
+        for (int i = 0; i < 3; i++) {
+            one.invulnerableTime = 0;
+            one.hurt(fist, 5);
+        }
+        s.check(one.isAlive() && one.down > 0 && one.getHealth() >= 1, "Fists did not knock down: " + one.down + ", " + one.getHealth());
+        int out = battle.out;
+        one.fall();
+        s.check(battle.out == out, "Counted a fallen foe twice");
+        Soldier two = foe(s, enemy, battle);
+        two.netted();
+        s.check(two.held > 0 && two.down == 0, "The net did not hold");
+        two.hurt(s.level().damageSources().generic(), 1);
+        two.invulnerableTime = 0;
+        two.hurt(s.level().damageSources().generic(), 1);
+        s.check(two.down > 0, "Two hits in the net did not knock down");
+        Soldier three = foe(s, enemy, battle);
+        three.drugged(1);
+        three.drugged(1);
+        s.check(three.down == 0, "Fell too soon");
+        three.drugged(1);
+        s.check(three.down > 0, "Three doses did not knock down");
+        Soldier boss = foe(s, enemy, battle);
+        Person ruler = Lands.ruler(s.level().getServer(), enemy);
+        boss.boss = true;
+        boss.ruler = ruler.id;
+        one.bind(me);
+        boss.fall();
+        boss.bind(me);
+        s.check(boss.bound && boss.down == 0, "Not bound");
+        Battles.step(s.player(), enemy, war);
+        s.check(war.battle == null && war.score == 60, "Binding the leader did not win: " + war.score);
+        s.check(world(s).captives.size() >= 2 && world(s).captives.stream().anyMatch(c -> c.ruler() && c.captor().equals(me)), "The ruler is not a captive");
+        s.check(Lands.ruler(s.level().getServer(), enemy).id.equals(ruler.id), "The ruler lost the seat");
+        int gold = CourtService.gold(s.player());
+        s.ok(Diplomacy.act(s.player(), enemy, "captive_ransom"));
+        s.check(CourtService.gold(s.player()) > gold && world(s).captives.stream().noneMatch(c -> c.captor().equals(me)), "No ransom came");
+        done(s);
+    }
+
+    /** 쓰러진 병사는 동료가 5초 붙으면 일어나고, 쓰러진 플레이어는 시간이 지나면 붙잡혔다가 몸값으로 풀려난다. */
+    @GameTest(template = EMPTY, batch = "worldBattleDown", timeoutTicks = 600)
+    public static void battleFallenRiseAndPlayerIsCaught(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        UUID me = s.player().getUUID();
+        for (int i = 0; i < 4; i++) {
+            guard(s, "Mate " + i, false);
+        }
+        Land enemy = land(s, 900, Scale.TOWN);
+        s.ok(Wars.declare(s.player(), enemy, false));
+        s.ok(Battles.begin(s.player(), enemy, Battle.Kind.DEFEND));
+        War war = enemy.relation(me).war;
+        enemy.relation(me).war = null; // 서버가 따로 진행하지 않게 한다
+        Battles.step(s.player(), enemy, war);
+        var mates = s.level().getEntities(ModEntities.TROOPER.get(), t -> t.isAlive() && t.distanceToSqr(s.player()) < 400);
+        s.check(mates.size() == 2, "Not two mates: " + mates.size());
+        var fallen = mates.get(0);
+        fallen.hurt(s.level().damageSources().generic(), 500);
+        s.check(fallen.isAlive() && fallen.down > 0, "The mate did not fall");
+        helper.succeedWhen(() -> {
+            helper.assertTrue(fallen.down == 0 && fallen.isAlive(), "Nobody helped: " + fallen.down + ", aid " + fallen.aid);
+            // 플레이어
+            enemy.relation(me).war = war;
+            war.battle.phase = Battle.Phase.FIGHT;
+            s.check(Downing.onDeath(s.player(), s.level().damageSources().generic()), "The player died");
+            Jail jail = world(s).jailed.get(me);
+            s.check(jail != null && !jail.captured, "Not down");
+            jail.since -= 1300;
+            Downing.step(s.player(), jail);
+            s.check(jail.captured && war.battle == null && war.score < 0, "Not captured");
+            s.refused(Downing.ransom(s.player()));
+            for (int i = 0; i < 3; i++) {
+                s.player().getInventory().add(new ItemStack(Items.GOLD_INGOT, 64));
+            }
+            s.ok(Downing.ransom(s.player()));
+            s.check(!world(s).jailed.containsKey(me), "Still jailed");
+            done(s);
+        });
     }
 
     /** 몸을 가진 병사와 적이 스스로 다가가 싸운다. 어느 쪽이든 먼저 쓰러지면 된다. */

@@ -54,6 +54,10 @@ import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
+import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
+import net.neoforged.neoforge.event.entity.ProjectileImpactEvent;
+import net.minecraft.world.phys.EntityHitResult;
+import com.neighborsbear.colonydynasty.world.Downing;
 import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
 import com.neighborsbear.colonydynasty.world.Signets;
 import net.neoforged.neoforge.event.level.BlockEvent;
@@ -89,6 +93,39 @@ public final class ModEvents {
         bus.addListener((AddReloadListenerEvent event) -> event.addListener(new KoreanNames.Reloader()));
         bus.addListener((RegisterCommandsEvent event) -> DynastyCommand.register(event.getDispatcher()));
         bus.addListener(ModEvents::onInteract);
+        // 쓰러지거나 붙잡힌 플레이어는 때리지도 쓰지도 못한다. 전투 중의 죽을 상처는 먼저 쓰러짐으로 바꾼다
+        bus.addListener(EventPriority.HIGHEST, (LivingDeathEvent event) -> {
+            if (event.getEntity() instanceof ServerPlayer player && Downing.onDeath(player, event.getSource())) {
+                event.setCanceled(true);
+            }
+        });
+        bus.addListener((AttackEntityEvent event) -> {
+            if (Downing.out(event.getEntity())) {
+                event.setCanceled(true);
+            }
+        });
+        bus.addListener((PlayerInteractEvent.LeftClickBlock event) -> {
+            if (Downing.out(event.getEntity())) {
+                event.setCanceled(true);
+            }
+        });
+        bus.addListener((PlayerInteractEvent.RightClickBlock event) -> {
+            if (Downing.out(event.getEntity())) {
+                event.setCanceled(true);
+            }
+        });
+        bus.addListener((PlayerInteractEvent.RightClickItem event) -> {
+            if (Downing.out(event.getEntity())) {
+                event.setCanceled(true);
+            }
+        });
+        bus.addListener((PlayerInteractEvent.EntityInteract event) -> {
+            if (event.getEntity() instanceof ServerPlayer player && (Downing.out(player)
+                    || event.getHand() == InteractionHand.MAIN_HAND && Downing.interact(player, event.getTarget()))) {
+                event.setCanceled(true);
+                event.setCancellationResult(InteractionResult.SUCCESS);
+            }
+        });
         bus.addListener((ServerStoppedEvent event) -> PlayerService.clear());
         world(bus);
         Class<PlayerEvent> photo = Photos.taken();
@@ -104,6 +141,13 @@ public final class ModEvents {
         }
         bus.addListener((ItemTooltipEvent event) -> Money.describe(event.getItemStack(), event.getToolTip()));
         bus.addListener((ItemTooltipEvent event) -> Wares.describe(event.getItemStack(), event.getToolTip()));
+        bus.addListener((ItemTooltipEvent event) -> Kits.describe(event.getItemStack(), event.getToolTip()));
+        // 마비 화살이 맞으면 약 기운을 준다
+        bus.addListener((ProjectileImpactEvent event) -> {
+            if (!event.getProjectile().level().isClientSide && event.getRayTraceResult() instanceof EntityHitResult hit) {
+                Downing.arrowHit(event.getProjectile(), hit.getEntity());
+            }
+        });
         // 웅크리고 땅을 우클릭하면 안고 있던 아기를 내려놓는다
         bus.addListener((PlayerInteractEvent.RightClickBlock event) -> {
             if (event.getHand() == InteractionHand.MAIN_HAND && event.getEntity().isShiftKeyDown() && Cradles.carried(event.getEntity()) != null) {
@@ -142,13 +186,14 @@ public final class ModEvents {
         life(bus);
         // 다른 모드가 죽음을 취소할 수 있으므로 마지막에 듣는다
         bus.addListener(EventPriority.LOWEST, (LivingDeathEvent event) -> {
-            if (event.getEntity() instanceof ServerPlayer player) {
+            if (event.getEntity() instanceof ServerPlayer player && !event.isCanceled()) {
                 PlayerService.onDeath(player);
             }
         });
         bus.addListener((PlayerEvent.PlayerLoggedInEvent event) -> {
             if (event.getEntity() instanceof ServerPlayer player) {
                 PlayerService.onRespawn(player);
+                Downing.login(player);
                 CourtService.remind(player);
                 Families.onLogin(player);
                 Guilds.onLogin(player);

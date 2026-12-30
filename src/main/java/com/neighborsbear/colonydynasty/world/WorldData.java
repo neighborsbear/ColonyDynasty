@@ -1,5 +1,6 @@
 package com.neighborsbear.colonydynasty.world;
 
+import com.neighborsbear.colonydynasty.core.Captive;
 import com.neighborsbear.colonydynasty.core.Adventurer;
 import com.neighborsbear.colonydynasty.core.Errand;
 import com.neighborsbear.colonydynasty.core.Land;
@@ -73,6 +74,10 @@ public class WorldData extends SavedData {
     public final Map<UUID, Long> hiding = new HashMap<>();
     /** 전투에서 다친 우리 병사와, 다시 부를 수 있는 날. */
     public final Map<UUID, Long> wounded = new HashMap<>();
+    /** 전투에서 잡힌 이웃의 병사와 통치자. */
+    public final List<Captive> captives = new ArrayList<>();
+    /** 쓰러지거나 붙잡힌 플레이어. */
+    public final Map<UUID, Jail> jailed = new HashMap<>();
     /** 명령어로 더한 특산품과, 이 세계에서 뺀 특산품. */
     public final List<CompoundTag> goods = new ArrayList<>();
     public final Set<String> goodsOff = new HashSet<>();
@@ -212,6 +217,9 @@ public class WorldData extends SavedData {
         hiding.getAllKeys().forEach(key -> data.hiding.put(UUID.fromString(key), hiding.getLong(key)));
         CompoundTag wounded = tag.getCompound("wounded");
         wounded.getAllKeys().forEach(key -> data.wounded.put(UUID.fromString(key), wounded.getLong(key)));
+        each(tag, "captives", t -> data.captives.add(new Captive(t.getUUID("land"), t.getString("name"), t.hasUUID("person") ? t.getUUID("person") : null,
+                t.getBoolean("female"), t.getUUID("captor"), t.getLong("day"), t.getBoolean("ruler"))));
+        each(tag, "jailed", t -> data.jailed.put(t.getUUID("player"), Jail.read(t)));
         each(tag, "goods", data.goods::add);
         strings(tag, "goodsOff", data.goodsOff::add);
         each(tag, "seals", t -> {
@@ -497,6 +505,19 @@ public class WorldData extends SavedData {
         tag.put("secrets", list(secrets.entrySet(), (entry, t) -> Secrets.write(entry.getKey(), entry.getValue(), t)));
         tag.put("hiding", Secrets.days(hiding));
         tag.put("wounded", Secrets.days(wounded));
+        tag.put("captives", list(captives, (captive, t) -> {
+            t.putUUID("land", captive.land());
+            t.putString("name", captive.name());
+            if (captive.person() != null) {
+                t.putUUID("person", captive.person());
+            }
+            t.putBoolean("female", captive.female());
+            t.putUUID("captor", captive.captor());
+            t.putLong("day", captive.day());
+            t.putBoolean("ruler", captive.ruler());
+            return t;
+        }));
+        tag.put("jailed", list(jailed.entrySet(), (entry, t) -> entry.getValue().write(entry.getKey())));
         tag.put("goods", list(goods, (good, t) -> good.copy()));
         tag.put("goodsOff", strings(goodsOff));
         tag.put("seals", list(seals.entrySet(), (entry, t) -> {

@@ -477,7 +477,7 @@ public final class CourtService {
     }
 
     /** 낼 수 있는 돈을 금괴로 센 것. 어떤 돈이든 센다. */
-    static int gold(ServerPlayer player) {
+    public static int gold(ServerPlayer player) {
         return (int) Math.min(Integer.MAX_VALUE, Money.any(player).purse(player) / Money.GOLD);
     }
 

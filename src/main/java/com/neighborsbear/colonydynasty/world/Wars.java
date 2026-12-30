@@ -391,6 +391,9 @@ public final class Wars {
 
     /** 플레이어가 적의 마을에 직접 갔을 때 지키는 병사들. */
     private static void defend(ServerPlayer player, Land land) {
+        if (Downing.out(player)) {
+            return;
+        }
         int most = 2 + Math.min(5, land.scale.ordinal() + (int) (land.army / 20));
         if (land.army < 1 || soldiers(player.server, player.getUUID()) >= most) {
             return;
