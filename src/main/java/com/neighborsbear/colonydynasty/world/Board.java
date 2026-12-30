@@ -39,12 +39,14 @@ import com.neighborsbear.colonydynasty.platform.ModConfig;
 import com.neighborsbear.colonydynasty.platform.Net;
 import com.neighborsbear.colonydynasty.world.DynastyService.Result;
 import net.minecraft.ChatFormatting;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.Item;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -1348,8 +1350,13 @@ public final class Board {
         page.header.add(text("story"));
         page.header.add(text(stories.isEmpty() ? "story_empty" : "story_count", stories.size()));
         page.tag.putBoolean("feed", true);
+        // 아이콘은 줄과 같은 차례로 보내고, 없는 줄은 빈 글로 둔다
+        ListTag icons = new ListTag();
         for (int i = stories.size() - 1; i >= Math.max(0, stories.size() - 200); i--) {
+            Item icon = Stories.icon(stories.get(i));
             page.lines.add(text("story_line", stories.get(i).day(), Stories.text(stories.get(i))));
+            icons.add(StringTag.valueOf(icon == null ? "" : BuiltInRegistries.ITEM.getKey(icon).toString()));
         }
+        page.tag.put("icons", icons);
     }
 }

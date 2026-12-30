@@ -2,6 +2,7 @@ package com.neighborsbear.colonydynasty.client;
 
 import net.minecraft.ChatFormatting;
 import com.neighborsbear.colonydynasty.platform.BaseScreen;
+import net.minecraft.core.registries.BuiltInRegistries;
 import com.neighborsbear.colonydynasty.platform.Net;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -14,8 +15,10 @@ import net.minecraft.nbt.ListTag;
 import com.neighborsbear.colonydynasty.world.Seals;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -31,6 +34,8 @@ public final class BoardScreen extends BaseScreen {
     private static final int PORTRAIT = 56;
     private static final int TALL = 70;
     private static final int TAB = 18;
+    /** 연대기에서 아이콘이 차지하는 들여쓰기 칸 수(픽셀). */
+    private static final int ICON_INDENT = 22;
     /** 버튼은 이만큼의 줄까지 보이고 나머지는 넘겨 본다. */
     private static final int BUTTON_ROWS = 4;
 
@@ -355,20 +360,53 @@ public final class BoardScreen extends BaseScreen {
         return lines;
     }
 
-    /** 연대기처럼 글만 있는 쪽. */
+    /** 연대기처럼 글만 있는 쪽. 아이콘이 있으면 글을 들여 쓰고, 아이콘 항목은 적어도 두 줄을 차지한다. */
     private void feed(GuiGraphics g) {
-        List<FormattedCharSequence> lines = new ArrayList<>();
-        for (Component line : ClientViews.lines(view, "lines")) {
-            lines.addAll(font.split(line, wide - 36));
+        List<Component> items = ClientViews.lines(view, "lines");
+        ListTag icons = view.contains("icons", Tag.TAG_LIST) ? view.getList("icons", Tag.TAG_STRING) : null;
+        int indent = icons == null ? 0 : ICON_INDENT;
+        List<FeedRow> rows = new ArrayList<>();
+        for (int i = 0; i < items.size(); i++) {
+            ItemStack icon = icons == null ? ItemStack.EMPTY : icon(icons.getString(i));
+            List<FormattedCharSequence> text = font.split(items.get(i), wide - 36 - indent);
+            int height = icon.isEmpty() ? text.size() : Math.max(text.size(), 2);
+            for (int line = 0; line < height; line++) {
+                // 한 줄짜리 글은 아이콘의 가운데에 맞춘다
+                int dy = !icon.isEmpty() && text.size() == 1 ? 6 : 0;
+                rows.add(new FeedRow(line < text.size() ? text.get(line) : null, line == 0 ? icon : ItemStack.EMPTY, dy));
+            }
         }
         int visible = (tall - LIST_TOP - 12) / 11;
-        scroll = Math.max(0, Math.min(scroll, lines.size() - visible));
+        scroll = Math.max(0, Math.min(scroll, rows.size() - visible));
         // 글을 읽기 좋게 양피지보다 밝은 바탕을 깐다
         g.fill(left + 8, top + LIST_TOP - 4, left + wide - 8, top + tall - 8, Paper.EDGE);
         g.fill(left + 9, top + LIST_TOP - 3, left + wide - 9, top + tall - 9, 0xFFF7EDD0);
-        for (int i = 0; i < Math.min(visible, lines.size()); i++) {
-            g.drawString(font, lines.get(i + scroll), left + 16, top + LIST_TOP + 2 + i * 11, Paper.INK, false);
+        int count = Math.min(visible, rows.size() - scroll);
+        for (int i = 0; i < count; i++) {
+            FeedRow row = rows.get(i + scroll);
+            if (row.text() != null) {
+                g.drawString(font, row.text(), left + 16 + indent, top + LIST_TOP + 2 + i * 11 + row.dy(), Paper.INK, false);
+            }
         }
+        // 아이콘은 16칸 그대로 정수 자리에 그리고, 칸 밖으로 나가지 않게 가둔다. 항목의 첫 줄이 보일 때만 그린다
+        g.enableScissor(left + 9, top + LIST_TOP - 3, left + wide - 9, top + tall - 9);
+        for (int i = 0; i < count; i++) {
+            ItemStack icon = rows.get(i + scroll).icon();
+            if (!icon.isEmpty()) {
+                g.renderItem(icon, left + 16, top + LIST_TOP + 5 + i * 11);
+            }
+        }
+        g.disableScissor();
+    }
+
+    /** 연대기의 한 줄. 아이콘은 항목의 첫 줄에만 있다. dy는 한 줄짜리 글을 아이콘 가운데에 맞추는 높이다. */
+    private record FeedRow(FormattedCharSequence text, ItemStack icon, int dy) {
+    }
+
+    /** 아이템 id로 아이콘을 찾는다. 모르는 id나 빈 글이면 빈 스택이라 그리지 않는다. */
+    private static ItemStack icon(String id) {
+        ResourceLocation location = ResourceLocation.tryParse(id);
+        return location != null && BuiltInRegistries.ITEM.containsKey(location) ? new ItemStack(BuiltInRegistries.ITEM.get(location)) : ItemStack.EMPTY;
     }
 
     private void row(GuiGraphics g, CompoundTag row, int x, int y, boolean hovered) {
