@@ -87,6 +87,7 @@ public final class ModConfig {
     private static final ModConfigSpec.IntValue SAFE_DISTANCE = reg(whole("lands.safeDistance", "Blocks around the world spawn and player colonies in which only small neighbors are found. Empires are found only beyond 2.5 times this distance.", 1500));
     private static final ModConfigSpec.IntValue LAND_CROWD = reg(whole("lands.crowd", "Most people of one neighbor that walk around at the same time.", 24));
     private static final ModConfigSpec.BooleanValue LAND_WARS = reg(BUILDER.comment("Let neighbors conquer each other.").define("lands.wars", true));
+    private static final ModConfigSpec.BooleanValue PIRATE_RAIDS = reg(BUILDER.comment("Let raids on coastal colonies come by pirate ship from Not So Friendly Ships, which sails to the shore and lands pirates.").define("lands.pirateRaids", true));
     private static final ModConfigSpec.BooleanValue RAIDS = reg(BUILDER.comment("Let hostile neighbors declare war on players and send soldiers to their colonies. Only while the player is online.").define("lands.raids", true));
     private static final ModConfigSpec.EnumValue<Horses.Trade> HORSE_TRADE = reg(BUILDER.comment("When towns and larger neighbors have a stable with a horse trader. MOD: only with Icy's Better Horses. ALWAYS: also without it, selling vanilla horses.").defineEnum("lands.horseTraders", Horses.Trade.MOD));
     private static final ModConfigSpec.EnumValue<Horses.Trade> SHIP_TRADE = reg(BUILDER.comment("When towns and larger neighbors on the coast have a harbor with a shipwright. MOD: only with a ship mod (Small Ships or Not So Small Ships). ALWAYS: also without one, selling vanilla boats. NEVER: no harbor.").defineEnum("lands.shipTraders", Horses.Trade.ALWAYS));
@@ -374,6 +375,10 @@ public final class ModConfig {
 
     public static boolean landWars() {
         return LAND_WARS.get();
+    }
+
+    public static boolean pirateRaids() {
+        return PIRATE_RAIDS.get();
     }
 
     public static boolean raids() {

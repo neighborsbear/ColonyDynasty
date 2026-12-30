@@ -5,6 +5,7 @@ import com.neighborsbear.colonydynasty.platform.ModEntities;
 import com.neighborsbear.colonydynasty.platform.ModEvents;
 import com.neighborsbear.colonydynasty.platform.ModPieces;
 import com.neighborsbear.colonydynasty.platform.ModItems;
+import com.neighborsbear.colonydynasty.world.PirateRaid;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
@@ -22,6 +23,7 @@ public class ColonyDynasty {
         ModEntities.register(modBus);
         ModPieces.register(modBus);
         ModEvents.register(modBus, container);
+        PirateRaid.register(modBus);
         container.registerConfig(ModConfig.Type.COMMON, com.neighborsbear.colonydynasty.platform.ModConfig.SPEC);
     }
 }

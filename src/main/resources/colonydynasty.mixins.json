@@ -18,6 +18,7 @@
     "KingdomMixin",
     "McaSpawnMixin",
     "McaVillageMixin",
+    "RaidManagerMixin",
     "ReproductionManagerMixin",
     "StablemasterMixin",
     "StructureMixin",

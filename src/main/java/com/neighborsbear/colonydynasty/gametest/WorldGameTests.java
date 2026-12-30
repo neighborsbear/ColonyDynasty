@@ -209,7 +209,7 @@ public class WorldGameTests {
     }
 
     /** 끝나면 다음 테스트에 남지 않게 지운다. */
-    private static void done(Scene s) {
+    static void done(Scene s) {
         WorldData data = world(s);
         data.lands.clear();
         data.treaties.clear();
