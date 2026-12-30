@@ -49,6 +49,10 @@ public final class Stories {
         icon("minecraft:compass", "found_land", "found_by_voyage", "found_by_rumor");
         icon("minecraft:oak_chest_boat", "route", "silk_road");
         icon("minecraft:spyglass", "pirates_beaten");
+        // 싸움의 결과
+        icon("minecraft:golden_sword", "battle_won_field", "battle_won_plunder", "battle_won_defend");
+        icon("minecraft:iron_sword", "battle_lost_field");
+        icon("minecraft:skeleton_skull", "battle_leader");
         icon("minecraft:bell", "land_grew");
         icon("minecraft:red_bed", "moved_in", "recruit_refugee", "recruit_claimant", "place_resident");
         icon("minecraft:writable_book", "place_officer");

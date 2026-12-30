@@ -211,7 +211,7 @@ public final class Trade {
     }
 
     /** 팀에 넣을 수 있는 사람: 정착지에 있고 어른이고 여행 중이 아니고 NPC 왕이 아니다. */
-    private static boolean eligible(DynastyData dynasty, IColony colony, ICitizenData citizen) {
+    static boolean eligible(DynastyData dynasty, IColony colony, ICitizenData citizen) {
         if (citizen.isChild() || colony.getTravellingManager().isTravelling(citizen.getId())) {
             return false;
         }

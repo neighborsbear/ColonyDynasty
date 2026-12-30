@@ -1,6 +1,7 @@
 package com.neighborsbear.colonydynasty.platform;
 
 import com.neighborsbear.colonydynasty.compat.Citizens;
+import com.neighborsbear.colonydynasty.core.Battle;
 import com.neighborsbear.colonydynasty.core.Bond;
 import com.neighborsbear.colonydynasty.core.CourtEvent;
 import com.neighborsbear.colonydynasty.core.House;
@@ -24,6 +25,7 @@ import com.neighborsbear.colonydynasty.core.RealmDeed;
 import com.neighborsbear.colonydynasty.world.Adoptions;
 import com.neighborsbear.colonydynasty.world.Horses;
 import com.neighborsbear.colonydynasty.world.Portraits;
+import com.neighborsbear.colonydynasty.world.Battles;
 import com.neighborsbear.colonydynasty.world.Board;
 import com.neighborsbear.colonydynasty.world.CourtService;
 import com.neighborsbear.colonydynasty.world.DynastyData;
@@ -159,6 +161,14 @@ public final class DynastyCommand {
                             data.setDirty();
                             return ok(player, "renamed", name);
                         }))))
+                // 테스트용. 진행자만 쓴다: /dynasty battle start <종류>, win, lose, skip. 싸움을 열고, 이기고, 지고, 준비 시간을 건너뛴다
+                .then(Commands.literal("battle").requires(source -> source.hasPermission(2))
+                        .then(Commands.literal("start").then(Commands.argument("kind", StringArgumentType.word())
+                                .suggests((c, builder) -> SharedSuggestionProvider.suggest(List.of("field", "siege", "plunder", "defend"), builder))
+                                .executes(c -> say(c.getSource(), Battles.debug(c.getSource().getPlayerOrException(), "start", Battle.Kind.byKey(StringArgumentType.getString(c, "kind")))))))
+                        .then(Commands.literal("win").executes(c -> say(c.getSource(), Battles.debug(c.getSource().getPlayerOrException(), "win", Battle.Kind.FIELD))))
+                        .then(Commands.literal("lose").executes(c -> say(c.getSource(), Battles.debug(c.getSource().getPlayerOrException(), "lose", Battle.Kind.FIELD))))
+                        .then(Commands.literal("skip").executes(c -> say(c.getSource(), Battles.debug(c.getSource().getPlayerOrException(), "skip", Battle.Kind.FIELD)))))
                 // 테스트용. 진행자만 쓴다: /dynasty skip <days>. 게임 시간을 며칠 건너뛴다
                 .then(Commands.literal("skip").requires(source -> source.hasPermission(2))
                         .then(Commands.argument("days", IntegerArgumentType.integer(1, 3650))

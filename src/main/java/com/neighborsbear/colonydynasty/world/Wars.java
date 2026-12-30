@@ -4,6 +4,7 @@ import com.neighborsbear.colonydynasty.core.Person;
 import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.colony.IColony;
 import com.neighborsbear.colonydynasty.compat.Citizens;
+import com.neighborsbear.colonydynasty.core.Battle;
 import com.neighborsbear.colonydynasty.core.House;
 import com.neighborsbear.colonydynasty.core.Land;
 import com.neighborsbear.colonydynasty.core.Life;
@@ -108,7 +109,7 @@ public final class Wars {
     }
 
     /** 플레이어의 정착지 사람들과 플레이어에게 알린다. */
-    private static void everyone(ServerPlayer player, Component news) {
+    static void everyone(ServerPlayer player, Component news) {
         List<IColony> colonies = Nations.colonies(player.server, player.getUUID());
         if (colonies.isEmpty()) {
             player.sendSystemMessage(news);
@@ -157,6 +158,10 @@ public final class Wars {
                     relation.war = null;
                     continue;
                 }
+                // 싸움 중에는 하루가 흐르지 않는다
+                if (relation.war.battle != null) {
+                    continue;
+                }
                 relation.war.ticks -= PlayerService.INTERVAL;
                 data.setDirty();
                 if (relation.war.ticks <= 0) {
@@ -172,17 +177,32 @@ public final class Wars {
     public static void battle(ServerPlayer player, Land land, War war) {
         WorldData data = WorldData.get(player.server);
         war.ticks = Life.DAY;
-        War.Battle battle = war.fight(strength(player), strength(data, land), RANDOM);
-        land.army *= 1 - battle.enemyLosses();
-        everyone(player, Component.translatable("message.colonydynasty.battle_" + (battle.won() ? "won" : "lost"), land.name, String.format("%+d", war.score)).withStyle(battle.won() ? ChatFormatting.GOLD : ChatFormatting.RED));
+        if (ModConfig.distantBattles()) {
+            War.Clash clash = war.fight(strength(player), strength(data, land), RANDOM);
+            land.army *= 1 - clash.enemyLosses();
+            everyone(player, Component.translatable("message.colonydynasty.battle_" + (clash.won() ? "won" : "lost"), land.name, String.format("%+d", war.score)).withStyle(clash.won() ? ChatFormatting.GOLD : ChatFormatting.RED));
+            data.setDirty();
+            if (!settle(player, land, war) && ModConfig.raids() && war.battles % 3 == 0) {
+                raid(player, land);
+            }
+            return;
+        }
+        // 전장에 나가지 않으면 하루의 싸움은 점수만 3점 움직인다. 셋째 날마다 이웃이 쳐들어온다
+        boolean won = RANDOM.nextDouble() < War.odds(strength(player), strength(data, land));
+        war.score = Math.max(-War.END, Math.min(War.END, war.score + (won ? 3 : -3)));
+        war.battles++;
+        everyone(player, Component.translatable("message.colonydynasty.battle_" + (won ? "won" : "lost"), land.name, String.format("%+d", war.score)).withStyle(won ? ChatFormatting.GOLD : ChatFormatting.RED));
         data.setDirty();
         if (!settle(player, land, war) && ModConfig.raids() && war.battles % 3 == 0) {
-            raid(player, land);
+            Result came = Battles.begin(player, land, Battle.Kind.DEFEND);
+            if (came.success()) {
+                everyone(player, Component.translatable("message.colonydynasty.raid", land.name, war.battle.start).withStyle(ChatFormatting.DARK_RED));
+            }
         }
     }
 
     /** 전쟁이 끝났는지 본다. */
-    private static boolean settle(ServerPlayer player, Land land, War war) {
+    static boolean settle(ServerPlayer player, Land land, War war) {
         if (war.won()) {
             war.fallen = true;
             WorldData.get(player.server).setDirty();
@@ -411,7 +431,9 @@ public final class Wars {
         Relation relation = soldier.enemy == null ? null : land.relations.get(soldier.enemy);
         ServerPlayer player = Realm.online(server, soldier.enemy);
         land.army = Math.max(0, land.army - 1);
-        if (relation != null && relation.war != null && !relation.war.fallen && player != null) {
+        if (soldier.battle != null) {
+            Battles.foeFell(server, land, soldier);
+        } else if (relation != null && relation.war != null && !relation.war.fallen && player != null) {
             relation.war.score = Math.min(War.END, relation.war.score + 5);
             settle(player, land, relation.war);
         }

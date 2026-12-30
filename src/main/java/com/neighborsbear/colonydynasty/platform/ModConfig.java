@@ -88,6 +88,8 @@ public final class ModConfig {
     private static final ForgeConfigSpec.IntValue LAND_CROWD = reg(whole("lands.crowd", "Most people of one neighbor that walk around at the same time.", 24));
     private static final ForgeConfigSpec.BooleanValue LAND_WARS = reg(BUILDER.comment("Let neighbors conquer each other.").define("lands.wars", true));
     private static final ForgeConfigSpec.BooleanValue RAIDS = reg(BUILDER.comment("Let hostile neighbors declare war on players and send soldiers to their colonies. Only while the player is online.").define("lands.raids", true));
+    private static final ForgeConfigSpec.BooleanValue DISTANT_BATTLES = reg(BUILDER.comment("Fight wars with numbers once a day without going to the battlefield. Off: a day without a battle moves the war score by 3, and every third day the neighbor sends a raid that the player must defend on the field.").define("lands.distantBattles", false));
+    private static final ForgeConfigSpec.IntValue MAX_TROOPS = reg(BUILDER.comment("Most citizens of the player who join a battle on the field.").defineInRange("lands.maxTroops", 24, 0, 64));
     private static final ForgeConfigSpec.EnumValue<Horses.Trade> HORSE_TRADE = reg(BUILDER.comment("When towns and larger neighbors have a stable with a horse trader. MOD: only with Icy's Better Horses. ALWAYS: also without it, selling vanilla horses.").defineEnum("lands.horseTraders", Horses.Trade.MOD));
     private static final ForgeConfigSpec.EnumValue<Horses.Trade> SHIP_TRADE = reg(BUILDER.comment("When towns and larger neighbors on the coast have a harbor with a shipwright. MOD: only with a ship mod (Small Ships or Not So Small Ships). ALWAYS: also without one, selling vanilla boats. NEVER: no harbor.").defineEnum("lands.shipTraders", Horses.Trade.ALWAYS));
     private static final ForgeConfigSpec.EnumValue<Names.Tongue> LANGUAGE_NAMES = reg(BUILDER.comment("Language of the names of people, families and settlements, and of the citizens of MineColonies colonies. AUTO: in singleplayer the game language, on a dedicated server English. KOREAN: Korean names (choose it on a dedicated server). ENGLISH: English names.").defineEnum("language.names", Names.Tongue.AUTO));
@@ -378,6 +380,19 @@ public final class ModConfig {
 
     public static boolean raids() {
         return RAIDS.get();
+    }
+
+    public static boolean distantBattles() {
+        return DISTANT_BATTLES.get();
+    }
+
+    /** 시험용: 싸움을 숫자로 치르는지 바꾼다. */
+    public static void setDistantBattles(boolean value) {
+        DISTANT_BATTLES.set(value);
+    }
+
+    public static int maxTroops() {
+        return MAX_TROOPS.get();
     }
 
     public static boolean startKingdom() {
