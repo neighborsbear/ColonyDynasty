@@ -236,7 +236,7 @@ public final class Nursery {
             case "adopt" -> {
                 Person me = SocialService.personOf(data, player);
                 Adoptions.adopt(data, Citizens.find(colony, child.id), child, me, data.state.person(me.partner));
-                SocialService.bond(data, me, child).change(20);
+                SocialService.bond(data, me, child).change(20, "deed.colonydynasty.adopt");
                 return Result.ok("you_adopted", child.name);
             }
             default -> {

@@ -103,7 +103,7 @@ public final class CourtService {
     public static boolean open(DynastyData data, IColony colony, House house, CourtEvent event) {
         List<Court> possible = new ArrayList<>();
         for (CourtEvent kind : event == null ? CourtEvent.values() : new CourtEvent[]{event}) {
-            if (event == null && kind.youth) {
+            if (event == null && (kind.youth || kind.recent)) {
                 continue;
             }
             List<List<UUID>> casts = kind.guest ? guests(data, colony, house, kind) : casts(data, colony, house, kind, colony.getCitizenManager().getCitizens());
@@ -123,6 +123,47 @@ public final class CourtService {
         }
         begin(data, colony, house);
         return true;
+    }
+
+    /** 일이 일어났으면 그 사람들로 사건을 연다. 답할 사람이 접속해 있고 확률에 들어야 하며, 나머지 조건은 raise가 본다. */
+    public static void happened(DynastyData data, IColony colony, CourtEvent event, Person... people) {
+        if (colony != null && !judges(colony).isEmpty() && RANDOM.nextDouble() < (event == CourtEvent.FEUD ? 0.15 : 0.4)) {
+            raise(data, colony, event, people);
+        }
+    }
+
+    /** 확률을 뺀 판정: 왕조가 있고 법정 날이 켜져 있으며, 열린 사건이 없고, 어른 조건이 맞으면 연다. */
+    public static boolean raise(DynastyData data, IColony colony, CourtEvent event, Person... people) {
+        House house = colony == null ? null : data.state.houseOf(Citizens.key(colony));
+        if (house == null || house.court != null || ModConfig.courtDays() <= 0 || people.length < event.people) {
+            return false;
+        }
+        boolean adults = event == CourtEvent.WEDDING || event == CourtEvent.PARTING || event == CourtEvent.FEUD;
+        for (int i = 0; i < event.people; i++) {
+            if ((adults || event == CourtEvent.MOURNING && i == 0) && !people[i].adult) {
+                return false;
+            }
+        }
+        List<UUID> cast = Arrays.stream(people).limit(event.people).map(p -> p.id).toList();
+        if (!recentStands(data, colony, event, cast)) {
+            return false;
+        }
+        house.court = new Court(UUID.randomUUID(), event, cast);
+        begin(data, colony, house);
+        return true;
+    }
+
+    /** 사람이 사는 정착지. 정착지 없이 사는 사람이거나 모르면 null. */
+    static IColony home(Person person) {
+        if (person.colony == null) {
+            return null;
+        }
+        for (IColony colony : IColonyManager.getInstance().getAllColonies()) {
+            if (Citizens.key(colony).equals(person.colony)) {
+                return colony;
+            }
+        }
+        return null;
     }
 
     /** 이 아이에게 일이 생긴다. */
@@ -248,13 +289,33 @@ public final class CourtService {
     }
 
     /** 그사이 죽거나 떠나거나 사정이 바뀌면 사건은 없던 일이 된다. */
-    static boolean stands(DynastyData data, IColony colony, House house) {
+    public static boolean stands(DynastyData data, IColony colony, House house) {
         List<UUID> people = house.court.people();
+        if (house.court.event().recent) {
+            return recentStands(data, colony, house.court.event(), people);
+        }
         if (house.court.event().guest) {
             return people.stream().allMatch(id -> data.state.person(id) != null);
         }
         List<ICitizenData> citizens = people.stream().map(id -> Citizens.find(colony, id)).filter(Objects::nonNull).toList();
         return citizens.size() == people.size() && casts(data, colony, house, house.court.event(), citizens).contains(people);
+    }
+
+    /** 혼인이나 출생 같은 일의 사건은 사람들이 아직 살아 있고 이 정착지의 시민이거나 플레이어가 맡은 사람일 때 선다. 죽은 사람이 둘째인 애도는 예외다. */
+    private static boolean recentStands(DynastyData data, IColony colony, CourtEvent event, List<UUID> people) {
+        for (int i = 0; i < people.size(); i++) {
+            Person person = data.state.person(people.get(i));
+            if (person == null) {
+                return false;
+            }
+            if (event == CourtEvent.MOURNING && i == 1) {
+                continue;
+            }
+            if (!person.alive || Citizens.find(colony, person.id) == null && data.roleOf(person) == null) {
+                return false;
+            }
+        }
+        return true;
     }
 
     // ---- 답 ----
@@ -320,12 +381,20 @@ public final class CourtService {
         Court court = house.court;
         Effect effect = choice.effect(good);
         List<Person> people = people(data, court);
+        String why = "court.colonydynasty." + court.event().key();
         data.setDirty();
         DynastyService.announce(colony, outcome(court, choice, good, people, house).withStyle(ChatFormatting.GOLD));
 
+        // 답한 플레이어 자신과 죽은 사람, 다른 플레이어가 맡은 사람에게는 호감도를 바꾸지 않는다
+        Person me = player == null ? null : SocialService.personOf(data, player);
         for (int i = 0; player != null && i < people.size(); i++) {
-            SocialService.bond(data, SocialService.personOf(data, player), people.get(i)).change(effect.opinion(i));
+            Person target = people.get(i);
+            if (target == me || !target.alive || data.roleOf(target) != null) {
+                continue;
+            }
+            SocialService.bond(data, me, target).change(effect.opinion(i), why);
         }
+
         Person first = people.get(0);
         if (choice.act() == CourtEvent.Act.RECRUIT) {
             Residents.settle(DynastyService.level(colony).getServer(), colony, first);
@@ -355,15 +424,15 @@ public final class CourtService {
             case NONE -> {
             }
             case RECRUIT -> Stories.tell(DynastyService.level(colony).getServer(), "recruit_" + court.event().key(), colony.getName(), first.name, house.name);
-            case CALM -> everyone(data, colony, king, 10);
+            case CALM -> everyone(data, colony, king, 10, why);
             case SEAT -> {
                 Office best = Arrays.stream(Office.values()).max(Comparator.comparingInt(o -> (house.offices.get(o) == null ? 1000 : 0) + first.effective(o.aptitude))).orElseThrow();
                 Offices.seat(data, house, best, first);
-                everyone(data, colony, king, 4);
+                everyone(data, colony, king, 4, why);
             }
             case OUST -> {
                 house.offices.values().removeIf(first.id::equals);
-                everyone(data, colony, king, good ? 6 : -8);
+                everyone(data, colony, king, good ? 6 : -8, why);
                 Stories.tell(DynastyService.level(colony).getServer(), "faction_crushed", colony.getName(), first.name);
             }
             case NAME_HEIR -> {
@@ -378,7 +447,7 @@ public final class CourtService {
                 data.state.part(first, people.get(1));
                 first.partner = null;
                 people.get(1).partner = null;
-                DynastyService.marry(citizen, Citizens.find(colony, people.get(2).id));
+                DynastyService.marry(citizen, Citizens.find(colony, people.get(2).id), null, false);
             }
         }
         int before = house.prestige;
@@ -401,9 +470,9 @@ public final class CourtService {
     }
 
     /** 모든 어른이 왕에게 품은 마음이 달라진다. */
-    private static void everyone(DynastyData data, IColony colony, Person king, int change) {
+    private static void everyone(DynastyData data, IColony colony, Person king, int change, String why) {
         if (king != null) {
-            colony.getCitizenManager().getCitizens().stream().filter(c -> !c.isChild()).forEach(c -> SocialService.bond(data, king, Citizens.person(data, c)).change(change));
+            colony.getCitizenManager().getCitizens().stream().filter(c -> !c.isChild()).forEach(c -> SocialService.bond(data, king, Citizens.person(data, c)).change(change, why));
         }
     }
 

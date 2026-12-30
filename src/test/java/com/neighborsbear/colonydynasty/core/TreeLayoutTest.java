@@ -41,6 +41,14 @@ class TreeLayoutTest {
             for (int partner : family.get(i).partners()) {
                 assertTrue(shares(tree, partner, i, null), partner + " is not married to " + i);
             }
+            // 헤어진 사이와 애인은 자기 종류의 선을 가진다. 한 쌍에 여러 관계가 있으면 더 강한 선 하나가 그 자리를 대신한다
+            for (int ex : family.get(i).exes()) {
+                assertTrue(shares(tree, ex, i, TreeLayout.Kind.DIVORCED) || shares(tree, ex, i, TreeLayout.Kind.MARRIED), ex + " has no line to " + i);
+            }
+            for (int lover : family.get(i).lovers()) {
+                assertTrue(shares(tree, lover, i, TreeLayout.Kind.LOVER) || shares(tree, lover, i, TreeLayout.Kind.MARRIED)
+                        || shares(tree, lover, i, TreeLayout.Kind.DIVORCED), lover + " has no line to " + i);
+            }
         }
         for (int b = 0; b < tree.bonds.size(); b++) {
             joined(tree, b);
@@ -64,7 +72,8 @@ class TreeLayoutTest {
         Set<Integer> people = new HashSet<>(tree.bonds.get(bond).upper());
         people.addAll(tree.bonds.get(bond).lower());
         // 나란한 부부는 가운데의 혼인선으로 이어진다
-        boolean couple = tree.bonds.stream().anyMatch(b -> b.kind() == TreeLayout.Kind.MARRIED && b.upper().equals(tree.bonds.get(bond).upper()));
+        boolean couple = tree.bonds.stream().anyMatch(b -> (b.kind() == TreeLayout.Kind.MARRIED || b.kind() == TreeLayout.Kind.DIVORCED
+                || b.kind() == TreeLayout.Kind.LOVER || b.kind() == TreeLayout.Kind.PARENTS) && b.upper().equals(tree.bonds.get(bond).upper()));
         for (int person : people) {
             assertTrue(couple && tree.bonds.get(bond).upper().contains(person) || reached.stream().anyMatch(l -> touches(l, tree.x[person], tree.y[person], tree.x[person] + TreeLayout.WIDTH, tree.y[person] + TreeLayout.HEIGHT, 0)),
                     person + " is not reached by " + tree.bonds.get(bond));
@@ -123,12 +132,27 @@ class TreeLayoutTest {
                 int[] parents = i < 4 || random.nextInt(4) == 0 ? NONE : random.ints(2, i - reach, i).distinct().toArray();
                 int[] guardians = i > 4 && random.nextInt(8) == 0 ? random.ints(1, 0, size).filter(g -> g < family.size()).toArray() : NONE;
                 int[] partners = i > 2 && random.nextInt(3) == 0 ? random.ints(1 + random.nextInt(2), i - reach, i).distinct().toArray() : NONE;
-                add(parents, guardians, partners);
+                int[] exes = i > 2 && random.nextInt(5) == 0 ? random.ints(1, i - reach, i).distinct().toArray() : NONE;
+                int[] lovers = i > 2 && random.nextInt(5) == 0 ? random.ints(1 + random.nextInt(2), i - reach, i).distinct().toArray() : NONE;
+                family.add(new TreeLayout.Kin(parents, guardians, partners, exes, lovers));
             }
             long start = System.nanoTime();
             check();
             assertTrue(System.nanoTime() - start < 20_000_000_000L);
         }
+    }
+
+    @Test
+    void exesAndLoversKeepTheirOwnLines() {
+        int first = add(NONE, NONE);
+        int second = add(NONE, NONE);
+        int lover = add(NONE, NONE);
+        // 헤어진 사이에도 아이가 남고, 애인은 따로 있다
+        child(first, second);
+        family.set(first, new TreeLayout.Kin(NONE, NONE, NONE, new int[]{second}, new int[]{lover}));
+        TreeLayout tree = check();
+        assertTrue(tree.bonds.stream().anyMatch(b -> b.kind() == TreeLayout.Kind.DIVORCED && b.has(first) && b.has(second)), "No divorce line");
+        assertTrue(tree.bonds.stream().anyMatch(b -> b.kind() == TreeLayout.Kind.LOVER && b.has(first) && b.has(lover)), "No lover line");
     }
 
     @Test

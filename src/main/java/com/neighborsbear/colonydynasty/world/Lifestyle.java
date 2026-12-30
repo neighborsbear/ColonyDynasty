@@ -132,7 +132,7 @@ public final class Lifestyle {
             if (watcher != other && watcher.has(Trait.JEALOUS) && !each.isChild() && entity != null && entity.level() == player.level() && entity.distanceToSqr(player) < 16 * 16) {
                 Bond bond = SocialService.bond(data, me, watcher);
                 if (bond.opinion >= 20) {
-                    bond.change(-2);
+                    bond.change(-2, "reason.colonydynasty.jealous");
                     watcher.feel(other, -2);
                     player.displayClientMessage(Component.translatable("message.colonydynasty.jealous", watcher.name), true);
                 }

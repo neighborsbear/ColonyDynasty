@@ -9,6 +9,7 @@ import com.neighborsbear.colonydynasty.core.Genome;
 import com.neighborsbear.colonydynasty.core.Heredity;
 import com.neighborsbear.colonydynasty.core.House;
 import com.neighborsbear.colonydynasty.core.Kin;
+import com.neighborsbear.colonydynasty.core.CourtEvent;
 import com.neighborsbear.colonydynasty.core.Person;
 import com.neighborsbear.colonydynasty.core.Rank;
 import com.neighborsbear.colonydynasty.core.Rules;
@@ -118,6 +119,11 @@ public final class DynastyService {
             }
             fillThrone(colony, data, own);
         }
+        // 아이를 낳은 부모 가운데 이 정착지 사람을 둘째로 사건을 연다
+        Person parent = a != null && Citizens.find(colony, a.id) != null ? a : b;
+        if (parent != null) {
+            CourtService.happened(data, colony, CourtEvent.NEWBORN, person, parent);
+        }
         return person;
     }
 
@@ -152,9 +158,10 @@ public final class DynastyService {
         }
         Person person = Citizens.person(data, citizen);
         SocialService.grownUp(data, person);
-        if (person.house != null) {
+        if (person.house != null || person.youth != null) {
             Schooling.comeOfAge(citizen, person);
         }
+
         data.setDirty();
         House own = local(data.state, person);
         if (own != null) {
@@ -175,7 +182,11 @@ public final class DynastyService {
         ICitizenData spouse = citizen.getPartner();
         Graves.onDeath(data, colony, person, citizen.getLastPosition());
         meetAll(data, colony);
+        Person mourner = mourner(data, person);
         DynastyState.Succession succession = data.state.die(person, ModConfig.rules());
+        if (mourner != null) {
+            CourtService.happened(data, colony, CourtEvent.MOURNING, mourner, person);
+        }
         // 살아남은 배우자는 다시 혼인할 수 있도록 MineColonies 배우자 표시를 지운다
         if (spouse != null && spouse.getPartner() != null && spouse.getPartner().getId() == citizen.getId()) {
             spouse.setPartner(0);
@@ -327,6 +338,11 @@ public final class DynastyService {
 
     /** matchmaker가 맺어 준 혼인. 두 사람이 가까운 친척이면 그날은 거절할 수 있다. null이면 스스로 정한 혼인이다. */
     public static Result marry(ICitizenData first, ICitizenData second, ServerPlayer matchmaker) {
+        return marry(first, second, matchmaker, true);
+    }
+
+    /** news가 참이면 혼인을 정착지의 궁정 사건으로 알린다. 왕의 재혼은 궁정이 직접 알리므로 거짓이다. */
+    static Result marry(ICitizenData first, ICitizenData second, ServerPlayer matchmaker, boolean news) {
         if (first == second) {
             return Result.fail("marry_self");
         }
@@ -364,7 +380,18 @@ public final class DynastyService {
         data.state.marry(a, b);
         data.setDirty();
         scandal(colony, data, a, b, closeness, matchmaker);
+        if (news) {
+            CourtService.happened(data, colony, CourtEvent.WEDDING, a, b);
+        }
         return kinship > 0 ? Result.ok("married_kin", a.name, b.name, Texts.percent(kinship)) : Result.ok("married", a.name, b.name);
+    }
+
+    /** 죽은 사람의 남은 사람: 배우자, 자식, 부모 가운데 살아 있는 어른 첫 사람. 없으면 null. */
+    private static Person mourner(DynastyData data, Person dead) {
+        List<Person> kin = new java.util.ArrayList<>(data.state.spouses(dead));
+        kin.addAll(data.state.childrenOf(dead.id));
+        dead.family().map(data.state::person).filter(java.util.Objects::nonNull).forEach(kin::add);
+        return kin.stream().filter(p -> p.alive && p.adult && p != dead).findFirst().orElse(null);
     }
 
     /** 가까운 친척의 혼인에 사람들이 수군거린다. 두 집안은 위신을, 맺어 준 플레이어는 민심을 잃는다. */
@@ -397,7 +424,7 @@ public final class DynastyService {
             person.feel(a, -hurt);
             person.feel(b, -hurt);
             if (blamed != null && person != blamed) {
-                SocialService.bond(data, blamed, person).change(-hurt);
+                SocialService.bond(data, blamed, person).change(-hurt, "reason.colonydynasty.murmur");
             }
         }
         announce(colony, Component.translatable("message.colonydynasty.kin_scandal", a.name, b.name, shown).withStyle(ChatFormatting.GRAY));
@@ -427,8 +454,9 @@ public final class DynastyService {
         if (data != null) {
             level(colony).getServer().getPlayerList().getPlayers().stream().filter(p -> Realm.member(data, p.getUUID(), colony)).forEach(players::add);
         }
+        Component linked = data == null ? message : Whereabouts.link(data, colony, message);
         for (Player player : players) {
-            player.sendSystemMessage(message);
+            player.sendSystemMessage(linked);
         }
     }
 }

@@ -208,7 +208,7 @@ public final class Servants {
         if (!player.getAbilities().instabuild) {
             if (Money.any(player).purse(player) < cost) {
                 servant.unpaid++;
-                SocialService.bond(data, me, servant).change(-5);
+                SocialService.bond(data, me, servant).change(-5, "reason.colonydynasty.unpaid");
                 boolean leaves = servant.unpaid >= Servant.PATIENCE;
                 player.sendSystemMessage(Component.translatable("message.colonydynasty." + (leaves ? "servant_quit" : "servant_unpaid"), role, Texts.person(servant), Money.gold(wage)).withStyle(ChatFormatting.RED));
                 if (leaves) {
@@ -219,12 +219,12 @@ public final class Servants {
             Money.take(player, cost, Money.any(player));
         }
         servant.unpaid = 0;
-        SocialService.bond(data, me, servant).change(1);
+        SocialService.bond(data, me, servant).change(1, "reason.colonydynasty.wage");
         switch (servant.service) {
             case NURSE -> colony.getCitizenManager().getCitizens().stream().filter(ICitizenData::isChild).map(c -> Citizens.person(data, c)).filter(c -> c.family().anyMatch(me.id::equals)).forEach(c -> {
                 // 유모가 내 이야기를 들려준다
                 c.feel(servant, 5);
-                SocialService.bond(data, me, c).change(1);
+                SocialService.bond(data, me, c).change(1, "reason.colonydynasty.nurse");
             });
             case MAID -> {
                 if (Citizens.at(player.serverLevel(), player.blockPosition()) == colony) {
@@ -233,7 +233,7 @@ public final class Servants {
                     player.sendSystemMessage(Component.translatable("message.colonydynasty.maid", Texts.person(servant), new ItemStack(meal).getHoverName()).withStyle(ChatFormatting.GRAY));
                 }
                 colony.getCitizenManager().getCitizens().stream().map(c -> Citizens.person(data, c)).filter(p -> p.id.equals(me.partner) || p.family().anyMatch(me.id::equals))
-                        .forEach(p -> SocialService.bond(data, me, p).change(1));
+                        .forEach(p -> SocialService.bond(data, me, p).change(1, "reason.colonydynasty.maid"));
             }
             case BUTLER -> {
                 House house = data.state.house(me.house);

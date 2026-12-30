@@ -12,6 +12,8 @@
     "CitizenNamesMixin",
     "CitizenSkillHandlerMixin",
     "CivilianMixin",
+    "ComplaintMixin",
+
     "CreateColonyMixin",
     "KingdomMixin",
     "McaSpawnMixin",

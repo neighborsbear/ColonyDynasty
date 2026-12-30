@@ -10,6 +10,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+
 import java.util.Map;
 import java.util.Set;
 
@@ -28,12 +29,16 @@ public final class TreeLayout {
     private static final int MARGIN = 10;
     private static final int SWEEPS = 16;
 
-    /** 한 사람의 가족. 값은 사람의 차례다. */
-    public record Kin(int[] parents, int[] guardians, int[] partners) {
+    /** 한 사람의 가족. 값은 사람의 차례다. exes는 헤어진 배우자, lovers는 애인이다. */
+    public record Kin(int[] parents, int[] guardians, int[] partners, int[] exes, int[] lovers) {
+        public Kin(int[] parents, int[] guardians, int[] partners) {
+            this(parents, guardians, partners, new int[0], new int[0]);
+        }
     }
 
+    /** 선의 종류. 짝의 종류는 배우자, 이혼, 애인, 아이만 같이 둔 사이(PARENTS) 가운데 하나다. */
     public enum Kind {
-        BLOOD, ADOPTED, MARRIED
+        BLOOD, ADOPTED, MARRIED, DIVORCED, LOVER, PARENTS
     }
 
     /** 함께 이어진 사람들. 부모(또는 부부)와 그 자식들이다. */
@@ -43,8 +48,11 @@ public final class TreeLayout {
         }
     }
 
-    /** 선 한 토막. bond는 bonds의 차례다. */
-    public record Line(int x1, int y1, int x2, int y2, int bond) {
+    /** 선 한 토막. bond는 bonds의 차례다. tip이면 자식 상자 윗변에 닿는 화살표 자리다. */
+    public record Line(int x1, int y1, int x2, int y2, int bond, boolean tip) {
+        public Line(int x1, int y1, int x2, int y2, int bond) {
+            this(x1, y1, x2, y2, bond, false);
+        }
     }
 
     /** 한 틈(층과 층 사이)을 지나는 선. */
@@ -62,7 +70,8 @@ public final class TreeLayout {
     private final int[] group;
     private final List<List<Integer>> members = new ArrayList<>();
     private final List<Set<Integer>> down = new ArrayList<>();
-    private final Set<List<Integer>> couples = new LinkedHashSet<>();
+    /** 짝과 그 종류. 같은 짝이면 배우자, 이혼, 애인, 부모 순으로 더 가까운 것을 쓴다. */
+    private final Map<List<Integer>, Kind> couples = new LinkedHashMap<>();
     private int[] layer;
     /** 사람 다음의 번호는 여러 대를 건너는 선이 지나가는 자리다. */
     private final List<Integer> threadLayer = new ArrayList<>();
@@ -105,14 +114,20 @@ public final class TreeLayout {
         }
         for (int i = 0; i < count; i++) {
             for (int partner : kin.get(i).partners) {
-                couples.add(pair(i, partner));
+                couple(pair(i, partner), Kind.MARRIED);
+            }
+            for (int ex : kin.get(i).exes) {
+                couple(pair(i, ex), Kind.DIVORCED);
+            }
+            for (int lover : kin.get(i).lovers) {
+                couple(pair(i, lover), Kind.LOVER);
             }
             int[] parents = kin.get(i).parents;
             if (parents.length == 2) {
-                couples.add(pair(parents[0], parents[1]));
+                couple(pair(parents[0], parents[1]), Kind.PARENTS);
             }
         }
-        for (List<Integer> couple : couples) {
+        for (List<Integer> couple : couples.keySet()) {
             int a = group[couple.get(0)];
             int b = group[couple.get(1)];
             // 한쪽이 다른 쪽의 조상인 부부는 나란히 놓을 수 없다
@@ -131,6 +146,10 @@ public final class TreeLayout {
                 }
             }
         }
+    }
+
+    private void couple(List<Integer> pair, Kind kind) {
+        couples.merge(pair, kind, (old, now) -> old.ordinal() <= now.ordinal() ? old : now);
     }
 
     private static List<Integer> pair(int a, int b) {
@@ -224,9 +243,11 @@ public final class TreeLayout {
         }
         blood.forEach((parents, children) -> bond(Kind.BLOOD, parents, children));
         adopted.forEach((parents, children) -> bond(Kind.ADOPTED, parents, children));
-        for (List<Integer> couple : couples) {
-            if (layer[couple.get(0)] != layer[couple.get(1)] && !blood.containsKey(couple)) {
-                bond(Kind.MARRIED, couple, List.of());
+        // 배우자, 이혼, 애인은 아이가 있어도 자기 선을 하나 갖는다. 부모만 같이 둔 짝은 아이의 선으로 충분하다
+        for (Map.Entry<List<Integer>, Kind> couple : couples.entrySet()) {
+            List<Integer> pair = couple.getKey();
+            if (layer[pair.get(0)] != layer[pair.get(1)] && (couple.getValue() != Kind.PARENTS || !blood.containsKey(pair))) {
+                bond(couple.getValue(), pair, List.of());
             }
         }
     }
@@ -393,7 +414,7 @@ public final class TreeLayout {
     }
 
     private List<Integer> mates(int person, List<Integer> people) {
-        return couples.stream().filter(c -> c.contains(person)).map(c -> c.get(0) == person ? c.get(1) : c.get(0)).filter(people::contains).toList();
+        return couples.keySet().stream().filter(c -> c.contains(person)).map(c -> c.get(0) == person ? c.get(1) : c.get(0)).filter(people::contains).toList();
     }
 
     /** 늘어놓은 차례를 0~1의 자리로 적는다. */
@@ -537,15 +558,14 @@ public final class TreeLayout {
                 }
             }
         }
-        List<List<Integer>> joined = new ArrayList<>();
-        Set<List<Integer>> parents = new HashSet<>();
-        bonds.stream().filter(b -> b.kind == Kind.BLOOD).forEach(b -> parents.add(b.upper));
-        for (List<Integer> couple : couples) {
-            if (beside.contains(couple)) {
+        List<Map.Entry<List<Integer>, Kind>> joined = new ArrayList<>();
+        for (Map.Entry<List<Integer>, Kind> couple : couples.entrySet()) {
+            List<Integer> pair = couple.getKey();
+            if (beside.contains(pair)) {
                 joined.add(couple);
-            } else if (layer[couple.get(0)] == layer[couple.get(1)] && !parents.contains(couple)) {
-                bonds.add(new Bond(Kind.MARRIED, couple, List.of()));
-                routes.add(new Route(layer[couple.get(0)] + 1, bonds.size() - 1, couple, List.of()));
+            } else if (layer[pair.get(0)] == layer[pair.get(1)] && couple.getValue() != Kind.PARENTS) {
+                bonds.add(new Bond(couple.getValue(), pair, List.of()));
+                routes.add(new Route(layer[pair.get(0)] + 1, bonds.size() - 1, pair, List.of()));
             }
         }
 
@@ -610,11 +630,33 @@ public final class TreeLayout {
             int across = (int) middle[count + i];
             lines.add(new Line(across, from, across, from + HEIGHT, threadBond.get(i)));
         }
-        for (List<Integer> couple : joined) {
-            int left = middle[couple.get(0)] < middle[couple.get(1)] ? couple.get(0) : couple.get(1);
-            int right = left == couple.get(0) ? couple.get(1) : couple.get(0);
-            bonds.add(new Bond(Kind.MARRIED, couple, List.of()));
+        for (Map.Entry<List<Integer>, Kind> couple : joined) {
+            List<Integer> pair = couple.getKey();
+            int left = middle[pair.get(0)] < middle[pair.get(1)] ? pair.get(0) : pair.get(1);
+            int right = left == pair.get(0) ? pair.get(1) : pair.get(0);
+            bonds.add(new Bond(couple.getValue(), pair, List.of()));
             lines.add(new Line(x[left] + WIDTH, y[left] + HEIGHT / 2, x[right], y[left] + HEIGHT / 2, bonds.size() - 1));
+        }
+        // 같은 줄이지만 나란하지 않은 두 사람을 입양으로 잇는 선은 두 상자의 가운데를 가로지르는 선으로 닿게 한다
+        for (int b = 0; b < bonds.size(); b++) {
+            Bond bond = bonds.get(b);
+            if (bond.kind() != Kind.ADOPTED || !bond.lower().isEmpty() || bond.upper().size() != 2) {
+                continue;
+            }
+            int first = bond.upper().get(0);
+            int second = bond.upper().get(1);
+            if (layer[first] != layer[second]) {
+                continue;
+            }
+            // 두 사람 가운데 선이 닿지 않은 사람이 있을 때만 긋는다
+            int b2 = b;
+            boolean lacking = bond.upper().stream().anyMatch(p -> lines.stream().noneMatch(l -> l.bond() == b2 && l.x1() >= x[p] && l.x1() <= x[p] + WIDTH));
+            if (!lacking) {
+                continue;
+            }
+            int left = x[first] < x[second] ? first : second;
+            int right = left == first ? second : first;
+            lines.add(new Line(x[left] + WIDTH, y[left] + HEIGHT / 2, x[right], y[left] + HEIGHT / 2, b));
         }
     }
 
@@ -642,7 +684,14 @@ public final class TreeLayout {
         for (int i = 0; i < ends.size(); i++) {
             int across = ends.get(i);
             // 나란한 부부의 자식은 두 사람을 잇는 선의 가운데에서 내려온다
-            lines.add(i < upper ? new Line(across, couple ? from - HEIGHT / 2 : from, across, lane, route.bond) : new Line(across, lane, across, to, route.bond));
+            if (i < upper) {
+                lines.add(new Line(across, couple ? from - HEIGHT / 2 : from, across, lane, route.bond));
+            } else {
+                // 자식 상자 윗변에 닿는 선에만 화살표를 그린다. 여러 대를 건너는 자리는 빼고
+                int node = route.lower.get(i - upper);
+                boolean tip = node < count && (bonds.get(route.bond).kind == Kind.BLOOD || bonds.get(route.bond).kind == Kind.ADOPTED);
+                lines.add(new Line(across, lane, across, to, route.bond, tip));
+            }
         }
         int least = Collections.min(ends);
         int most = Collections.max(ends);

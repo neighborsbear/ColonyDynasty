@@ -455,7 +455,7 @@ public final class Secrets {
         Land land = data.lands.get(quest.land);
         Person person = Lands.meet(server, land, quest.slot);
         Bond bond = SocialService.bond(dynasty, SocialService.personOf(dynasty, player), person);
-        bond.change(30);
+        bond.change(30, "reason.colonydynasty.quest");
         dynasty.setDirty();
         if (!quest.grave) {
             data.hiding.put(quest.target, today(server) + 4);

@@ -42,7 +42,9 @@ public abstract class AbstractWindowCitizenMixin extends AbstractWindowSkeleton 
         PaneBuilders.tooltipBuilder().hoverPane(icon).build().setText(Component.translatable("gui.colonydynasty.talk"));
         // 창의 오른쪽 아래, 붉은 밀랍이 그려진 자리에 시민의 집단 인장을 찍는다. 서버에 인장을 물어 둔다
         SealPane seal = new SealPane(citizen.getColonyId(), citizen.getId());
-        seal.setPosition(getWidth() - seal.getWidth() - 8, 202);
+        // 첫 인장(36칸)이 x 167~203, y 201~237에 놓이게 한다. 붉은 밀랍(170,204, 30칸)의 가운데와 맞춘다
+        seal.setPosition(203 - seal.getWidth(), 201);
+
         addChild(seal);
         ClientViews.askSeal(citizen.getColonyId(), citizen.getId());
     }

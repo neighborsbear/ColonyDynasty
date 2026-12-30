@@ -34,6 +34,11 @@ public final class BoardScreen extends BaseScreen {
     /** 버튼은 이만큼의 줄까지 보이고 나머지는 넘겨 본다. */
     private static final int BUTTON_ROWS = 4;
 
+    /** 창의 실제 너비와 높이, 그리고 목록에 보이는 줄 수. 화면에 맞춰 줄어든다. */
+    private int wide = WIDTH;
+    private int tall = HEIGHT;
+    private int visibleRows = ROWS;
+
     private CompoundTag view;
     private Mob body;
     private Component said;
@@ -49,6 +54,13 @@ public final class BoardScreen extends BaseScreen {
     private int detailTop;
     private int detailRight;
     private int detailBottom;
+    /** 호감도 기록을 보고 있는지. */
+    private boolean logging;
+    /** 호감도 막대의 실제 그려진 자리와, 지금 눌릴 수 있는지(글에 가려지지 않았는지). */
+    private int barX;
+    private int barY;
+    private int barRight;
+    private boolean barShown;
     private int page;
     private int left;
     private int top;
@@ -66,6 +78,7 @@ public final class BoardScreen extends BaseScreen {
         if (!same || !view.getString("selected").equals(tag.getString("selected"))) {
             page = 0;
             detailScroll = 0;
+            logging = false;
         }
         view = tag;
         said = tag.contains("said") ? Net.read(tag.getString("said")) : null;
@@ -91,16 +104,19 @@ public final class BoardScreen extends BaseScreen {
 
     @Override
     protected void init() {
-        left = (width - WIDTH) / 2;
-        top = Math.max(TAB + 2, (height - HEIGHT + TAB) / 2);
+        wide = Math.min(WIDTH, width - 4);
+        tall = Math.min(HEIGHT, height - TAB - 4);
+        visibleRows = Math.max(1, Math.min(ROWS, (tall - LIST_TOP - 14) / ROW));
+        left = (width - wide) / 2;
+        top = Math.max(TAB + 2, (height - tall + TAB) / 2);
         ListTag tabs = view.getList("tabs", Tag.TAG_STRING);
-        int wide = (WIDTH - (tabs.size() - 1) * 2) / tabs.size();
+        int tabWide = (wide - (tabs.size() - 1) * 2) / tabs.size();
         for (int i = 0; i < tabs.size(); i++) {
             String tab = tabs.getString(i);
             Component name = Component.translatable("tab.colonydynasty." + tab);
             boolean alert = tab.equals(view.getString("alert"));
             Button button = addRenderableWidget(Button.builder(alert ? Component.literal("! ").withStyle(ChatFormatting.RED).append(name) : name, pressed -> ask(tab, "", null))
-                    .bounds(left + i * (wide + 2), top - TAB, wide, TAB - 1).build());
+                    .bounds(left + i * (tabWide + 2), top - TAB, tabWide, TAB - 1).build());
             button.active = !tab.equals(view.getString("tab"));
         }
         if (feed()) {
@@ -108,7 +124,7 @@ public final class BoardScreen extends BaseScreen {
         }
         ListTag acts = acts();
         int x = left + LIST + 18;
-        int inner = WIDTH - LIST - 26;
+        int inner = wide - LIST - 26;
         int column = (inner - 4) / 2;
         int each = BUTTON_ROWS * 2;
         int pages = (acts.size() + each - 1) / each;
@@ -118,7 +134,7 @@ public final class BoardScreen extends BaseScreen {
         for (int i = 0; i < shown; i++) {
             CompoundTag act = acts.getCompound(page * each + i);
             Button button = addRenderableWidget(Button.builder(Net.read(act.getString("name")), pressed -> act(act))
-                    .bounds(x + i % 2 * (column + 4), top + HEIGHT - 6 - (lines - i / 2) * 21, column, 20)
+                    .bounds(x + i % 2 * (column + 4), top + tall - 6 - (lines - i / 2) * 21, column, 20)
                     .tooltip(Tooltip.create(Net.read(act.getString("tip")))).build());
             button.active = act.getBoolean("active");
         }
@@ -126,11 +142,11 @@ public final class BoardScreen extends BaseScreen {
             addRenderableWidget(Button.builder(Component.translatable("gui.colonydynasty.more", page + 1, pages), pressed -> {
                 page++;
                 rebuildWidgets();
-            }).bounds(left + WIDTH - 66, top + 5, 58, 14).build());
+            }).bounds(left + wide - 66, top + 5, 58, 14).build());
         }
         input = null;
         if (view.contains("input")) {
-            input = addRenderableWidget(new EditBox(font, x, top + HEIGHT - 6 - lines * 21 - 22, inner, 18, Component.translatable("gui.colonydynasty.nation_name")));
+            input = addRenderableWidget(new EditBox(font, x, top + tall - 6 - lines * 21 - 22, inner, 18, Component.translatable("gui.colonydynasty.nation_name")));
             input.setMaxLength(32);
             input.setValue(view.getString("input"));
             input.setHint(Component.translatable("gui.colonydynasty.nation_name"));
@@ -190,35 +206,38 @@ public final class BoardScreen extends BaseScreen {
     protected void drawFront(GuiGraphics g, int mouseX, int mouseY) {
         super.drawFront(g, mouseX, mouseY);
         SealBadge.draw(g, font, SealBadge.of(view), sealRight(), top + 8, mouseX, mouseY);
+        if (barShown && mouseX >= barX && mouseX < barRight && mouseY >= barY && mouseY < barY + 8) {
+            g.renderTooltip(font, Component.translatable(logging ? "gui.colonydynasty.opinion_log.back" : "gui.colonydynasty.opinion_log.tip"), mouseX, mouseY);
+        }
     }
 
     /** 위의 인장이 찍히는 오른쪽 끝. 쪽이 여럿이면 "더 보기" 단추의 왼쪽이다. */
     private int sealRight() {
         int each = BUTTON_ROWS * 2;
         int pages = (acts().size() + each - 1) / each;
-        return left + WIDTH - (pages > 1 ? 70 : 8);
+        return left + wide - (pages > 1 ? 70 : 8);
     }
 
     @Override
     protected void drawBack(GuiGraphics g, int mouseX, int mouseY) {
         pointerX = mouseX;
         pointerY = mouseY;
-        Paper.panel(g, left, top, WIDTH, HEIGHT);
+        Paper.panel(g, left, top, wide, tall);
         List<Component> header = ClientViews.lines(view, "header");
         int seal = SealBadge.of(view).isEmpty() ? 0 : SealBadge.width(SealBadge.of(view)) + 8;
         for (int i = 0; i < Math.min(2, header.size()); i++) {
-            g.drawString(font, font.split(header.get(i), WIDTH - 84 - seal).get(0), left + 10, top + 8 + i * 12, i == 0 ? Paper.INK : Paper.SOFT_INK, false);
+            g.drawString(font, font.split(header.get(i), wide - 84 - seal).get(0), left + 10, top + 8 + i * 12, i == 0 ? Paper.INK : Paper.SOFT_INK, false);
         }
         if (feed()) {
             feed(g);
             return;
         }
         ListTag rows = rows();
-        for (int i = 0; i < Math.min(ROWS, rows.size() - scroll); i++) {
+        for (int i = 0; i < Math.min(visibleRows, rows.size() - scroll); i++) {
             row(g, rows.getCompound(i + scroll), left + 8, top + LIST_TOP + i * ROW, hovered(mouseX, mouseY) == i + scroll);
         }
-        if (rows.size() > ROWS) {
-            g.drawString(font, (scroll + 1) + "-" + Math.min(rows.size(), scroll + ROWS) + " / " + rows.size(), left + 10, top + HEIGHT - 11, Paper.SOFT_INK, false);
+        if (rows.size() > visibleRows) {
+            g.drawString(font, (scroll + 1) + "-" + Math.min(rows.size(), scroll + visibleRows) + " / " + rows.size(), left + 10, top + tall - 11, Paper.SOFT_INK, false);
         }
         detail(g, mouseX, mouseY);
     }
@@ -226,7 +245,7 @@ public final class BoardScreen extends BaseScreen {
     private void detail(GuiGraphics g, int mouseX, int mouseY) {
         int x = left + LIST + 18;
         int y = top + LIST_TOP;
-        int bottom = top + HEIGHT - 8 - buttonRows() * 21 - (view.contains("input") ? 22 : 0);
+        int bottom = top + tall - 8 - buttonRows() * 21 - (view.contains("input") ? 22 : 0);
         int beside = x;
         if (body != null) {
             beside = x + PORTRAIT + 6;
@@ -236,17 +255,17 @@ public final class BoardScreen extends BaseScreen {
             y += 12;
         }
         // 답은 늘 보이도록 자리를 먼저 남긴다
-        List<FormattedCharSequence> answer = said == null ? List.of() : font.split(said, left + WIDTH - 10 - x);
+        List<FormattedCharSequence> answer = said == null ? List.of() : font.split(said, left + wide - 10 - x);
         int room = bottom - Math.min(3, answer.size()) * 10 - (answer.isEmpty() ? 0 : 2);
         // 줄마다 어디에 그릴지 먼저 모아, 휠로 넘긴 만큼 건너뛰고 그린다
         List<Piece> pieces = new ArrayList<>();
         boolean first = true;
-        for (Component line : ClientViews.lines(view, "lines")) {
+        for (Component line : logLines()) {
             // 초상화 밑으로 내려오면 온 너비를 쓴다
             boolean under = body == null || y + 9 > start + TALL;
             int at = under ? x : beside;
             y = under && body != null ? Math.max(y, start + TALL + 3) : y;
-            for (FormattedCharSequence part : font.split(line, left + WIDTH - 10 - at)) {
+            for (FormattedCharSequence part : font.split(line, left + wide - 10 - at)) {
                 pieces.add(new Piece(part, at, y, first));
                 y += 10;
             }
@@ -255,11 +274,11 @@ public final class BoardScreen extends BaseScreen {
         detailScroll = Math.max(0, Math.min(detailScroll, pieces.size() - 1));
         detailLeft = x;
         detailTop = start;
-        detailRight = left + WIDTH - 8;
+        detailRight = left + wide - 8;
         detailBottom = room;
         int shift = pieces.isEmpty() ? 0 : pieces.get(detailScroll).y - pieces.get(0).y;
         // 초상화와 호감도도 글과 함께 넘어간다. 그대로 두면 초상화 아래의 글이 그 위에 겹친다
-        g.enableScissor(left, start, left + WIDTH, Math.max(start, room));
+        g.enableScissor(left, start, left + wide, Math.max(start, room));
         if (body != null && shift < TALL) {
             int up = start - shift;
             Paper.inset(g, x, up, PORTRAIT, TALL);
@@ -267,8 +286,10 @@ public final class BoardScreen extends BaseScreen {
             int scale = 30 + Math.round(Math.max(0, 1.9F - body.getBbHeight()) * 20);
             drawPerson(g, body, x + 1, up + 1, x + PORTRAIT - 1, up + TALL - 1, up + TALL - 4, scale, mouseX, mouseY);
         }
+        barShown = false;
         if (view.contains("opinion")) {
             opinion(g, beside, start + 1 - shift);
+            barShown = view.contains("log") && barY >= start && barY + 8 <= room;
         }
         g.disableScissor();
         for (int i = detailScroll; i < pieces.size(); i++) {
@@ -280,10 +301,10 @@ public final class BoardScreen extends BaseScreen {
         }
         // 더 있으면 화살표로 알린다
         if (!pieces.isEmpty() && pieces.get(pieces.size() - 1).y - shift + 9 > room) {
-            g.drawString(font, "▼", left + WIDTH - 14, room - 9, Paper.SOFT_INK, false);
+            g.drawString(font, "▼", left + wide - 14, room - 9, Paper.SOFT_INK, false);
         }
         if (detailScroll > 0) {
-            g.drawString(font, "▲", left + WIDTH - 14, start, Paper.SOFT_INK, false);
+            g.drawString(font, "▲", left + wide - 14, start, Paper.SOFT_INK, false);
         }
         for (int i = 0; i < Math.min(3, answer.size()); i++) {
             g.drawString(font, dark(answer.get(i)), x, room + 2 + i * 10, Paper.INK, false);
@@ -316,20 +337,35 @@ public final class BoardScreen extends BaseScreen {
         g.fill(x, y + 1, x + bar, y + 7, Paper.EDGE);
         g.fill(Math.min(middle, middle + length), y + 2, Math.max(middle, middle + length), y + 6, opinion >= 0 ? 0xFF5FA046 : 0xFFB8443A);
         g.fill(middle, y, middle + 1, y + 8, Paper.INK);
-        g.drawString(font, Component.translatable("gui.colonydynasty.opinion", String.format("%+d", opinion)), x + bar + 5, y, Paper.INK, false);
+        Component text = Component.translatable("gui.colonydynasty.opinion", String.format("%+d", opinion));
+        barX = x;
+        barY = y;
+        barRight = x + bar + 5 + font.width(text);
+        g.drawString(font, text, x + bar + 5, y, Paper.INK, false);
+    }
+
+    /** 기록을 보는 중이면 기록을, 아니면 글을 돌려준다. 기록의 맨 위 줄은 굵은 제목이다. */
+    private List<Component> logLines() {
+        if (!logging || !view.contains("log")) {
+            return ClientViews.lines(view, "lines");
+        }
+        List<Component> lines = new ArrayList<>();
+        lines.add(Component.translatable("gui.colonydynasty.opinion_log").withStyle(ChatFormatting.BOLD));
+        lines.addAll(ClientViews.lines(view, "log"));
+        return lines;
     }
 
     /** 연대기처럼 글만 있는 쪽. */
     private void feed(GuiGraphics g) {
         List<FormattedCharSequence> lines = new ArrayList<>();
         for (Component line : ClientViews.lines(view, "lines")) {
-            lines.addAll(font.split(line, WIDTH - 36));
+            lines.addAll(font.split(line, wide - 36));
         }
-        int visible = (HEIGHT - LIST_TOP - 12) / 11;
+        int visible = (tall - LIST_TOP - 12) / 11;
         scroll = Math.max(0, Math.min(scroll, lines.size() - visible));
         // 글을 읽기 좋게 양피지보다 밝은 바탕을 깐다
-        g.fill(left + 8, top + LIST_TOP - 4, left + WIDTH - 8, top + HEIGHT - 8, Paper.EDGE);
-        g.fill(left + 9, top + LIST_TOP - 3, left + WIDTH - 9, top + HEIGHT - 9, 0xFFF7EDD0);
+        g.fill(left + 8, top + LIST_TOP - 4, left + wide - 8, top + tall - 8, Paper.EDGE);
+        g.fill(left + 9, top + LIST_TOP - 3, left + wide - 9, top + tall - 9, 0xFFF7EDD0);
         for (int i = 0; i < Math.min(visible, lines.size()); i++) {
             g.drawString(font, lines.get(i + scroll), left + 16, top + LIST_TOP + 2 + i * 11, Paper.INK, false);
         }
@@ -361,12 +397,19 @@ public final class BoardScreen extends BaseScreen {
     /** 마우스가 놓인 줄의 번호. 없으면 -1. */
     private int hovered(double mouseX, double mouseY) {
         int row = (int) Math.floor((mouseY - top - LIST_TOP) / ROW);
-        return !feed() && mouseX >= left + 8 && mouseX < left + 8 + LIST && row >= 0 && row < ROWS && row + scroll < rows().size() ? row + scroll : -1;
+        return !feed() && mouseX >= left + 8 && mouseX < left + 8 + LIST && row >= 0 && row < visibleRows && row + scroll < rows().size() ? row + scroll : -1;
     }
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (barShown && mouseX >= barX && mouseX < barRight && mouseY >= barY && mouseY < barY + 8) {
+            // 호감도 막대나 그 옆 글을 누르면 기록과 글이 바뀐다
+            logging = !logging;
+            detailScroll = 0;
+            return true;
+        }
         int row = hovered(mouseX, mouseY);
+
         if (row >= 0) {
             select(row);
             return true;
@@ -387,7 +430,7 @@ public final class BoardScreen extends BaseScreen {
             return true;
         }
         int step = (int) Math.signum(amount) * (feed() ? 3 : 1);
-        scroll = Math.max(0, feed() ? scroll - step : Math.min(Math.max(0, rows().size() - ROWS), scroll - step));
+        scroll = Math.max(0, feed() ? scroll - step : Math.min(Math.max(0, rows().size() - visibleRows), scroll - step));
         return true;
     }
 }

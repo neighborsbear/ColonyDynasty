@@ -388,7 +388,7 @@ public final class Realm {
                 DynastyService.lose(colony, data, throne, (int) Math.round(throne.prestige * ModConfig.rules().crisisLoss() / 2), true);
             }
             colony.getCitizenManager().getCitizens().stream().filter(c -> !c.isChild())
-                    .forEach(c -> SocialService.bond(data, data.played(actor.getUUID()), Citizens.person(data, c)).change(-15));
+                    .forEach(c -> SocialService.bond(data, data.played(actor.getUUID()), Citizens.person(data, c)).change(-15, "reason.colonydynasty.crisis"));
         } else {
             depart(data, colony, actor.getUUID());
         }

@@ -57,15 +57,25 @@ public final class Schooling {
     public static boolean wean(ICitizenData citizen) {
         IColony colony = citizen == null ? null : citizen.getColony();
         DynastyData data = colony == null ? null : DynastyService.data(colony);
-        Person person = person(data, citizen);
-        if (person == null || person.house == null || ModConfig.youthDays() <= 0) {
+        Person person = data == null ? null : Citizens.person(data, citizen);
+        if (person == null || person.house == null && !raisedByPlayer(data, person) || ModConfig.youthDays() <= 0) {
             return false;
         }
         person.youth = new Youth();
         data.setDirty();
-        DynastyService.announce(colony, Component.translatable("message.colonydynasty.childhood", data.state.house(person.house).name, Texts.person(person)).withStyle(style -> style
+        // 가문이 없으면 가문 이름 대신 정착지 이름을 쓴다
+        String place = person.house != null ? data.state.house(person.house).name : colony.getName();
+        DynastyService.announce(colony, Component.translatable("message.colonydynasty.childhood", place, Texts.person(person)).withStyle(style -> style
                 .withColor(ChatFormatting.GOLD).withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/dynasty youth"))));
         return true;
+    }
+
+    /** 부모나 양부모 가운데 플레이어가 맡은 사람이 있는지. */
+    private static boolean raisedByPlayer(DynastyData data, Person child) {
+        return child.family().anyMatch(id -> {
+            Person parent = data.state.person(id);
+            return parent != null && parent.player;
+        });
     }
 
     /** PlayerService.INTERVAL마다 부른다. 아이가 보이는 곳에 있을 때만 자란다. */
@@ -163,7 +173,7 @@ public final class Schooling {
         long days = youth.time / Life.DAY - day;
         if (days > 0) {
             if (tutor.player) {
-                SocialService.bond(data, tutor, child).change(2);
+                SocialService.bond(data, tutor, child).change(2, "reason.colonydynasty.tutor");
             }
             takeAfter(colony, child, tutor, Youth.TAKE_AFTER * days * Life.DAY / total);
         }
@@ -221,9 +231,13 @@ public final class Schooling {
 
     /** 이 아이를 어떻게 키울지 정할 수 있는지: 가문을 이끄는 사람과 부모. */
     static boolean raises(DynastyData data, ServerPlayer player, IColony colony, Person child) {
-        House led = Realm.led(data, player, colony);
+        // 부모는 가문이 없어도 키운다. 가문을 이끄는 사람은 그 가문의 아이를 키운다
         Person me = data.played(player.getUUID());
-        return child.house != null && (led != null && led.id.equals(child.house) || me != null && child.family().anyMatch(me.id::equals));
+        if (me != null && child.family().anyMatch(me.id::equals)) {
+            return true;
+        }
+        House led = Realm.led(data, player, colony);
+        return child.house != null && led != null && led.id.equals(child.house);
     }
 
     static List<ICitizenData> children(DynastyData data, ServerPlayer player, IColony colony) {

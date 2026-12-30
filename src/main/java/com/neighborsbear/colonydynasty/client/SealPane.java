@@ -22,6 +22,11 @@ public final class SealPane extends Pane {
     @Override
     public void drawSelf(BOGuiGraphics g, double mouseX, double mouseY) {
         ListTag seals = ClientViews.sealsOf(colony, citizen);
+        // 인장이 하나라도 있으면 밑의 붉은 밀랍을 가려, 비치거나 삐져나오지 않게 한다. 밀랍이 없는 탭도 있다
+        Pane wax = getWindow() == null ? null : getWindow().findPaneOfTypeByID("gender", Pane.class);
+        if (wax != null) {
+            wax.setVisible(seals.isEmpty());
+        }
         SealBadge.draw(g, Minecraft.getInstance().font, seals, x + getWidth(), y, SIZE, (int) mouseX, (int) mouseY);
     }
 }

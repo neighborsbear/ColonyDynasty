@@ -74,7 +74,34 @@ public enum CourtEvent {
             child("sing", 0.7, 5, Aptitude.FINESSE, 4, Personality.JOVIAL),
             child("speak", 0.6, 3, Aptitude.WIT, 4, Personality.ROMANTIC),
             child("wrestle", 0.7, 3, Aptitude.MIGHT, 4, null),
-            child("hide", 1, 5, null, 0, Personality.SHY));
+            child("hide", 1, 5, null, 0, Personality.SHY)),
+
+    // 여럿이 얽힌 일. 저절로 일어나지 않고, 혼인이나 출생 같은 일이 있을 때 맞춰 일어난다
+    /** 두 사람이 혼인했다. */
+    WEDDING(2, false, false, true,
+            new Choice("gift", 8, 1, Act.NONE, new Effect(5, 12, 12, 0, 0, 0), Effect.NONE),
+            new Choice("bless", 0, 1, Act.NONE, new Effect(0, 5, 5, 0, 0, 0), Effect.NONE),
+            new Choice("ignore", 0, 1, Act.NONE, new Effect(0, -3, -3, 0, 0, 0), Effect.NONE)),
+    /** 아이가 태어났다. 첫째는 아이, 둘째는 부모다. */
+    NEWBORN(2, false, false, true,
+            new Choice("feast", 8, 1, Act.NONE, new Effect(6, 5, 12, 0, 0, 0), Effect.NONE),
+            new Choice("visit", 0, 0.85, Act.NONE, new Effect(0, 3, 8, 0, 0, 0), new Effect(0, 0, -2, 0, 0, 0)),
+            new Choice("ignore", 0, 1, Act.NONE, new Effect(0, 0, -3, 0, 0, 0), Effect.NONE)),
+    /** 누군가 세상을 떠났다. 첫째는 남은 사람, 둘째는 죽은 사람이다. */
+    MOURNING(2, false, false, true,
+            new Choice("funeral", 8, 1, Act.NONE, new Effect(6, 15, 0, 0, 0, 0), Effect.NONE),
+            new Choice("comfort", 0, 0.8, Act.NONE, new Effect(0, 8, 0, 0, 0, 0), new Effect(0, -4, 0, 0, 0, 0)),
+            new Choice("ignore", 0, 1, Act.NONE, new Effect(-2, -8, 0, 0, 0, 0), Effect.NONE)),
+    /** 두 사람이 혼인을 끊었다. */
+    PARTING(2, false, false, true,
+            new Choice("share", 6, 0.8, Act.NONE, new Effect(0, 8, 8, 0, 0, 0), new Effect(0, -5, -5, 0, 0, 0)),
+            new Choice("listen", 0, 0.7, Act.NONE, new Effect(0, 5, 5, 0, 0, 0), new Effect(-3, -5, -5, 0, 0, 0)),
+            new Choice("ignore", 0, 1, Act.NONE, new Effect(-3, 0, 0, 0, 0, 0), Effect.NONE)),
+    /** 두 사람이 큰 다툼을 벌였다. */
+    FEUD(2, false, false, true,
+            new Choice("reconcile", 0, 0.6, Act.NONE, new Effect(3, 8, 8, 0, 0, 0), new Effect(0, -6, -6, 0, 0, 0)),
+            new Choice("judge", 0, 1, Act.NONE, new Effect(0, 12, -15, 0, 0, 0), Effect.NONE),
+            new Choice("ignore", 0, 0.5, Act.NONE, Effect.NONE, new Effect(-4, -3, -3, 0, 0, 0)));
 
     /** 자라는 아이가 배우는 것. 재능과 성격 가운데 바뀌지 않는 것은 null이다. */
     public record Growth(Aptitude aptitude, int points, Personality nature) {
@@ -136,21 +163,24 @@ public enum CourtEvent {
     public final boolean guest;
     /** 자라는 아이의 일인지. 저절로 일어나지 않고 아이가 자라는 때에 맞춰 일어난다. */
     public final boolean youth;
+    /** 혼인과 출생 같은 일이 있을 때 맞춰 일어나는 일인지. 무작위로 고르지 않는다. */
+    public final boolean recent;
     public final List<Choice> choices;
 
     CourtEvent(int people, Choice... choices) {
-        this(people, false, false, choices);
+        this(people, false, false, false, choices);
     }
 
     CourtEvent(int people, boolean guest, Choice... choices) {
-        this(people, guest, false, choices);
+        this(people, guest, false, false, choices);
     }
 
     CourtEvent(Choice... choices) {
-        this(1, false, true, choices);
+        this(1, false, true, false, choices);
     }
 
-    CourtEvent(int people, boolean guest, boolean youth, Choice... choices) {
+    CourtEvent(int people, boolean guest, boolean youth, boolean recent, Choice... choices) {
+        this.recent = recent;
         this.youth = youth;
         this.people = people;
         this.guest = guest;
