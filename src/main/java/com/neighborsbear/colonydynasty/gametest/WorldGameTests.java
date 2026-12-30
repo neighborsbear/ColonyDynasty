@@ -19,6 +19,13 @@ import com.neighborsbear.colonydynasty.core.Region;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import com.neighborsbear.colonydynasty.core.Story;
+import com.neighborsbear.colonydynasty.world.Stories;
 import com.evandev.fieldguide.server.progress.FieldGuideProgressManager;
 import com.minecolonies.api.blocks.ModBlocks;
 import com.minecolonies.api.colony.ICitizenData;
@@ -2081,5 +2088,33 @@ public class WorldGameTests {
         s.check(copy.treaties.equals(world(s).treaties) && !copy.treaties.isEmpty(), "The living treaties did not survive a save");
         s.check(copy.papers.equals(world(s).papers) && !copy.papers.isEmpty(), "The waiting papers did not survive a save");
         done(s);
+    }
+
+    /** 연대기의 글마다 아이콘이 있다. 비밀 라이벌의 글만 아이콘이 없다. */
+    @GameTest(template = EMPTY, batch = "worldStory")
+    public static void everyStoryHasAnIconExceptTheSecretRival(GameTestHelper helper) {
+        Pattern key = Pattern.compile("\"story\\.colonydynasty\\.([a-z_]+)\"");
+        Set<String> keys = new HashSet<>();
+        try (InputStream in = WorldGameTests.class.getResourceAsStream("/assets/colonydynasty/lang/ko_kr.json")) {
+            if (in == null) {
+                helper.fail("The Korean language file is missing");
+            }
+            Matcher found = key.matcher(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+            while (found.find()) {
+                keys.add(found.group(1));
+            }
+        } catch (IOException e) {
+            helper.fail("The Korean language file could not be read");
+        }
+        if (keys.isEmpty()) {
+            helper.fail("The language file has no story lines");
+        }
+        for (String name : keys) {
+            Item icon = Stories.icon(new Story(0, name, "", List.of()));
+            if (name.equals("secret_rival") ? icon != null : icon == null) {
+                helper.fail("The story " + name + " has the wrong icon: " + icon);
+            }
+        }
+        helper.succeed();
     }
 }

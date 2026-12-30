@@ -2,19 +2,81 @@ package com.neighborsbear.colonydynasty.world;
 
 import com.neighborsbear.colonydynasty.core.Life;
 import com.neighborsbear.colonydynasty.core.Story;
+import com.neighborsbear.colonydynasty.platform.Ids;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.item.Item;
 
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /** 연대기: 큰 선택을 한 줄씩 남긴다. */
 public final class Stories {
     /** 연대기에 적는 별명의 이름 앞에 붙는 말. */
     static final String EPITHET = "epithet.colonydynasty.";
 
+    /** 글의 key마다 앞에 붙이는 아이템. 적지 않은 key는 아이콘이 없다. */
+    private static final Map<String, String> ICONS = new HashMap<>();
+
+    static {
+        // 왕관과 현수막, 검과 방패: 왕위와 나라, 싸움
+        icon("colonydynasty:crown", "coronation", "coronation_land", "new_king", "new_ruler", "succession", "usurped", "inherited_land");
+        icon("minecraft:white_banner", "founded", "founded_noble", "nation", "nation_joined", "colonized", "place_noble", "rank_up");
+        icon("minecraft:red_banner", "nation_fallen", "coup", "faction_crushed");
+        icon("minecraft:iron_sword", "war", "war_defend", "rival_war");
+        icon("minecraft:shield", "land_freed", "land_spare");
+        icon("minecraft:golden_sword", "land_conquered", "land_annex", "land_won", "rival_won");
+        icon("minecraft:fire_charge", "land_fallen", "land_raze", "land_lost", "war_lost");
+        // 평화와 조약
+        icon("minecraft:white_tulip", "peace", "rival_peace");
+        icon("colonydynasty:treaty", "alliance", "sworn", "land_tribute");
+        icon("minecraft:paper", "alliance_broken");
+        // 죽음과 음모
+        icon("minecraft:skeleton_skull", "ruler_slain", "assassinated", "secret_ruler", "lost", "throne_empty");
+        icon("minecraft:spider_eye", "murder_failed", "plot_failed", "avenger");
+        // 가족과 아이
+        icon("colonydynasty:marriage_contract", "royal_marriage", "wed_abroad");
+        icon("minecraft:cake", "came_of_age");
+        icon("minecraft:book", "foster");
+        icon("minecraft:bread", "adopted", "secret_family");
+        icon("minecraft:nether_star", "prodigy");
+        // 땅과 길
+        icon("minecraft:compass", "found_land", "found_by_voyage", "found_by_rumor");
+        icon("minecraft:oak_chest_boat", "route", "silk_road");
+        icon("minecraft:bell", "land_grew");
+        icon("minecraft:red_bed", "moved_in", "recruit_refugee", "recruit_claimant", "place_resident");
+        icon("minecraft:writable_book", "place_officer");
+        // 법과 재물
+        icon("colonydynasty:septim_gold", "reform", "reform_end");
+        icon("colonydynasty:elixir_herb", "elixir");
+        icon("minecraft:oak_door", "exiled", "secret_heir");
+        icon("minecraft:gold_ingot", "grateful");
+        // secret_rival은 아무 아이콘도 두지 않는다
+    }
+
     private Stories() {
+    }
+
+    private static void icon(String item, String... keys) {
+        for (String key : keys) {
+            ICONS.put(key, item);
+        }
+    }
+
+    /** 글의 key에 맞는 아이템. 아이콘이 없거나 레지스트리에 없는 아이템이면 null. */
+    public static Item icon(Story story) {
+        String id = ICONS.get(story.key());
+        if (id == null) {
+            return null;
+        }
+        int colon = id.indexOf(':');
+        ResourceLocation location = Ids.of(id.substring(0, colon), id.substring(colon + 1));
+        return BuiltInRegistries.ITEM.containsKey(location) ? BuiltInRegistries.ITEM.get(location) : null;
     }
 
     public static long day(MinecraftServer server) {
