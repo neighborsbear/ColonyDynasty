@@ -91,10 +91,20 @@ public class WorldData extends SavedData {
 
     public final List<DuePaper> papers = new ArrayList<>();
     /** 플레이어가 다른 플레이어에게 한 청혼. 신청한 플레이어(owner)의 계약서를 맡아 둔다. from과 to는 사람의 id라서 다른 삶으로 옮기면 이어지지 않는다. */
-    public record Proposal(UUID owner, UUID from, UUID to, CompoundTag contract) {
+    /** 플레이어끼리의 청혼(wed), 사귀자(date), 약혼(engage). contract는 wed일 때만 계약서를 맡긴다. */
+    public record Proposal(UUID owner, UUID from, UUID to, CompoundTag contract, String kind) {
+        public Proposal(UUID owner, UUID from, UUID to, CompoundTag contract) {
+            this(owner, from, to, contract, "wed");
+        }
     }
 
     public final List<Proposal> proposals = new ArrayList<>();
+
+    /** 이웃이 플레이어와 그 아이에게 건네는 제안. 답하지 않으면 사라진다. */
+    public record Offer(UUID owner, UUID from, UUID to, String kind, long day) {
+    }
+
+    public final List<Offer> offers = new ArrayList<>();
     /** 시작 왕국의 자리. 없으면 비어 있다. */
     public CompoundTag kingdom = new CompoundTag();
 
@@ -208,7 +218,9 @@ public class WorldData extends SavedData {
         });
         each(tag, "treaties", t -> data.treaties.put(t.getString("key"), t.getUUID("id")));
         each(tag, "papers", t -> data.papers.add(new DuePaper(t.getUUID("person"), t.getCompound("item"))));
-        each(tag, "proposals", t -> data.proposals.add(new Proposal(t.getUUID("owner"), t.getUUID("from"), t.getUUID("to"), t.getCompound("contract"))));
+        each(tag, "proposals", t -> data.proposals.add(new Proposal(t.getUUID("owner"), t.getUUID("from"), t.getUUID("to"), t.getCompound("contract"),
+                t.contains("kind") ? t.getString("kind") : "wed")));
+        each(tag, "offers", t -> data.offers.add(new Offer(t.getUUID("owner"), t.getUUID("from"), t.getUUID("to"), t.getString("kind"), t.getLong("day"))));
         data.kingdom = tag.getCompound("kingdom");
         each(tag, "hearths", t -> data.hearths.put(t.getUUID("player"), readSpot(t)));
         each(tag, "lodgers", t -> {
@@ -494,6 +506,15 @@ public class WorldData extends SavedData {
             t.putUUID("from", proposal.from());
             t.putUUID("to", proposal.to());
             t.put("contract", proposal.contract());
+            t.putString("kind", proposal.kind());
+            return t;
+        }));
+        tag.put("offers", list(offers, (offer, t) -> {
+            t.putUUID("owner", offer.owner());
+            t.putUUID("from", offer.from());
+            t.putUUID("to", offer.to());
+            t.putString("kind", offer.kind());
+            t.putLong("day", offer.day());
             return t;
         }));
         tag.put("papers", list(papers, (paper, t) -> {

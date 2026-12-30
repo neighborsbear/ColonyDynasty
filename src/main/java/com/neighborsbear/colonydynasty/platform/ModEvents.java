@@ -291,6 +291,7 @@ public final class ModEvents {
     private static void onInteract(PlayerInteractEvent.EntityInteractSpecific event) {
         if (event.getHand() == InteractionHand.MAIN_HAND && event.getEntity() instanceof ServerPlayer player) {
             Rumors.onTalk(player, event.getTarget());
+            Gaze.remember(player, event.getTarget());
         }
         if (Cradles.uses(event.getEntity(), event.getTarget())) {
             if (event.getHand() == InteractionHand.MAIN_HAND && event.getEntity() instanceof ServerPlayer player) {

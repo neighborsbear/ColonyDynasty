@@ -241,10 +241,47 @@ public final class DynastyState {
             }
             one.betrothed = null;
         }
+        endDating(a, b);
         a.partner = b.id;
         b.partner = a.id;
         noteAgain(a, b);
         noteAgain(b, a);
+    }
+
+    /** 사귄다. 나이와 성별은 보지 않고, 기록도 남기지 않는다. */
+    public void date(Person a, Person b) {
+        a.dating.add(b.id);
+        b.dating.add(a.id);
+    }
+
+    /** 사귀기를 그만둔다. 헤어져도 기록은 남지 않는다. */
+    public void endDating(Person a, Person b) {
+        a.dating.remove(b.id);
+        b.dating.remove(a.id);
+    }
+
+    /** 약혼한다. 사귀던 사이는 약혼으로 바뀌고, 각자 다른 사람과 한 약혼은 깨진다. 기록은 남기지 않는다. */
+    public void engage(Person a, Person b) {
+        for (Person one : List.of(a, b)) {
+            Person old = person(one.betrothed);
+            if (old != null && one.id.equals(old.betrothed)) {
+                old.betrothed = null;
+            }
+            one.betrothed = null;
+        }
+        endDating(a, b);
+        a.betrothed = b.id;
+        b.betrothed = a.id;
+    }
+
+    /** 약혼을 깬다. 혼인이 아니라서 이혼으로 적지 않고, 기록도 남기지 않는다. */
+    public void breakOff(Person a, Person b) {
+        if (b.id.equals(a.betrothed)) {
+            a.betrothed = null;
+        }
+        if (a.id.equals(b.betrothed)) {
+            b.betrothed = null;
+        }
     }
 
     /** one이 끝난 혼인이 있는 사람이면 two를 다시 맺은 배우자로 적는다. 예전 월드에서 이어받은 기록은 세지 않는다. */
@@ -557,6 +594,13 @@ public final class DynastyState {
             betrothed.betrothed = null;
         }
         person.betrothed = null;
+        for (UUID id : List.copyOf(person.dating)) {
+            Person lover = person(id);
+            if (lover != null) {
+                lover.dating.remove(person.id);
+            }
+        }
+        person.dating.clear();
         House house = house(person.house);
         if (house == null || !person.id.equals(house.ruler)) {
             return null;
