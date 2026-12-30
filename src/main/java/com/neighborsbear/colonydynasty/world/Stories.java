@@ -48,6 +48,7 @@ public final class Stories {
         // 땅과 길
         icon("minecraft:compass", "found_land", "found_by_voyage", "found_by_rumor");
         icon("minecraft:oak_chest_boat", "route", "silk_road");
+        icon("minecraft:spyglass", "pirates_beaten");
         icon("minecraft:bell", "land_grew");
         icon("minecraft:red_bed", "moved_in", "recruit_refugee", "recruit_claimant", "place_resident");
         icon("minecraft:writable_book", "place_officer");
