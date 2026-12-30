@@ -35,6 +35,8 @@ public final class War {
     public long ticks;
     /** 이웃이 함락되어 처분을 기다리는지. */
     public boolean fallen;
+    /** 지금 치르고 있는 싸움. 없으면 null. */
+    public Battle battle;
 
     public War(Cause cause, boolean defending) {
         this.cause = cause;
@@ -42,11 +44,11 @@ public final class War {
     }
 
     /** 싸움 하나의 결과. */
-    public record Battle(boolean won, int change, double ownLosses, double enemyLosses) {
+    public record Clash(boolean won, int change, double ownLosses, double enemyLosses) {
     }
 
     /** 하루의 싸움을 숫자로 정한다. 강한 쪽이 이기기 쉽지만 약한 쪽에도 기회가 있다. */
-    public Battle fight(double own, double enemy, RandomGenerator random) {
+    public Clash fight(double own, double enemy, RandomGenerator random) {
         double odds = odds(own, enemy);
         double roll = random.nextDouble();
         boolean won = roll < odds;
@@ -54,7 +56,7 @@ public final class War {
         int change = (int) Math.round(12 + 10 * Math.min(2, edge) + random.nextInt(6));
         score = Math.max(-END, Math.min(END, score + (won ? change : -change)));
         battles++;
-        return new Battle(won, change, won ? 0.03 : 0.08, won ? 0.10 : 0.04);
+        return new Clash(won, change, won ? 0.03 : 0.08, won ? 0.10 : 0.04);
     }
 
     /** 한 싸움에서 이길 확률. */

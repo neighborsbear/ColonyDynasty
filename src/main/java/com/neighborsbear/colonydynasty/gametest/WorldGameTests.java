@@ -107,6 +107,10 @@ import com.neighborsbear.colonydynasty.world.VillagePlan;
 import com.neighborsbear.colonydynasty.world.Wanderers;
 import com.neighborsbear.colonydynasty.world.Wants;
 import com.neighborsbear.colonydynasty.world.Wars;
+import com.neighborsbear.colonydynasty.world.Battles;
+import com.neighborsbear.colonydynasty.world.Soldier;
+import com.neighborsbear.colonydynasty.core.Battle;
+import com.minecolonies.core.colony.jobs.guard.JobKnight;
 import com.neighborsbear.colonydynasty.world.WorldData;
 import com.neighborsbear.colonydynasty.core.Deed;
 import com.neighborsbear.colonydynasty.platform.ModEntities;
@@ -283,6 +287,7 @@ public class WorldGameTests {
             War war = enemy.relation(me).war;
             s.check(war != null && !war.defending, "No war");
             war.score = 95;
+            ModConfig.setDistantBattles(true);
             for (int i = 0; i < 40 && !war.fallen; i++) {
                 Wars.battle(s.player(), enemy, war);
                 war.score = Math.max(war.score, 60);
@@ -305,6 +310,7 @@ public class WorldGameTests {
             s.check(right, "Wrong outcome of " + choice);
         }
 
+        ModConfig.setDistantBattles(false);
         // 국가: 정착지 하나와 다스리는 땅 하나로는 모자라다
         press(s, "nation", "nation", "found_nation", "Lionland");
         s.check(world(s).nations.isEmpty(), "Founded a nation too early");
@@ -2116,5 +2122,157 @@ public class WorldGameTests {
             }
         }
         helper.succeed();
+    }
+
+    /** 몸 없이 만든 경비병. 건물이 없어도 직업만 맡는다. */
+    private static ICitizenData guard(Scene s, String name, boolean child) {
+        ICitizenData citizen = Citizens.create(s.colony(), name, false, child, null);
+        citizen.setJob(new JobKnight(citizen));
+        return citizen;
+    }
+
+    /** 싸움터에 나가는 병사: 경비병 둘 가운데 하나만 나가고 아이는 나가지 않는다. 이기면 돌아온다. */
+    @GameTest(template = EMPTY, batch = "worldBattle", timeoutTicks = 400)
+    public static void battleSendsOneGuardAndBringsThemBack(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        UUID me = s.player().getUUID();
+        ICitizenData first = guard(s, "Guard One", false);
+        ICitizenData second = guard(s, "Guard Two", false);
+        ICitizenData child = guard(s, "Young Guard", true);
+        Land enemy = land(s, 900, Scale.TOWN);
+        s.ok(Wars.declare(s.player(), enemy, false));
+        // 정착지에서 떨어진 들판에서 싸운다
+        s.player().setPos(s.center().getX() + 250, s.center().getY(), s.center().getZ());
+        s.ok(Battles.begin(s.player(), enemy, Battle.Kind.FIELD));
+        War war = enemy.relation(me).war;
+        s.check(war != null && war.battle != null, "The field battle did not start");
+        IColony colony = s.colony();
+        int sent = (colony.getTravellingManager().isTravelling(first.getId()) ? 1 : 0) + (colony.getTravellingManager().isTravelling(second.getId()) ? 1 : 0);
+        s.check(sent == 1 && !colony.getTravellingManager().isTravelling(child.getId()), "Wrong guards went out: " + sent);
+        s.check(war.battle.troops.size() == 1, "Not half of the guards");
+        // 저장하고 읽어도 싸움이 이어진다
+        WorldData copy = WorldData.load(world(s).save(new CompoundTag(), s.level().registryAccess()), s.level().registryAccess());
+        Battle saved = copy.lands.get(enemy.id).relation(me).war.battle;
+        s.check(saved != null && saved.troops.size() == 1 && saved.start == war.battle.start && saved.phase == war.battle.phase, "The battle was not saved");
+        // 준비가 끝나고 적을 다 쓰러뜨리면 이긴다
+        for (int i = 0; i < 130; i++) {
+            Battles.step(s.player(), enemy, war);
+        }
+        s.check(war.battle != null && war.battle.phase == Battle.Phase.FIGHT, "The muster did not end");
+        war.battle.reserve = 0;
+        war.battle.out = 0;
+        Battles.step(s.player(), enemy, war);
+        s.check(war.battle == null && war.score > 0, "The field was not won: " + war.score);
+        s.check(!colony.getTravellingManager().isTravelling(first.getId()) && !colony.getTravellingManager().isTravelling(second.getId()), "The guard did not come home");
+        done(s);
+    }
+
+    /** 부상자는 사흘 동안 부르지 못하고, 병사가 없어도 플레이어가 서 있으면 지지 않으며, 후퇴는 진 것이다. */
+    @GameTest(template = EMPTY, batch = "worldBattle", timeoutTicks = 400)
+    public static void battleWoundedWaitAndRetreatLoses(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        UUID me = s.player().getUUID();
+        ICitizenData guard = guard(s, "Hurt Guard", false);
+        UUID person = s.person(guard).id;
+        long today = Stories.day(s.level().getServer());
+        world(s).wounded.put(person, today + 3);
+        Land enemy = land(s, 900, Scale.TOWN);
+        s.ok(Wars.declare(s.player(), enemy, false));
+        s.player().setPos(s.center().getX() + 250, s.center().getY(), s.center().getZ());
+        s.ok(Battles.begin(s.player(), enemy, Battle.Kind.FIELD));
+        War war = enemy.relation(me).war;
+        Battle battle = war.battle;
+        s.check(battle.troops.isEmpty() && !s.colony().getTravellingManager().isTravelling(guard.getId()), "A wounded guard went out");
+        for (int i = 0; i < 40; i++) {
+            Battles.step(s.player(), enemy, war);
+        }
+        s.check(enemy.relation(me).war == war && war.battle == battle, "Lost while the player stood alone");
+        // 후퇴는 진 것이다. 싸움은 끝나고 점수는 절반만 깎인다
+        battle.order = Battle.Order.RETREAT;
+        Battles.step(s.player(), enemy, war);
+        s.check(war.battle == null && war.score == -17, "The retreat was not a half loss: " + war.score);
+        // 사흘이 지나면 다시 부를 수 있다
+        world(s).wounded.put(person, today);
+        s.ok(Battles.begin(s.player(), enemy, Battle.Kind.FIELD));
+        s.check(war.battle.troops.size() == 1, "The healed guard could not go out");
+        done(s);
+    }
+
+    /** 몸을 가진 병사와 적이 스스로 다가가 싸운다. 어느 쪽이든 먼저 쓰러지면 된다. */
+    @GameTest(template = EMPTY, batch = "worldBattleBodies", timeoutTicks = 900)
+    public static void battleBodiesFight(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        guard(s, "Fighter", false);
+        Land enemy = land(s, 900, Scale.TOWN);
+        s.ok(Wars.declare(s.player(), enemy, false));
+        s.ok(Battles.begin(s.player(), enemy, Battle.Kind.DEFEND));
+        War war = enemy.relation(s.player().getUUID()).war;
+        Battle battle = war.battle;
+        battle.ticks = 0;
+        // 가짜 플레이어는 접속한 것으로 보이지 않아 서버가 싸움을 멈춘다. 이 시험은 직접 진행한다
+        enemy.relation(s.player().getUUID()).war = null;
+        for (int i = 0; i < 90; i++) {
+            helper.runAfterDelay(i * 10L, () -> {
+                if (war.battle == battle) {
+                    Battles.step(s.player(), enemy, war);
+                    if (battle.out == 0 && battle.reserve > 0) {
+                        // 둘레의 청크가 없어 적이 나오지 못했으면 시험장 안에 세운다
+                        Soldier foe = ModEntities.SOLDIER.get().create(s.level());
+                        foe.moveTo(s.center().getX() + 5, s.center().getY(), s.center().getZ() + 5, 0, 0);
+                        foe.land = enemy.id;
+                        foe.enemy = s.player().getUUID();
+                        foe.battle = battle;
+                        s.level().addFreshEntity(foe);
+                        battle.reserve--;
+                        battle.out++;
+                    }
+                    // 시험장 밖의 청크에서는 몸이 움직이지 않으므로 적을 안으로 옮긴다
+                    s.level().getEntities(ModEntities.SOLDIER.get(), foe -> foe.battle == battle && foe.distanceToSqr(s.player()) > 100)
+                            .forEach(foe -> foe.teleportTo(s.center().getX() + 5, s.center().getY(), s.center().getZ() + 5));
+                }
+            });
+        }
+        helper.runAfterDelay(5, () -> ColonyDynasty.LOGGER.info("Battle bodies: troop {}, foes out {} of {}", battle.troops.get(0).state, battle.out, battle.start));
+        helper.succeedWhen(() -> {
+            helper.assertTrue(battle.reserve + battle.out < battle.start || battle.troops.get(0).state == Battle.State.HURT || battle.troops.get(0).state == Battle.State.DEAD,
+                    "Nobody fell: troop " + battle.troops.get(0).state + ", foes " + battle.out + " of " + battle.start);
+            ColonyDynasty.LOGGER.info("Battle fell: troop {}, foes left {}", battle.troops.get(0).state, battle.reserve + battle.out);
+            done(s);
+        });
+    }
+
+    /** 우두머리가 쓰러지면 들판의 싸움은 이긴 것이다. */
+    @GameTest(template = EMPTY, batch = "worldBattle", timeoutTicks = 400)
+    public static void battleLeaderFallWinsTheField(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        UUID me = s.player().getUUID();
+        Land enemy = land(s, 900, Scale.TOWN);
+        s.ok(Wars.declare(s.player(), enemy, false));
+        s.player().setPos(s.center().getX() + 250, s.center().getY(), s.center().getZ());
+        s.ok(Battles.begin(s.player(), enemy, Battle.Kind.FIELD));
+        War war = enemy.relation(me).war;
+        Battle battle = war.battle;
+        // 후계자는 없고, 우두머리 하나만 전장에 남은 상태를 만든다
+        battle.heirUsed = true;
+        battle.phase = Battle.Phase.FIGHT;
+        battle.ticks = 0;
+        battle.reserve = 0;
+        battle.out = 1;
+        Soldier boss = ModEntities.SOLDIER.get().create(s.level());
+        s.check(boss != null, "No boss");
+        boss.moveTo(s.player().getX(), s.player().getY(), s.player().getZ(), 0, 0);
+        boss.land = enemy.id;
+        boss.enemy = me;
+        boss.battle = battle;
+        boss.boss = true;
+        s.level().addFreshEntity(boss);
+        boss.hurt(s.level().damageSources().generic(), 1000);
+        Battles.step(s.player(), enemy, war);
+        s.check(war.battle == null && war.score == 35, "The leader did not lose the field: " + war.score);
+        done(s);
     }
 }

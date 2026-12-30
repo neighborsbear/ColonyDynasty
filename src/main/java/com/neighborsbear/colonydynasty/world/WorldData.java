@@ -71,6 +71,8 @@ public class WorldData extends SavedData {
     public final Map<UUID, Secret> secrets = new HashMap<>();
     /** 몸을 숨긴 이웃 사람과 돌아오는 날. */
     public final Map<UUID, Long> hiding = new HashMap<>();
+    /** 전투에서 다친 우리 병사와, 다시 부를 수 있는 날. */
+    public final Map<UUID, Long> wounded = new HashMap<>();
     /** 명령어로 더한 특산품과, 이 세계에서 뺀 특산품. */
     public final List<CompoundTag> goods = new ArrayList<>();
     public final Set<String> goodsOff = new HashSet<>();
@@ -208,6 +210,8 @@ public class WorldData extends SavedData {
         each(tag, "secrets", t -> data.secrets.put(t.getUUID("player"), Secrets.read(t)));
         CompoundTag hiding = tag.getCompound("hiding");
         hiding.getAllKeys().forEach(key -> data.hiding.put(UUID.fromString(key), hiding.getLong(key)));
+        CompoundTag wounded = tag.getCompound("wounded");
+        wounded.getAllKeys().forEach(key -> data.wounded.put(UUID.fromString(key), wounded.getLong(key)));
         each(tag, "goods", data.goods::add);
         strings(tag, "goodsOff", data.goodsOff::add);
         each(tag, "seals", t -> {
@@ -325,6 +329,9 @@ public class WorldData extends SavedData {
                 relation.war.battles = r.getInt("battles");
                 relation.war.ticks = r.getLong("ticks");
                 relation.war.fallen = r.getBoolean("fallen");
+                if (r.contains("battle")) {
+                    relation.war.battle = Battles.read(r.getCompound("battle"));
+                }
             }
             land.relations.put(r.getUUID("player"), relation);
         });
@@ -489,6 +496,7 @@ public class WorldData extends SavedData {
         tag.put("journeys", saved);
         tag.put("secrets", list(secrets.entrySet(), (entry, t) -> Secrets.write(entry.getKey(), entry.getValue(), t)));
         tag.put("hiding", Secrets.days(hiding));
+        tag.put("wounded", Secrets.days(wounded));
         tag.put("goods", list(goods, (good, t) -> good.copy()));
         tag.put("goodsOff", strings(goodsOff));
         tag.put("seals", list(seals.entrySet(), (entry, t) -> {
@@ -615,6 +623,9 @@ public class WorldData extends SavedData {
                 r.putInt("battles", relation.war.battles);
                 r.putLong("ticks", relation.war.ticks);
                 r.putBoolean("fallen", relation.war.fallen);
+                if (relation.war.battle != null) {
+                    r.put("battle", Battles.write(relation.war.battle));
+                }
             }
             return r;
         }));

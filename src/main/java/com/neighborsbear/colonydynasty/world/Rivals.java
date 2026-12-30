@@ -289,7 +289,7 @@ public final class Rivals {
     /** 하루의 싸움. */
     public static void battle(MinecraftServer server, Rivalry rivalry) {
         rivalry.war.ticks = Life.DAY;
-        War.Battle battle = rivalry.war.fight(Wars.strength(server, rivalry.attacker), Wars.strength(server, rivalry.defender), RANDOM);
+        War.Clash battle = rivalry.war.fight(Wars.strength(server, rivalry.attacker), Wars.strength(server, rivalry.defender), RANDOM);
         WorldData.get(server).setDirty();
         for (UUID side : List.of(rivalry.attacker, rivalry.defender)) {
             boolean won = battle.won() == side.equals(rivalry.attacker);

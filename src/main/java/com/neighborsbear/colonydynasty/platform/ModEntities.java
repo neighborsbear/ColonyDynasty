@@ -4,6 +4,7 @@ import com.neighborsbear.colonydynasty.ColonyDynasty;
 import com.neighborsbear.colonydynasty.world.PackLlama;
 import com.neighborsbear.colonydynasty.world.Soldier;
 import com.neighborsbear.colonydynasty.world.ThroneSeat;
+import com.neighborsbear.colonydynasty.world.Trooper;
 import com.neighborsbear.colonydynasty.world.Townsman;
 import com.neighborsbear.colonydynasty.world.TradeShip;
 import net.minecraft.core.registries.Registries;
@@ -26,6 +27,10 @@ public final class ModEntities {
     public static final Supplier<EntityType<Soldier>> SOLDIER = ENTITIES.register("soldier",
             () -> EntityType.Builder.<Soldier>of(Soldier::new, MobCategory.MONSTER).sized(0.6F, 1.8F).noSave().clientTrackingRange(8).build("soldier"));
 
+    /** 우리 편 병사. 싸움 중에만 나온다. 적의 병사만 친다. */
+    public static final Supplier<EntityType<Trooper>> TROOPER = ENTITIES.register("trooper",
+            () -> EntityType.Builder.<Trooper>of(Trooper::new, MobCategory.MISC).sized(0.6F, 1.8F).noSave().clientTrackingRange(8).build("trooper"));
+
     /** 상단의 짐을 지는 라마. */
     public static final Supplier<EntityType<PackLlama>> PACK_LLAMA = ENTITIES.register("pack_llama",
             () -> EntityType.Builder.<PackLlama>of(PackLlama::new, MobCategory.MISC).sized(0.9F, 1.87F).noSave().clientTrackingRange(8).build("pack_llama"));
@@ -45,6 +50,7 @@ public final class ModEntities {
         modBus.addListener((EntityAttributeCreationEvent event) -> {
             event.put(TOWNSMAN.get(), Townsman.attributes().build());
             event.put(SOLDIER.get(), Townsman.attributes().build());
+            event.put(TROOPER.get(), Townsman.attributes().build());
             event.put(PACK_LLAMA.get(), Llama.createAttributes().build());
         });
     }

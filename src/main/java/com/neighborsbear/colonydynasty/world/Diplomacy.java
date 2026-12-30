@@ -3,6 +3,7 @@ package com.neighborsbear.colonydynasty.world;
 import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.colony.IColony;
 import com.neighborsbear.colonydynasty.compat.Citizens;
+import com.neighborsbear.colonydynasty.core.Battle;
 import com.neighborsbear.colonydynasty.core.Heredity;
 import com.neighborsbear.colonydynasty.core.House;
 import com.neighborsbear.colonydynasty.core.Land;
@@ -64,7 +65,17 @@ public final class Diplomacy {
             }
             return acts;
         }
+        if (war != null && war.battle != null) {
+            // 싸움 중에는 명령만 내린다
+            acts.add(Act.of("order_attack", null));
+            acts.add(Act.of("order_defend", null));
+            acts.add(Act.of("order_retreat", null));
+            return acts;
+        }
         if (war != null) {
+            for (Battle.Kind kind : List.of(Battle.Kind.FIELD, Battle.Kind.SIEGE, Battle.Kind.PLUNDER)) {
+                acts.add(Act.of("battle_" + kind.key(), Battles.why(player, land, kind)));
+            }
             acts.add(Act.of("peace", war.score <= -70 ? Act.why("no_peace") : CourtService.gold(player) < Wars.ransom(war) ? Act.why("gold", Money.gold(Wars.ransom(war))) : null, Money.gold(Wars.ransom(war))));
             return acts;
         }
@@ -143,6 +154,24 @@ public final class Diplomacy {
             }
             case "peace" -> {
                 return Wars.peace(player, land);
+            }
+            case "battle_field" -> {
+                return Battles.begin(player, land, Battle.Kind.FIELD);
+            }
+            case "battle_siege" -> {
+                return Battles.begin(player, land, Battle.Kind.SIEGE);
+            }
+            case "battle_plunder" -> {
+                return Battles.begin(player, land, Battle.Kind.PLUNDER);
+            }
+            case "order_attack" -> {
+                return Battles.order(player, land, Battle.Order.ATTACK);
+            }
+            case "order_defend" -> {
+                return Battles.order(player, land, Battle.Order.DEFEND);
+            }
+            case "order_retreat" -> {
+                return Battles.order(player, land, Battle.Order.RETREAT);
             }
             case "war" -> {
                 return Wars.declare(player, land, false);
