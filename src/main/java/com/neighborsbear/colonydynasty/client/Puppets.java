@@ -24,6 +24,12 @@ public final class Puppets {
     /** 외형이 바뀌었는지 서버에 다시 묻는 간격(틱). */
     private static final int REFRESH = 100;
 
+    /** 외형을 아직 받지 못했을 때 다시 묻는 간격(틱). 갓 불러온 시민은 서버에서도 자료가 한발 늦게 붙는다. */
+    private static final int RETRY = 5;
+
+    /** 외형이 오기를 기다리는 가장 긴 시간(틱). 그 뒤에는 MineColonies의 모습으로 그린다. */
+    private static final int WAIT = 60;
+
     /** 일인칭에서 안고 있는 아기를 낮추는 높이. */
     private static final double CLOSE = 0.55;
 
@@ -31,6 +37,7 @@ public final class Puppets {
         CompoundTag look;
         int revision;
         long asked = Long.MIN_VALUE;
+        long first = Long.MIN_VALUE;
         Mob body;
         boolean child;
         boolean cradled;
@@ -53,6 +60,13 @@ public final class Puppets {
         }
     }
 
+    /** 외형이 곧 올 것이라 아직 그리지 않을지. 다른 모습이 잠깐 보였다가 바뀌지 않게 한다. */
+    public static boolean waiting(Entity citizen) {
+        Puppet puppet = PUPPETS.get(citizen);
+        return !broken && puppet != null && puppet.look == null && puppet.first != Long.MIN_VALUE
+                && Math.abs(citizen.level().getGameTime() - puppet.first) < WAIT;
+    }
+
     /** 이 시민을 MCA의 모습으로 볼 준비가 되었는지. */
     public static boolean ready(Entity citizen) {
         Puppet puppet = PUPPETS.get(citizen);
@@ -67,8 +81,11 @@ public final class Puppets {
         }
         Puppet puppet = PUPPETS.computeIfAbsent(citizen, k -> new Puppet());
         long now = mc.level.getGameTime();
-        if (puppet.asked == Long.MIN_VALUE || Math.abs(now - puppet.asked) >= REFRESH) {
+        if (puppet.asked == Long.MIN_VALUE || Math.abs(now - puppet.asked) >= (waiting(citizen) ? RETRY : REFRESH)) {
             puppet.asked = now;
+            if (puppet.first == Long.MIN_VALUE) {
+                puppet.first = now;
+            }
             CompoundTag tag = new CompoundTag();
             tag.putString("type", "look");
             tag.putInt("entity", citizen.getId());

@@ -33,6 +33,12 @@ public final class ModItems {
     /** 불임 치료제. 허공이나 사람에게 쓰면 불임을 치료한다. */
     public static final DeferredItem<Item> CURE = item("cure_draught", DynastyItem.Kind.CURE, 16);
     public static final DeferredItem<Item> CROWN =ITEMS.register("crown", () -> new CrownItem(new Item.Properties().stacksTo(1).rarity(Rarity.RARE)));
+    /** 인장. 집단의 수장이 받는다. */
+    public static final DeferredItem<Item> SIGNET = ITEMS.register("signet", () -> new SignetItem(new Item.Properties().stacksTo(1)));
+    /** 조약서. 두 집단이 맺은 조약을 적는다. */
+    public static final DeferredItem<Item> TREATY = ITEMS.register("treaty", () -> new TreatyItem(new Item.Properties().stacksTo(1)));
+    /** 봉한 편지. 서명한 책을 인장으로 봉한 것이다. */
+    public static final DeferredItem<Item> SEALED_LETTER = ITEMS.register("sealed_letter", () -> new SealedLetterItem(new Item.Properties().stacksTo(1)));
     public static final DeferredBlock<Block> THRONE = BLOCKS.register("throne", () -> new ThroneBlock(BlockBehaviour.Properties.ofFullCopy(Blocks.DARK_OAK_PLANKS).noOcclusion()));
     public static final DeferredItem<Item> THRONE_ITEM = ITEMS.register("throne", () -> new BlockItem(THRONE.get(), new Item.Properties()));
     public static final DeferredBlock<Block> EXCHANGE = BLOCKS.register("exchange_counter", () -> new ExchangeBlock(BlockBehaviour.Properties.ofFullCopy(Blocks.DARK_OAK_PLANKS).noOcclusion()));
@@ -66,6 +72,18 @@ public final class ModItems {
 
     public static Item coin(Mint mint, Coin coin) {
         return COINS.get(mint.item(coin)).get();
+    }
+
+    public static Item signet() {
+        return SIGNET.get();
+    }
+
+    public static Item treaty() {
+        return TREATY.get();
+    }
+
+    public static Item sealedLetter() {
+        return SEALED_LETTER.get();
     }
 
     public static Item elixir() {

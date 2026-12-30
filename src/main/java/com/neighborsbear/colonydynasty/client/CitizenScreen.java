@@ -112,7 +112,9 @@ public final class CitizenScreen extends BaseScreen {
         }
         int x = right + 8;
         int y = top + 10;
-        g.drawString(font, title, x, y, Paper.INK, false);
+        int room = left + WIDTH - 8 - SealBadge.width(SealBadge.of(view)) - x - 4;
+        g.drawString(font, font.plainSubstrByWidth(title.getString(), room), x, y, Paper.INK, false);
+        SealBadge.draw(g, font, SealBadge.of(view), left + WIDTH - 8, top + 8, mouseX, mouseY);
         y += 13;
         opinion(g, x, y);
         y += 13;

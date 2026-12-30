@@ -62,6 +62,51 @@ public final class StackData {
         });
     }
 
+    /** 읽기만 하는 자료. 없으면 빈 것이다. */
+    private static CompoundTag data(ItemStack stack) {
+        return stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
+    }
+
+    public static String getText(ItemStack stack, String key) {
+        return data(stack).getString(key);
+    }
+
+    public static void setText(ItemStack stack, String key, String value) {
+        CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> tag.putString(key, value));
+    }
+
+    public static int getInt(ItemStack stack, String key) {
+        return data(stack).getInt(key);
+    }
+
+    public static void setInt(ItemStack stack, String key, int value) {
+        CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> tag.putInt(key, value));
+    }
+
+    public static long getLong(ItemStack stack, String key) {
+        return data(stack).getLong(key);
+    }
+
+    public static void setLong(ItemStack stack, String key, long value) {
+        CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> tag.putLong(key, value));
+    }
+
+    public static boolean getFlag(ItemStack stack, String key) {
+        return data(stack).getBoolean(key);
+    }
+
+    public static void setFlag(ItemStack stack, String key, boolean value) {
+        CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> tag.putBoolean(key, value));
+    }
+
+    public static CompoundTag getCompound(ItemStack stack, String key) {
+        return data(stack).getCompound(key);
+    }
+
+    public static void setCompound(ItemStack stack, String key, CompoundTag value) {
+        CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> tag.put(key, value));
+    }
+
     /** 먹었을 때 차는 배. 먹을 수 없으면 0이다. */
     static int nutrition(ItemStack stack, LivingEntity eater) {
         FoodProperties food = stack.getFoodProperties(eater);

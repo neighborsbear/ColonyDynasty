@@ -111,6 +111,7 @@ public final class Trade {
         }
         boolean famous = route.famous();
         route.stops.add(land.id);
+        Treaties.sign(player.server, Treaties.Kind.TRADE, Signets.groupOf(player.server, player), Signets.groupOf(land));
         route.due = Math.max(route.due, Stories.day(player.server) + Route.days(length(player.server, route)));
         land.relation(player.getUUID()).change(5);
         data.setDirty();

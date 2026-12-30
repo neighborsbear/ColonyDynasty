@@ -9,6 +9,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.neighborsbear.colonydynasty.client.ClientViews;
 import com.neighborsbear.colonydynasty.client.FolkRenderer;
 import com.neighborsbear.colonydynasty.client.SettingsScreen;
+import com.neighborsbear.colonydynasty.client.SignetTip;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidModel;
@@ -17,6 +18,8 @@ import net.minecraft.client.renderer.entity.BoatRenderer;
 import net.minecraft.client.renderer.entity.LlamaRenderer;
 import net.minecraft.client.renderer.entity.NoopRenderer;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
+import net.neoforged.neoforge.client.event.RegisterClientTooltipComponentFactoriesEvent;
+import net.neoforged.neoforge.client.event.RegisterColorHandlersEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.extensions.common.IClientItemExtensions;
 import net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsEvent;
@@ -46,6 +49,10 @@ final class ClientEvents {
             }
         }, ModItems.CROWN.get()));
         modBus.addListener((RegisterKeyMappingsEvent event) -> event.register(BOARD));
+        // 인장은 바탕 색과 맨 위 문양 색으로 칠한다
+        modBus.addListener((RegisterColorHandlersEvent.Item event) -> event.register((stack, layer) -> SignetItem.tint(stack, layer), ModItems.signet()));
+        modBus.addListener((RegisterClientTooltipComponentFactoriesEvent event) -> event.register(SignetItem.Tip.class, SignetTip::new));
+        modBus.addListener((RegisterColorHandlersEvent.Item event) -> event.register((stack, layer) -> SealedLetterItem.tint(stack, layer), ModItems.sealedLetter()));
         modBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> {
             event.registerEntityRenderer(ModEntities.TOWNSMAN.get(), FolkRenderer::new);
             event.registerEntityRenderer(ModEntities.SOLDIER.get(), FolkRenderer::new);

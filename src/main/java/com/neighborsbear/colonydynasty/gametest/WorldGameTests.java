@@ -51,6 +51,17 @@ import com.neighborsbear.colonydynasty.core.Residence;
 import com.neighborsbear.colonydynasty.core.Rivalry;
 import com.neighborsbear.colonydynasty.core.Route;
 import com.neighborsbear.colonydynasty.core.Scale;
+import com.neighborsbear.colonydynasty.core.Seal;
+import com.neighborsbear.colonydynasty.world.Seals;
+import com.neighborsbear.colonydynasty.world.Signets;
+import net.minecraft.world.entity.item.ItemEntity;
+import com.neighborsbear.colonydynasty.platform.SignetItem;
+import com.neighborsbear.colonydynasty.platform.StackData;
+import com.neighborsbear.colonydynasty.platform.SealedLetterItem;
+import com.neighborsbear.colonydynasty.platform.TreatyItem;
+import com.neighborsbear.colonydynasty.world.Treaties;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.world.item.Items;
 import com.neighborsbear.colonydynasty.core.Secret;
 import com.neighborsbear.colonydynasty.core.Voyage;
 import com.neighborsbear.colonydynasty.core.Wanderer;
@@ -141,6 +152,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import java.lang.reflect.Method;
 import java.util.List;
+import java.util.ArrayList;
 import java.util.Random;
 import java.util.UUID;
 import java.util.function.Predicate;
@@ -154,14 +166,22 @@ public class WorldGameTests {
     private static final String EMPTY = DynastyGameTests.EMPTY;
 
     /** 왕국 화면의 버튼을 누른다. */
+    private static int contracts(ServerPlayer player) {
+        return player.getInventory().items.stream().filter(stack -> stack.is(ModItems.CONTRACT.get())).mapToInt(ItemStack::getCount).sum();
+    }
+
     private static void press(Scene s, String tab, String id, String act, String text) {
+        pressAs(s.player(), tab, id, act, text);
+    }
+
+    private static void pressAs(ServerPlayer player, String tab, String id, String act, String text) {
         CompoundTag tag = new CompoundTag();
         tag.putString("type", "board");
         tag.putString("tab", tab);
         tag.putString("id", id);
         tag.putString("act", act);
         tag.putString("text", text);
-        Views.receive(s.player(), tag);
+        Views.receive(player, tag);
     }
 
     private static Land land(Scene s, int dx, Scale scale) {
@@ -182,6 +202,9 @@ public class WorldGameTests {
     private static void done(Scene s) {
         WorldData data = world(s);
         data.lands.clear();
+        data.treaties.clear();
+        data.papers.clear();
+        data.proposals.clear();
         data.nations.clear();
         data.homes.clear();
         data.lodgers.clear();
@@ -198,6 +221,7 @@ public class WorldGameTests {
         data.goodsOff.clear();
         data.hiding.clear();
         data.stalls.clear();
+        data.seals.clear();
         Nations.clear();
         s.done();
     }
@@ -1006,7 +1030,14 @@ public class WorldGameTests {
         if (Wharf.site(20, 20, (x, z) -> x >= 44 ? Wharf.WATER : 60, p -> false, 60) == null) {
             helper.fail("A sandy beach at the sea level was not accepted as land");
         }
-        // 잔교: 열두 줄은 너비 5, 끝 네 줄은 너비 9
+        // 비스듬한 해안에도 선다. 땅의 높이를 4칸마다 재는 지형 생성에서도 같다
+        for (int sign = -1; sign <= 1; sign += 2) {
+            int way = sign;
+            if (Wharf.site(20, 20, (x, z) -> way * ((x & ~3) + (z & ~3) - 40) >= 44 ? Wharf.WATER : 62, p -> false, 60) == null) {
+                helper.fail("A slanted shore has no wharf");
+            }
+        }
+        // 잔교: 열여섯 줄은 너비 5, 끝 네 줄은 너비 9
         int cells = 0;
         for (int along = -1; along <= Wharf.PIER; along++) {
             for (int side = -5; side <= 5; side++) {
@@ -1015,7 +1046,7 @@ public class WorldGameTests {
                 }
             }
         }
-        if (cells != 12 * 5 + 4 * 9) {
+        if (cells != 16 * 5 + 4 * 9) {
             helper.fail("The pier has " + cells + " cells");
         }
         if (Folk.of(Folk.BERTH) != Folk.SHIPWRIGHT) {
@@ -1092,8 +1123,8 @@ public class WorldGameTests {
                 stairs++;
             }
         }
-        // 앞 세 줄은 계단이라 칸마다 하나씩 15개, 나머지 널빤지는 96 - 15 = 81개다
-        if (stairs != 15 || planks != 81) {
+        // 앞 세 줄은 계단이라 칸마다 하나씩 15개, 나머지 널빤지는 116 - 15 = 101개다
+        if (stairs != 15 || planks != 101) {
             helper.fail("The pier has " + planks + " planks and " + stairs + " stairs");
         }
         helper.succeed();
@@ -1416,18 +1447,56 @@ public class WorldGameTests {
         settle(s, rival);
         s.ok(PlayerService.found(rival, "Tiger", true, false));
         Person theirs = s.data().played(rival.getUUID());
-        press(s, "world", "player:" + rival.getUUID(), "marry", "");
+        // 청혼만으로는 혼인하지 않는다. 저장해도 남고, 거절하면 없어지며, 청혼한 사람이 대신 받아들일 수 없다
+        String tiger = "player:" + rival.getUUID();
+        String lion = "player:" + s.player().getUUID();
+        // 청혼하려면 계약서가 있어야 한다. 신청하면 신청한 쪽의 계약서가 맡겨지고, 거절하면 돌아온다
+        press(s, "world", tiger, "wed_ask", "");
+        s.check(world(s).proposals.isEmpty(), "Proposed without a contract");
+        for (int i = 0; i < 3; i++) {
+            s.player().getInventory().add(new ItemStack(ModItems.CONTRACT.get()));
+        }
+        press(s, "world", tiger, "wed_ask", "");
+        s.check(contracts(s.player()) == 2, "The proposal did not take a contract");
+        press(s, "world", tiger, "wed_accept", "");
+        s.check(mine.spouses.isEmpty() && theirs.spouses.isEmpty(), "Married without an answer");
+        s.check(WorldData.load(world(s).save(new CompoundTag(), s.level().registryAccess()), s.level().registryAccess()).proposals.equals(world(s).proposals) && world(s).proposals.size() == 1, "The proposal was not saved");
+        pressAs(rival, "world", lion, "wed_refuse", "");
+        s.check(world(s).proposals.isEmpty() && mine.spouses.isEmpty(), "The refusal did not end the proposal");
+        // 시험용 플레이어는 접속자 목록에 없으므로 다음 정기 처리 때 돌려받는다
+        Signets.tickPlayer(s.level().getServer(), s.player());
+        s.check(contracts(s.player()) == 3, "The refusal did not return the contract");
+        press(s, "world", tiger, "wed_ask", "");
+        press(s, "world", tiger, "wed_withdraw", "");
+        Signets.tickPlayer(s.level().getServer(), s.player());
+        s.check(world(s).proposals.isEmpty() && contracts(s.player()) == 3, "Taking the proposal back did not return the contract");
+        // 상대가 죽으면 청혼이 거두어지고 계약서가 돌아온다
+        press(s, "world", tiger, "wed_ask", "");
+        theirs.alive = false;
+        Signets.tickPlayer(s.level().getServer(), s.player());
+        theirs.alive = true;
+        s.check(world(s).proposals.isEmpty() && contracts(s.player()) == 3, "A dead proposal kept the contract");
+        press(s, "world", tiger, "wed_ask", "");
+        // 답하는 사이에 아이가 되었으면 받아들일 수 없다
+        theirs.adult = false;
+        pressAs(rival, "world", lion, "wed_accept", "");
+        s.check(mine.spouses.isEmpty(), "A child accepted a proposal");
+        theirs.adult = true;
+        pressAs(rival, "world", lion, "wed_accept", "");
         s.check(mine.spouses.contains(theirs.id) && theirs.spouses.contains(mine.id), "Players did not marry");
+        Signets.tickPlayer(s.level().getServer(), s.player());
+        s.check(contracts(s.player()) == 2, "The marriage did not use up the contract");
         // 중혼: 배우자가 있어도 다른 플레이어와 또 혼인한다
         FakePlayer third = FakePlayerFactory.get(s.level(), new GameProfile(UUID.randomUUID(), "Lynx"));
         settle(s, third);
         s.ok(PlayerService.found(third, "Lynx", false, false));
         Person fourth = s.data().played(third.getUUID());
-        press(s, "world", "player:" + third.getUUID(), "marry", "");
+        press(s, "world", "player:" + third.getUUID(), "wed_ask", "");
+        pressAs(third, "world", lion, "wed_accept", "");
         s.check(mine.spouses.contains(fourth.id) && mine.spouses.size() == 2, "A second marriage was refused");
         // 같은 사람과는 다시 혼인하지 않는다
-        press(s, "world", "player:" + rival.getUUID(), "marry", "");
-        s.check(mine.spouses.size() == 2 && theirs.spouses.size() == 1, "Married the same spouse twice");
+        press(s, "world", tiger, "wed_ask", "");
+        s.check(world(s).proposals.isEmpty() && mine.spouses.size() == 2 && theirs.spouses.size() == 1, "Married the same spouse twice");
         // 손님을 내보내 다른 시험에 역할이 남지 않게 한다
         s.ok(Realm.act(s.player(), s.colony(), rival.getUUID(), RealmDeed.BANISH));
         s.ok(Realm.act(s.player(), s.colony(), third.getUUID(), RealmDeed.BANISH));
@@ -1586,6 +1655,387 @@ public class WorldGameTests {
         s.check(Households.act(s.player(), land, null, child, Deed.PROPOSE.key()) == null && kid.partner == null, "A child married");
         s.check(Households.act(s.player(), land, null, child, Deed.CHILD.key()) == null && data.pregnancies.size() == pregnancies, "A child became pregnant");
         s.check(Households.act(s.player(), land, null, child, Deed.KISS.key()) == null, "A child was kissed");
+        done(s);
+    }
+
+    /** 수장은 인장을 꾸민다. 저장하고 다시 읽어도 같다. */
+    @GameTest(template = EMPTY, batch = "worldSignet")
+    public static void rulerDecoratesTheSignet(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        MinecraftServer server = s.level().getServer();
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        String key = Signets.groupOf(s.colony());
+        s.check(Signets.isHead(server, s.player(), key), "The founder is not the ruler of the colony");
+        Seal wild = Signets.seal(server, key);
+        s.check(wild.equals(Signets.seal(server, key)) && !wild.layers().isEmpty(), "The default seal changes");
+
+        Seal mine = new Seal(3, List.of(new Seal.Layer("tower", 14), new Seal.Layer("border", 0)));
+        CompoundTag tag = new CompoundTag();
+        tag.putString("type", "seal_save");
+        tag.putString("key", key);
+        tag.put("seal", Seals.write(mine, new CompoundTag()));
+        Views.receive(s.player(), tag);
+        s.check(Signets.seal(server, key).equals(mine), "The ruler's seal was not saved");
+
+        WorldData copy = WorldData.load(world(s).save(new CompoundTag(), s.level().registryAccess()), s.level().registryAccess());
+        s.check(copy.seals.get(key).seal.equals(mine), "The seal did not survive a save");
+        done(s);
+    }
+
+    /** 수장이 아닌 사람의 저장은 무시된다. */
+    @GameTest(template = EMPTY, batch = "worldSignet")
+    public static void strangerCannotChangeTheSignet(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        MinecraftServer server = s.level().getServer();
+        Land land = land(s, 900, Scale.TOWN);
+        land.owner = UUID.randomUUID();
+        String key = Signets.groupOf(land);
+        Seal before = Signets.seal(server, key);
+        s.check(!Signets.isHead(server, s.player(), key), "A stranger is the ruler");
+
+        CompoundTag tag = new CompoundTag();
+        tag.putString("type", "seal_save");
+        tag.putString("key", key);
+        tag.put("seal", Seals.write(new Seal(14, List.of(new Seal.Layer("cross", 0))), new CompoundTag()));
+        Views.receive(s.player(), tag);
+        s.check(Signets.seal(server, key).equals(before), "A stranger changed the seal");
+        done(s);
+    }
+
+    /** 꾸미지 않은 집단의 기본 무늬는 늘 같고, 저장하고 다시 읽어도 같다. */
+    @GameTest(template = EMPTY, batch = "worldSignet")
+    public static void defaultSealIsAlwaysTheSame(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        MinecraftServer server = s.level().getServer();
+        Land land = land(s, 900, Scale.TOWN);
+        String key = Signets.groupOf(land);
+        Seal first = Signets.seal(server, key);
+        s.check(first.equals(Seal.wild(land.seed)), "The default seal is not the one from the seed");
+        WorldData copy = WorldData.load(world(s).save(new CompoundTag(), s.level().registryAccess()), s.level().registryAccess());
+        s.check(copy.seals.get(key) == null || copy.seals.get(key).seal == null, "The default seal was written as decorated");
+        s.check(Seal.wild(land.seed).equals(first), "The default seal changed after a reload");
+        done(s);
+    }
+
+    /** 이웃이 정착지로 바뀌어도 무늬는 그대로다. 기본 무늬였어도 굳혀서 옮긴다. */
+    @GameTest(template = EMPTY, batch = "worldSignet")
+    public static void sealFollowsAGrownNeighbor(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        MinecraftServer server = s.level().getServer();
+        UUID me = s.player().getUUID();
+        BlockPos at = s.player().blockPosition();
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        Land land = land(s, 10, Scale.TOWN);
+        land.owner = me;
+        land.people = 20;
+        Land.Plot hall = new Land.Plot("hall", at.getX() + 3, at.getY() - 1, at.getZ() + 3, 11, 11, 1);
+        hall.level = 1;
+        land.plots.add(hall);
+        String name = land.name;
+        Lands.meet(server, land, 0);
+        Seal before = Signets.seal(server, Signets.groupOf(land));
+
+        press(s, "world", land.id.toString(), "colonize", "");
+        IColony made = IColonyManager.getInstance().getColonies(s.level()).stream().filter(c -> c.getName().equals(name)).findFirst().orElse(null);
+        s.check(made != null, "No colony was made");
+        s.check(Signets.seal(server, Signets.groupOf(made)).equals(before), "The seal changed when the neighbor became a colony");
+        IColonyManager.getInstance().deleteColonyByWorld(made.getID(), false, s.level());
+        done(s);
+    }
+
+    /** 수장은 정착지의 인장을 한 개만 받는다. 두 번 살펴도 늘지 않는다. */
+    @GameTest(template = EMPTY, batch = "worldSignet")
+    public static void rulerGetsOneSignet(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        MinecraftServer server = s.level().getServer();
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        String key = Signets.groupOf(s.colony());
+        for (int i = 0; i < 2; i++) {
+            Signets.sync(server);
+            Signets.tickPlayer(server, s.player());
+        }
+        s.check(signetsOf(s.player(), key).size() == 1, "The ruler did not get exactly one signet");
+        done(s);
+    }
+
+    /** 다시 새기면 앞의 인장은 지난 인장이 되고, 새 인장은 지난 것이 아니다. */
+    @GameTest(template = EMPTY, batch = "worldSignet")
+    public static void reengravingMakesTheOldSignetPast(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        MinecraftServer server = s.level().getServer();
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        String key = Signets.groupOf(s.colony());
+        Signets.sync(server);
+        Signets.tickPlayer(server, s.player());
+        ItemStack old = signetsOf(s.player(), key).get(0);
+        s.check(Signets.reengrave(s.player(), key) != null, "The ruler could not engrave again");
+        List<ItemStack> all = signetsOf(s.player(), key);
+        s.check(all.size() == 2, "Engraving again did not give a second signet");
+        s.check(SignetItem.read(old).past(), "The old signet is not past");
+        ItemStack fresh = all.get(0) == old ? all.get(1) : all.get(0);
+        s.check(!SignetItem.read(fresh).past(), "The new signet is marked past");
+        done(s);
+    }
+
+    /** 수장이 바뀌면 앞의 인장은 지난 인장이 되고, 새 수장이 새 인장을 받는다. */
+    @GameTest(template = EMPTY, batch = "worldSignet")
+    public static void rulerChangeMakesTheOldSignetPast(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        MinecraftServer server = s.level().getServer();
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        String key = Signets.groupOf(s.colony());
+        Signets.sync(server);
+        Signets.tickPlayer(server, s.player());
+        ItemStack old = signetsOf(s.player(), key).get(0);
+        // 다른 사람이 가진 것처럼 바꾼 뒤 살펴보면 수장이 다시 가진 것으로 기록된다
+        WorldData.get(server).seals.get(key).holder = UUID.randomUUID();
+        Signets.sync(server);
+        Signets.tickPlayer(server, s.player());
+        s.check(SignetItem.read(old).past(), "The old signet is not past after the ruler changed");
+        s.check(signetsOf(s.player(), key).size() == 2, "The new ruler did not get a new signet");
+        done(s);
+    }
+
+    /** 무늬를 바꾸면 가진 인장의 무늬도 바뀐다. */
+    @GameTest(template = EMPTY, batch = "worldSignet")
+    public static void decoratingChangesTheHeldSignet(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        MinecraftServer server = s.level().getServer();
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        String key = Signets.groupOf(s.colony());
+        Signets.sync(server);
+        Signets.tickPlayer(server, s.player());
+        Seal mine = new Seal(5, List.of(new Seal.Layer("tower", 14)));
+        CompoundTag tag = new CompoundTag();
+        tag.putString("type", "seal_save");
+        tag.putString("key", key);
+        tag.put("seal", Seals.write(mine, new CompoundTag()));
+        Views.receive(s.player(), tag);
+        s.check(SignetItem.read(signetsOf(s.player(), key).get(0)).seal().equals(mine), "The held signet kept the old seal");
+        done(s);
+    }
+
+    /** 죽으면 지금의 인장은 떨어지지 않고, 되살아나면 한 개만 돌아온다. */
+    @GameTest(template = EMPTY, batch = "worldSignet")
+    public static void deathKeepsOneSignet(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        MinecraftServer server = s.level().getServer();
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        String key = Signets.groupOf(s.colony());
+        Signets.sync(server);
+        Signets.tickPlayer(server, s.player());
+        ItemStack stack = signetsOf(s.player(), key).get(0).copy();
+        s.player().getInventory().items.replaceAll(x -> ItemStack.EMPTY);
+        List<ItemEntity> drops = new ArrayList<>();
+        drops.add(new ItemEntity(s.level(), s.center().getX(), s.center().getY(), s.center().getZ(), stack));
+        Signets.keepForDeath(s.player(), drops);
+        s.check(drops.isEmpty(), "The signet fell on the ground when the ruler died");
+        Signets.returnAfterDeath(s.player());
+        s.check(signetsOf(s.player(), key).size() == 1, "The ruler did not get exactly one signet back");
+        done(s);
+    }
+
+    private static List<ItemStack> signetsOf(ServerPlayer player, String key) {
+        List<ItemStack> found = new ArrayList<>();
+        for (ItemStack stack : player.getInventory().items) {
+            if (SignetItem.is(stack) && SignetItem.read(stack).key().equals(key)) {
+                found.add(stack);
+            }
+        }
+        return found;
+    }
+
+    /** 조약을 맺으면 받는 사람의 조약서에 두 집단의 무늬가 있다. */
+    @GameTest(template = EMPTY, batch = "worldTreaty")
+    public static void treatyShowsBothSeals(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        MinecraftServer server = s.level().getServer();
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        Land land = land(s, 10, Scale.TOWN);
+        String keyA = Signets.groupOf(s.colony());
+        String keyB = Signets.groupOf(land);
+        Treaties.sign(server, Treaties.Kind.PEACE, keyA, keyB);
+        // 시험용 플레이어는 접속자 목록에 없어 조약서가 남았다가 건네진다
+        Signets.tickPlayer(server, s.player());
+        List<ItemStack> papers = treatiesOf(s.player());
+        s.check(papers.size() == 1, "The treaty was not given once");
+        TreatyItem.Data data = TreatyItem.read(papers.get(0));
+        s.check(data.sealA().equals(Signets.seal(server, keyA)) && data.sealB().equals(Signets.seal(server, keyB)), "The treaty lost a seal");
+        done(s);
+    }
+
+    /** 깨진 조약은 조약서에 깨진 것으로 적힌다. */
+    @GameTest(template = EMPTY, batch = "worldTreaty")
+    public static void brokenTreatyIsMarked(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        MinecraftServer server = s.level().getServer();
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        Land land = land(s, 10, Scale.TOWN);
+        String keyA = Signets.groupOf(s.colony());
+        String keyB = Signets.groupOf(land);
+        Treaties.sign(server, Treaties.Kind.PEACE, keyA, keyB);
+        // 시험용 플레이어는 접속자 목록에 없어 조약서가 남았다가 건네진다
+        Signets.tickPlayer(server, s.player());
+        ItemStack paper = treatiesOf(s.player()).get(0);
+        s.check(!TreatyItem.read(paper).broken(), "A living treaty is marked broken");
+        Treaties.breakOff(server, Treaties.Kind.PEACE, keyA, keyB);
+        Treaties.refresh(server, s.player());
+        s.check(TreatyItem.read(paper).broken(), "The broken treaty is not marked");
+        done(s);
+    }
+
+    /** 무늬를 바꿔도 앞선 조약서의 무늬는 그대로다. */
+    @GameTest(template = EMPTY, batch = "worldTreaty")
+    public static void decorationKeepsTheOldTreatySeal(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        MinecraftServer server = s.level().getServer();
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        Land land = land(s, 10, Scale.TOWN);
+        String keyA = Signets.groupOf(s.colony());
+        String keyB = Signets.groupOf(land);
+        Treaties.sign(server, Treaties.Kind.PEACE, keyA, keyB);
+        // 시험용 플레이어는 접속자 목록에 없어 조약서가 남았다가 건네진다
+        Signets.tickPlayer(server, s.player());
+        Seal before = TreatyItem.read(treatiesOf(s.player()).get(0)).sealA();
+        Seal mine = new Seal(9, List.of(new Seal.Layer("tower", 0)));
+        CompoundTag tag = new CompoundTag();
+        tag.putString("type", "seal_save");
+        tag.putString("key", keyA);
+        tag.put("seal", Seals.write(mine, new CompoundTag()));
+        Views.receive(s.player(), tag);
+        s.check(Signets.seal(server, keyA).equals(mine), "The seal was not decorated");
+        s.check(TreatyItem.read(treatiesOf(s.player()).get(0)).sealA().equals(before), "The old treaty changed with the seal");
+        done(s);
+    }
+
+    /** 봉한 편지는 책의 내용을 잃지 않고, 책은 편지 한 장이 된다. */
+    @GameTest(template = EMPTY, batch = "worldTreaty")
+    public static void sealedLetterKeepsTheBook(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        MinecraftServer server = s.level().getServer();
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        String key = Signets.groupOf(s.colony());
+        Signets.sync(server);
+        Signets.tickPlayer(server, s.player());
+        ItemStack signet = signetsOf(s.player(), key).get(0);
+        ItemStack book = writtenBook();
+        s.check(SealedLetterItem.seal(s.player(), signet, book) == null, "A current signet did not seal the letter");
+        s.check(book.isEmpty(), "The book was not used up");
+        ItemStack letter = null;
+        for (ItemStack stack : s.player().getInventory().items) {
+            if (SealedLetterItem.is(stack)) {
+                letter = stack;
+            }
+        }
+        s.check(letter != null, "No sealed letter was given");
+        ItemStack inside = SealedLetterItem.book(letter, s.level().registryAccess());
+        s.check("Dear neighbor".equals(StackData.getText(inside, "title")), "The letter lost the book");
+        done(s);
+    }
+
+    /** 지난 인장으로는 봉하지 못하고, 책도 줄지 않는다. */
+    @GameTest(template = EMPTY, batch = "worldTreaty")
+    public static void pastSignetCannotSeal(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        MinecraftServer server = s.level().getServer();
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        String key = Signets.groupOf(s.colony());
+        Signets.sync(server);
+        Signets.tickPlayer(server, s.player());
+        ItemStack old = signetsOf(s.player(), key).get(0);
+        s.check(Signets.reengrave(s.player(), key) != null, "The ruler could not engrave again");
+        ItemStack book = writtenBook();
+        s.check(SealedLetterItem.seal(s.player(), old, book) != null, "A past signet sealed a letter");
+        s.check(book.getCount() == 1, "The book was used up by a past signet");
+        done(s);
+    }
+
+    /** 정보 묶음에는 사람이 속한 집단의 무늬가 있다. */
+    @GameTest(template = EMPTY, batch = "worldTreaty")
+    public static void infoCarriesTheRealmSeal(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        MinecraftServer server = s.level().getServer();
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        Person person = DynastyData.get(server).played(s.player().getUUID());
+        ListTag seals = Signets.seals(server, person);
+        s.check(seals.size() == 1, "The person's info has no realm seal");
+        s.check(seals.getCompound(0).getString("key").equals(Signets.groupOf(person)), "The first seal is not the person's realm");
+        done(s);
+    }
+
+    private static List<ItemStack> treatiesOf(ServerPlayer player) {
+        List<ItemStack> found = new ArrayList<>();
+        for (ItemStack stack : player.getInventory().items) {
+            if (TreatyItem.is(stack)) {
+                found.add(stack);
+            }
+        }
+        return found;
+    }
+
+    private static ItemStack writtenBook() {
+        ItemStack book = new ItemStack(Items.WRITTEN_BOOK);
+        StackData.setText(book, "title", "Dear neighbor");
+        StackData.setText(book, "author", "Lion");
+        book.setCount(1);
+        return book;
+    }
+
+    /** 접속하지 않은 수장의 조약서는 남았다가 접속할 때 건네진다. */
+    @GameTest(template = EMPTY, batch = "worldTreaty")
+    public static void papersWaitForTheHead(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        MinecraftServer server = s.level().getServer();
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        Land land = land(s, 10, Scale.TOWN);
+        ItemStack paper = TreatyItem.make(server, UUID.randomUUID(), Treaties.Kind.PEACE, Signets.groupOf(s.colony()), Signets.groupOf(land));
+        Person person = DynastyData.get(server).played(s.player().getUUID());
+        world(s).papers.add(new WorldData.DuePaper(person.id, StackData.save(s.level().registryAccess(), paper)));
+        Signets.tickPlayer(server, s.player());
+        s.check(treatiesOf(s.player()).size() == 1, "The waiting treaty was not given on login");
+        s.check(world(s).papers.isEmpty(), "The paper stayed after it was given");
+        done(s);
+    }
+
+    /** 열쇠가 null이면 조약도, 깨짐도 없고 오류도 없다. */
+    @GameTest(template = EMPTY, batch = "worldTreaty")
+    public static void nullKeysDoNothing(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        MinecraftServer server = s.level().getServer();
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        int before = world(s).treaties.size();
+        Treaties.sign(server, Treaties.Kind.PEACE, null, Signets.groupOf(s.colony()));
+        Treaties.sign(server, Treaties.Kind.PEACE, null, null);
+        Treaties.breakOff(server, Treaties.Kind.PEACE, null, null);
+        s.check(world(s).treaties.size() == before, "A null key made or broke a treaty");
+        done(s);
+    }
+
+    /** 이름을 올린 모험가의 인장 목록은 정착지 다음에 길드가 온다. */
+    @GameTest(template = EMPTY, batch = "worldTreaty")
+    public static void adventurerSealEndsWithTheGuild(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        MinecraftServer server = s.level().getServer();
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        world(s).adventurers.computeIfAbsent(s.player().getUUID(), k -> new Adventurer()).since = 0;
+        ListTag seals = Signets.seals(server, DynastyData.get(server).played(s.player().getUUID()));
+        s.check(seals.size() == 2 && seals.getCompound(1).getString("key").equals(Signets.GUILD), "The guild seal did not come last");
+        done(s);
+    }
+
+    /** 조약과 건넬 몫은 저장하고 다시 불러와도 남는다. */
+    @GameTest(template = EMPTY, batch = "worldTreaty")
+    public static void treatiesAndPapersSurviveASave(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        MinecraftServer server = s.level().getServer();
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        Land land = land(s, 10, Scale.TOWN);
+        Treaties.sign(server, Treaties.Kind.TRADE, Signets.groupOf(s.colony()), Signets.groupOf(land));
+        ItemStack paper = TreatyItem.make(server, UUID.randomUUID(), Treaties.Kind.MARRIAGE, Signets.groupOf(s.colony()), Signets.groupOf(land));
+        world(s).papers.add(new WorldData.DuePaper(UUID.randomUUID(), StackData.save(s.level().registryAccess(), paper)));
+        WorldData copy = WorldData.load(world(s).save(new CompoundTag(), s.level().registryAccess()), s.level().registryAccess());
+        s.check(copy.treaties.equals(world(s).treaties) && !copy.treaties.isEmpty(), "The living treaties did not survive a save");
+        s.check(copy.papers.equals(world(s).papers) && !copy.papers.isEmpty(), "The waiting papers did not survive a save");
         done(s);
     }
 }

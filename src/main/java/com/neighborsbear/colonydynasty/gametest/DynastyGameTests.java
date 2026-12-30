@@ -129,6 +129,8 @@ public class DynastyGameTests {
 
         void check(boolean condition, String message) {
             if (!condition) {
+                // 정착지가 남으면 뒤의 시험이 모두 실패한다
+                IColonyManager.getInstance().deleteColonyByWorld(colony.getID(), false, level);
                 helper.fail(message);
             }
         }
@@ -168,6 +170,11 @@ public class DynastyGameTests {
         String name = "Tester" + players++;
         FakePlayer player = FakePlayerFactory.get(level, new GameProfile(UUID.nameUUIDFromBytes(name.getBytes()), name));
         player.setPos(center.getX(), center.getY(), center.getZ());
+        // 시간이 다 되어 실패한 앞의 시험은 정착지를 치우지 못한다
+        IColony left = IColonyManager.getInstance().getColonyByPosFromWorld(level, center);
+        if (left != null) {
+            IColonyManager.getInstance().deleteColonyByWorld(left.getID(), false, level);
+        }
         IColony colony = IColonyManager.getInstance().createColony(level, center, player, "Testville", "Medieval Oak");
         if (colony == null) {
             helper.fail("Colony was not created");
@@ -1327,6 +1334,8 @@ public class DynastyGameTests {
 
         // 저장했다가 읽어도 같다
         heir.gain(Trait.STEADFAST);
+        // 타고난 특성이면 버릇으로 쌓이지 않는다
+        heir.lose(Trait.HONEST);
         heir.live(Trait.HONEST, 0.4);
         DynastyData copy = DynastyData.load(s.data.save(new CompoundTag(), s.level.registryAccess()), s.level.registryAccess());
         Person read = copy.state.person(heir.id);
@@ -1371,6 +1380,23 @@ public class DynastyGameTests {
             s.check(!Looks.traits(s.data, person).contains(Trait.INFERTILE), "The new life is infertile");
             s.check(!child || !person.adult, "A child became an adult at once");
         }
+        s.done();
+    }
+
+    /** MCA의 첫 화면에서 적은 이름이 사람의 이름이 된다. 빈 이름으로 외형을 입혀도 그 이름은 남는다. 끝나면 정착지를 지운다. */
+    @GameTest(template = EMPTY, timeoutTicks = 200, batch = "mcaNameIsTheirName")
+    public static void mcaNameIsTheirName(GameTestHelper helper) {
+        Scene s = scene(helper);
+        s.ok(PlayerService.found(s.player, "Wren", false, true));
+        Person me = s.data.played(s.player.getUUID());
+        CompoundTag look = McaBridge.newLook(s.level, false, null, null);
+        look.putString("CustomName", "\"Ruth\"");
+        McaBridge.wear(s.player, look, 1);
+        s.check(McaBridge.playerName(s.player).equals("Ruth"), "The chosen MCA name is not the player's name");
+        McaBridge.wear(s.player, McaBridge.newLook(s.level, false, null, null), 1);
+        s.check(McaBridge.playerName(s.player).equals("Ruth"), "Wearing a look without a name erased the chosen name");
+        PlayerService.showLook(s.player);
+        s.check(me.name.equals("Ruth"), "The person kept the old name: " + me.name);
         s.done();
     }
 

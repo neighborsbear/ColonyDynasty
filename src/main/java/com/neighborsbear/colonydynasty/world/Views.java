@@ -58,6 +58,16 @@ public final class Views {
         }
         switch (tag.getString("type")) {
             case "look" -> sendLook(player, tag.getInt("entity"), tag.getInt("revision"));
+            case "citizen_seal" -> {
+                ICitizenData citizen = citizen(player, tag);
+                if (citizen != null) {
+                    CompoundTag out = message("citizen_seals");
+                    out.putInt("colony", tag.getInt("colony"));
+                    out.putInt("citizen", citizen.getId());
+                    out.put("seals", Signets.seals(player.server, Citizens.person(DynastyData.get(player.server), citizen)));
+                    Net.toPlayer(player, out);
+                }
+            }
             case "citizen" -> {
                 ICitizenData citizen = citizen(player, tag);
                 if (citizen != null) {
@@ -108,6 +118,7 @@ public final class Views {
             case "mortal" -> player.sendSystemMessage(PlayerService.setMortal(player, tag.getBoolean("mortal")).message());
             case "settings" -> Settings.send(player);
             case "settings_save" -> Settings.save(player, tag);
+            case "seal_save" -> Signets.save(player, tag);
             default -> {
             }
         }
@@ -129,9 +140,17 @@ public final class Views {
     /** 클라이언트가 가진 외형(revision)과 다르면 새 외형을 보낸다. */
     private static void sendLook(ServerPlayer player, int id, int revision) {
         Entity entity = player.level().getEntity(id);
-        if (entity == null || entity.distanceToSqr(player) > LOOK_RANGE * LOOK_RANGE) {
-            return;
+        if (entity != null && entity.distanceToSqr(player) <= LOOK_RANGE * LOOK_RANGE) {
+            sendLook(player, entity, revision);
         }
+    }
+
+    /** 시민이나 이웃 사람이 플레이어에게 보이기 시작할 때 외형을 보낸다. */
+    public static void showLook(ServerPlayer player, Entity entity) {
+        sendLook(player, entity, 0);
+    }
+
+    private static void sendLook(ServerPlayer player, Entity entity, int revision) {
         CompoundTag look = entity instanceof Townsman townsman && (townsman.land != null || townsman.guise != null) ? Villages.look(player.serverLevel(), townsman)
                 : entity instanceof AbstractEntityCitizen citizen && citizen.getCitizenData() != null ? Looks.of(DynastyData.get(player.server), player.serverLevel(), citizen.getCitizenData()) : null;
         if (look == null) {
@@ -139,7 +158,7 @@ public final class Views {
         }
         if (look.hashCode() != revision) {
             CompoundTag tag = message("look");
-            tag.putInt("entity", id);
+            tag.putInt("entity", entity.getId());
             tag.putInt("revision", look.hashCode());
             tag.put("look", look);
             Net.toPlayer(player, tag);
@@ -156,6 +175,7 @@ public final class Views {
         tag.putInt("colony", citizen.getColony().getID());
         tag.putInt("citizen", citizen.getId());
         tag.putString("name", person.name);
+        tag.put("seals", Signets.seals(player.server, person));
         tag.putBoolean("child", citizen.isChild());
         tag.putInt("opinion", bond.opinion);
         tag.put("look", Looks.of(data, player.serverLevel(), citizen));
@@ -226,7 +246,7 @@ public final class Views {
         Net.toPlayer(player, courtView(player, colony, house, choice, good));
     }
 
-    /** 사건 화면의 글을 만든다. 보내는 것은 호출한 쪽이 한다. shrink는 당사자의 가족 몫에 방패를 곱한 값이다. */
+    /** 사건 화면의 글을 만든다. 보내는 것은 호출한 쪽이 한다. shield와 shrink는 위신이 깎일 때 카리스마와 가족 몫이 막아 주는 몫이다. */
     static CompoundTag courtView(ServerPlayer player, IColony colony, House house, int choice, boolean good) {
         DynastyData data = DynastyData.get(player.server);
         Court court = house.court;
@@ -237,6 +257,7 @@ public final class Views {
         tag.putString("house", house.name);
         tag.putString("left", String.format(Locale.ROOT, "%.1f", house.courtTicks / (double) Life.DAY));
         tag.putInt("gold", CourtService.gold(player));
+        tag.put("seals", Signets.viewList(player.server, Signets.COLONY + house.colony));
         if (choice >= 0) {
             tag.putInt("choice", choice);
             tag.putBoolean("good", good);
@@ -252,7 +273,9 @@ public final class Views {
             people.add(entry);
         }
         tag.put("people", people);
-        tag.putDouble("shrink", CourtService.courtShrink(data, house));
+        double[] shrink = CourtService.courtShrink(data, house);
+        tag.putDouble("shield", shrink[0]);
+        tag.putDouble("shrink", shrink[1]);
         return tag;
     }
 
@@ -279,6 +302,7 @@ public final class Views {
         DynastyState state = data.state;
         CompoundTag tag = message("tree");
         tag.putUUID("center", center.id);
+        tag.put("seals", Signets.seals(player.server, center));
         House house = state.house(center.house);
         if (house != null) {
             IColony colony = Citizens.byKey(house.colony);

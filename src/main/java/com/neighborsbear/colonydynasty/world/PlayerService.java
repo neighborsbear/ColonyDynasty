@@ -76,7 +76,7 @@ public final class PlayerService {
         }
         if (person == null) {
             UUID id = UUID.randomUUID();
-            person = data.state.addWild(id, player.getGameProfile().getName(), female, true,
+            person = data.state.addWild(id, McaBridge.playerName(player), female, true,
                     Heredity.wild(new Random(), ModConfig.playerMean()));
             Role role = new Role();
             role.person = id;
@@ -140,13 +140,13 @@ public final class PlayerService {
     /** 이야기에 적을 이름. */
     static String nameOf(ServerPlayer player) {
         String name = displayName(player);
-        return name == null ? player.getGameProfile().getName() : name;
+        return name == null ? McaBridge.playerName(player) : name;
     }
 
     /** 이어받은 사람의 이름. 자기 이름 그대로면 null. */
     public static String displayName(ServerPlayer player) {
         Person person = DynastyData.get(player.server).played(player.getUUID());
-        return person == null || person.name.equals(player.getGameProfile().getName()) ? null : person.name;
+        return person == null || person.name.equals(McaBridge.playerName(player)) ? null : person.name;
     }
 
     // ---- 플레이어의 죽음 ----
@@ -195,7 +195,7 @@ public final class PlayerService {
             DynastyService.meetAll(data, colony);
         }
         UUID relativeId = UUID.randomUUID();
-        String relativeName = player.getGameProfile().getName() + (house == null ? "" : " " + house.name);
+        String relativeName = McaBridge.playerName(player) + (house == null ? "" : " " + house.name);
         DynastyState.Succession succession = data.state.passOn(old, next, leads, relativeId, relativeName,
                 Heredity.wild(new Random(), ModConfig.commonerMean()), ModConfig.rules());
         if (succession.allFamily()) {
@@ -349,7 +349,11 @@ public final class PlayerService {
         DynastyData data = DynastyData.get(server);
         Skills.tick(data);
         Lifestyle.tick(data, server);
+        Signets.sync(server);
+        Signets.dress(server);
+        Treaties.check(server);
         for (ServerPlayer player : List.copyOf(server.getPlayerList().getPlayers())) {
+            Signets.tickPlayer(server, player);
             Role role = data.roles.get(player.getUUID());
             Person person = data.played(player.getUUID());
             show(data, player, person);
@@ -472,6 +476,16 @@ public final class PlayerService {
 
     /** 플레이어를 늘 MCA의 모습으로 보이게 하고, 아이면 자란 만큼 작게 보이게 한다. */
     private static void show(DynastyData data, ServerPlayer player, Person person) {
+        // 첫 화면에서 정한 이름이나 고친 이름을 사람의 이름으로 옮긴다. 자기 몸일 때만이다
+        CompoundTag own = McaBridge.playerLook(player);
+        Role role = data.roles.get(player.getUUID());
+        String chosen = McaBridge.chosenName(own);
+        if (person != null && role != null && person.id.equals(role.person) && !chosen.isEmpty() && !chosen.equals(person.name)) {
+            person.name = chosen;
+            person.female = McaBridge.isFemale(player);
+            Looks.adopt(data, player, person);
+            data.setDirty();
+        }
         double grown = person == null ? 1 : grown(person, data.state.now);
         if (McaBridge.shown(player, grown)) {
             return;

@@ -1,5 +1,7 @@
 package com.neighborsbear.colonydynasty.world;
 
+import net.minecraft.world.item.ItemStack;
+import com.neighborsbear.colonydynasty.platform.SealedLetterItem;
 import com.minecolonies.api.sounds.EventType;
 import com.minecolonies.api.sounds.ModSoundEvents;
 import com.minecolonies.api.util.Tuple;
@@ -208,6 +210,11 @@ public class Townsman extends PathfinderMob {
             if (land == null) {
                 serverPlayer.sendSystemMessage(words);
                 speak(EventType.GREETING);
+                return InteractionResult.SUCCESS;
+            }
+            // 우클릭은 아이템보다 사람이 먼저 받으므로, 영주에게 건네는 편지는 여기서 넘긴다
+            ItemStack held = player.getItemInHand(hand);
+            if (SealedLetterItem.is(held) && held.getItem().interactLivingEntity(held, player, this, hand) != InteractionResult.PASS) {
                 return InteractionResult.SUCCESS;
             }
             hold(player);

@@ -11,6 +11,7 @@ import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import com.neighborsbear.colonydynasty.world.Seals;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
@@ -186,13 +187,27 @@ public final class BoardScreen extends BaseScreen {
     // ---- 그리기 ----
 
     @Override
+    protected void drawFront(GuiGraphics g, int mouseX, int mouseY) {
+        super.drawFront(g, mouseX, mouseY);
+        SealBadge.draw(g, font, SealBadge.of(view), sealRight(), top + 8, mouseX, mouseY);
+    }
+
+    /** 위의 인장이 찍히는 오른쪽 끝. 쪽이 여럿이면 "더 보기" 단추의 왼쪽이다. */
+    private int sealRight() {
+        int each = BUTTON_ROWS * 2;
+        int pages = (acts().size() + each - 1) / each;
+        return left + WIDTH - (pages > 1 ? 70 : 8);
+    }
+
+    @Override
     protected void drawBack(GuiGraphics g, int mouseX, int mouseY) {
         pointerX = mouseX;
         pointerY = mouseY;
         Paper.panel(g, left, top, WIDTH, HEIGHT);
         List<Component> header = ClientViews.lines(view, "header");
+        int seal = SealBadge.of(view).isEmpty() ? 0 : SealBadge.width(SealBadge.of(view)) + 8;
         for (int i = 0; i < Math.min(2, header.size()); i++) {
-            g.drawString(font, font.split(header.get(i), WIDTH - 84).get(0), left + 10, top + 8 + i * 12, i == 0 ? Paper.INK : Paper.SOFT_INK, false);
+            g.drawString(font, font.split(header.get(i), WIDTH - 84 - seal).get(0), left + 10, top + 8 + i * 12, i == 0 ? Paper.INK : Paper.SOFT_INK, false);
         }
         if (feed()) {
             feed(g);
@@ -325,8 +340,14 @@ public final class BoardScreen extends BaseScreen {
         g.fill(x, y, x + LIST, y + ROW - 2, chosen ? 0xFFB28019 : hovered ? Paper.INK : Paper.EDGE);
         g.fill(x + 1, y + 1, x + LIST - 1, y + ROW - 3, chosen ? 0xFFF7EDD0 : 0xFFDDCDA4);
         g.fill(x + 4, y + 4, x + 8, y + 8, row.getInt("dot"));
-        g.drawString(font, font.plainSubstrByWidth(label(row), LIST - 22), x + 11, y + 2, Paper.INK, false);
-        List<FormattedCharSequence> sub = font.split(Net.read(row.getString("sub")), LIST - 14);
+        // 이웃이나 다른 왕의 줄에는 오른쪽 끝에 16칸 인장이 있어 글을 그만큼 줄인다
+        ListTag seals = row.getList("seals", Tag.TAG_COMPOUND);
+        boolean sealed = !seals.isEmpty();
+        g.drawString(font, font.plainSubstrByWidth(label(row), sealed ? LIST - 40 : LIST - 22), x + 11, y + 2, Paper.INK, false);
+        List<FormattedCharSequence> sub = font.split(Net.read(row.getString("sub")), sealed ? LIST - 34 : LIST - 14);
+        if (sealed) {
+            SealDraw.draw(g, x + LIST - 18, y + 3, SealBadge.SMALL, Seals.read(seals.getCompound(0).getCompound("seal")));
+        }
         if (!sub.isEmpty()) {
             g.drawString(font, sub.get(0), x + 11, y + 12, Paper.SOFT_INK, false);
         }

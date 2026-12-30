@@ -62,11 +62,11 @@ public final class SettingsScreen extends BaseScreen {
             Net.toServer(ClientViews.message("settings"));
         }
         int sections = 0;
-        for (String section : sections()) {
+        for (String section : draft == null ? List.<String>of() : sections()) {
             int column = sections % COLUMNS;
             int row = sections / COLUMNS;
             addRenderableWidget(Button.builder(Component.translatable("config.colonydynasty.section." + section), button -> minecraft.setScreen(new SettingsPageScreen(this, draft, section, null)))
-                    .bounds(left() + column * (BUTTON + GAP), TOP + row * (20 + GAP), BUTTON, 20).build()).active = draft != null;
+                    .bounds(left() + column * (BUTTON + GAP), TOP + row * (20 + GAP), BUTTON, 20).build());
             sections++;
         }
         int x = width / 2 - (mine == null ? 104 : 164);
