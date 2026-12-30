@@ -38,6 +38,8 @@ public final class FamilyTreeScreen extends BaseScreen {
     private static final int[] COLORS = {0xFFE6D6AC, 0xFF8FC7E8, 0xFFB5DB8A, 0xFFE8B27A, 0xFFC9A6E8, 0xFF7FD6C2, 0xFFEFA6B8};
     private static final int MARRIED = 0xFFD8564A;
     private static final int ADOPTED = 0xFFF2C438;
+    private static final int DIVORCED = 0xFFB9A5A0;
+    private static final int LOVER = 0xFFF08FC0;
 
     /** 화면에 보일 때 받아 오는 얼굴과 설명. */
     private record Face(Mob person, List<Component> lines) {
@@ -67,7 +69,8 @@ public final class FamilyTreeScreen extends BaseScreen {
         zoom = last == null ? PLAIN : last.zoom;
         center = view.getUUID("center");
         people = view.getList("people", Tag.TAG_COMPOUND).stream().map(t -> (CompoundTag) t).toList();
-        tree = new TreeLayout(people.stream().map(p -> new Kin(p.getIntArray("parents"), p.getIntArray("guardians"), p.getIntArray("partners"))).toList());
+        tree = new TreeLayout(people.stream().map(p -> new Kin(p.getIntArray("parents"), p.getIntArray("guardians"), p.getIntArray("partners"),
+                p.getIntArray("exes"), p.getIntArray("lovers"))).toList());
         for (int i = 0; i < people.size(); i++) {
             if (people.get(i).getUUID("id").equals(center)) {
                 atX = tree.x[i] + TreeLayout.WIDTH / 2.0;
@@ -162,6 +165,7 @@ public final class FamilyTreeScreen extends BaseScreen {
             }
         }
         g.disableScissor();
+        legend(g);
         if (!wanted.isEmpty()) {
             ClientViews.askFaces(wanted);
         }
@@ -169,7 +173,14 @@ public final class FamilyTreeScreen extends BaseScreen {
 
     private void line(GuiGraphics g, Line line, boolean faint) {
         Bond bond = tree.bonds.get(line.bond());
-        int color = bond.kind() == Kind.MARRIED ? MARRIED : bond.kind() == Kind.ADOPTED ? ADOPTED : COLORS[line.bond() % COLORS.length];
+        Kind kind = bond.kind();
+        int color = switch (kind) {
+            case MARRIED -> MARRIED;
+            case ADOPTED -> ADOPTED;
+            case DIVORCED -> DIVORCED;
+            case LOVER -> LOVER;
+            default -> COLORS[line.bond() % COLORS.length];
+        };
         color = faint ? color & 0x00FFFFFF | 0x50000000 : color;
         int left = screenX(Math.min(line.x1(), line.x2()));
         int right = screenX(Math.max(line.x1(), line.x2())) + 1;
@@ -178,20 +189,91 @@ public final class FamilyTreeScreen extends BaseScreen {
         if (right < 0 || left > width || bottom < TOP || top > height) {
             return;
         }
-        if (bond.kind() != Kind.ADOPTED) {
-            g.fill(left, top, right, bottom, color);
-            return;
-        }
-        // 입양은 점선이다
         boolean level = line.y1() == line.y2();
+        boolean readable = scale() >= READABLE;
+        int thick = kind == Kind.MARRIED ? (readable ? 3 : 2) : 1;
+        // 입양은 긴 파선, 이혼은 점선, 나머지는 실선이다
+        int on = kind == Kind.ADOPTED ? 7 : kind == Kind.DIVORCED ? 2 : 0;
+        int period = kind == Kind.ADOPTED ? 10 : kind == Kind.DIVORCED ? 5 : 0;
         int from = Math.max(level ? left : top, 0);
         int to = Math.min(level ? right : bottom, level ? width : height);
-        for (int at = from - from % 5; at < to; at += 5) {
-            int start = Math.max(at, from);
-            int end = Math.min(at + 3, to);
+        stroke(g, level, from, to, level ? top : left, thick, on, period, color);
+        // 자식 상자에 닿는 선 끝에는 아래로 향한 화살표를 그린다. 작게 보일 때는 그리지 않는다
+        if (line.tip() && readable) {
+            int cx = screenX(line.x1());
+            int ty = screenY(line.y2());
+            arrow(g, cx, ty, color);
+        }
+    }
+
+    /** 끝이 bottom에 닿는, 아래로 향한 화살표. */
+    private static void arrow(GuiGraphics g, int middle, int bottom, int color) {
+        g.fill(middle - 2, bottom - 3, middle + 3, bottom - 2, color);
+        g.fill(middle - 1, bottom - 2, middle + 2, bottom - 1, color);
+        g.fill(middle, bottom - 1, middle + 1, bottom, color);
+    }
+
+    /** 선을 그린다. on칸 그리고 period칸마다 다시 그린다. period가 0이면 실선이다. */
+    private static void stroke(GuiGraphics g, boolean level, int from, int to, int at, int thick, int on, int period, int color) {
+        if (period == 0) {
+            paint(g, level, from, to, at, thick, color);
+            return;
+        }
+        for (int p = from - Math.floorMod(from, period); p < to; p += period) {
+            int start = Math.max(p, from);
+            int end = Math.min(p + on, to);
             if (start < end) {
-                g.fill(level ? start : left, level ? top : start, level ? end : right, level ? bottom : end, color);
+                paint(g, level, start, end, at, thick, color);
             }
+        }
+    }
+
+    private static void paint(GuiGraphics g, boolean level, int start, int end, int middle, int thick, int color) {
+        int at = middle - thick / 2;
+        if (level) {
+            g.fill(start, at, end, at + thick, color);
+        } else {
+            g.fill(at, start, at + thick, end, color);
+        }
+    }
+
+    /** 이 가계도에 실제로 있는 선 종류만, 왼쪽 아래에 견본과 글로 적는다. */
+    private void legend(GuiGraphics g) {
+        List<Kind> kinds = new ArrayList<>();
+        for (Kind kind : List.of(Kind.MARRIED, Kind.DIVORCED, Kind.LOVER, Kind.BLOOD, Kind.ADOPTED)) {
+            if (tree.bonds.stream().anyMatch(b -> b.kind() == kind)) {
+                kinds.add(kind);
+            }
+        }
+        for (int i = 0; i < kinds.size(); i++) {
+            Kind kind = kinds.get(i);
+            int y = height - 24 - (kinds.size() - 1 - i) * 11;
+            int thick = kind == Kind.MARRIED ? 3 : 1;
+            int on = kind == Kind.ADOPTED ? 7 : kind == Kind.DIVORCED ? 2 : 0;
+            int period = kind == Kind.ADOPTED ? 10 : kind == Kind.DIVORCED ? 5 : 0;
+            int color = switch (kind) {
+                case MARRIED -> MARRIED;
+                case ADOPTED -> ADOPTED;
+                case DIVORCED -> DIVORCED;
+                case LOVER -> LOVER;
+                default -> COLORS[0];
+            };
+            if (kind == Kind.BLOOD || kind == Kind.ADOPTED) {
+                // 자식 선은 가계도에서처럼 옆으로 가다 아래로 꺾여 화살표로 끝난다
+                stroke(g, true, 8, 21, y, thick, on, period, color);
+                stroke(g, false, y, y + 9, 21, thick, 0, 0, color);
+                arrow(g, 21, y + 9, color);
+            } else {
+                stroke(g, true, 8, 24, y + 4, thick, on, period, color);
+            }
+            String key = switch (kind) {
+                case MARRIED -> "married";
+                case DIVORCED -> "divorced";
+                case LOVER -> "lover";
+                case ADOPTED -> "adopted";
+                default -> "child";
+            };
+            g.drawString(font, Component.translatable("gui.colonydynasty.tree." + key), 28, y, 0xFFE0E0E0, false);
         }
     }
 

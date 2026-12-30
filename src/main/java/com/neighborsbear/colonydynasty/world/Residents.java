@@ -160,7 +160,7 @@ public final class Residents {
             case "propose" -> {
                 // 정착지가 없어도 혼인한다. 배우자는 살던 마을에 그대로 살고, 플레이어의 집이나 정착지로는 따로 데려간다
                 SocialService.contract(player).shrink(1);
-                bond.change(20);
+                bond.change(20, "deed.colonydynasty.propose");
                 Households.wed(player, land, townsman, other);
                 SocialService.jilt(data, me, other);
                 SocialService.wed(data, me, other);
@@ -487,7 +487,7 @@ public final class Residents {
             WorldData.get(player.server).setDirty();
             // 말을 전한 상대와 가까워진다
             DynastyData dynasty = DynastyData.get(player.server);
-            SocialService.bond(dynasty, SocialService.personOf(dynasty, player), Lands.meet(player.server, land, townsman)).change(5);
+            SocialService.bond(dynasty, SocialService.personOf(dynasty, player), Lands.meet(player.server, land, townsman)).change(5, "reason.colonydynasty.errand");
             dynasty.setDirty();
             player.sendSystemMessage(Component.translatable("message.colonydynasty.told").withStyle(ChatFormatting.GOLD));
         }

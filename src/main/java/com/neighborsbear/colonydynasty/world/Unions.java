@@ -2,7 +2,10 @@ package com.neighborsbear.colonydynasty.world;
 
 import com.neighborsbear.colonydynasty.core.Courtship;
 import com.neighborsbear.colonydynasty.core.Life;
+import com.neighborsbear.colonydynasty.compat.Citizens;
+import com.neighborsbear.colonydynasty.core.CourtEvent;
 import com.neighborsbear.colonydynasty.core.Person;
+
 import com.neighborsbear.colonydynasty.platform.ModConfig;
 import com.neighborsbear.colonydynasty.platform.ModItems;
 import com.neighborsbear.colonydynasty.platform.StackData;
@@ -326,7 +329,7 @@ public final class Unions {
     private static void tell(MinecraftServer server, UUID player, Component message) {
         ServerPlayer online = Realm.online(server, player);
         if (online != null) {
-            online.sendSystemMessage(message);
+            online.sendSystemMessage(Whereabouts.link(DynastyData.get(server), null, message));
         }
     }
 
@@ -338,6 +341,7 @@ public final class Unions {
         dynasty.setDirty();
         // 청혼한 사람이 접속해 있으면 그 사람에게도 알린다
         tell(player.server, other, Component.translatable("message.colonydynasty.married", me.name, them.name).withStyle(ChatFormatting.LIGHT_PURPLE));
+        CourtService.happened(dynasty, Citizens.home(player), CourtEvent.WEDDING, me, them);
         return Result.ok("married", me.name, them.name);
     }
 

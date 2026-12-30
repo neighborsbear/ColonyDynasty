@@ -156,8 +156,8 @@ public final class Suitors {
             return;
         }
         String ids = option.from().id + " " + option.to().id;
-        online.sendSystemMessage(Component.translatable("message.colonydynasty.suitor_" + option.kind(), option.from().name, option.to().name)
-                .append(answer(ids, "yes")).append(answer(ids, "no")));
+        online.sendSystemMessage(Whereabouts.link(DynastyData.get(server), null, Component.translatable("message.colonydynasty.suitor_" + option.kind(), option.from().name, option.to().name)
+                .append(answer(ids, "yes")).append(answer(ids, "no"))));
     }
 
     private static Component answer(String ids, String yes) {
@@ -186,7 +186,7 @@ public final class Suitors {
         }
         if (!yes) {
             if (me != null) {
-                SocialService.bond(dynasty, me, x).change(-3);
+                SocialService.bond(dynasty, me, x).change(-3, "reason.colonydynasty.suitor");
             }
             return Result.ok("done");
         }

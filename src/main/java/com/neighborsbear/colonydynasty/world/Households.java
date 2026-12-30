@@ -504,7 +504,7 @@ public final class Households {
             }
             case "propose" -> {
                 SocialService.contract(player).shrink(1);
-                bond.change(20);
+                bond.change(20, "deed.colonydynasty.propose");
                 SocialService.jilt(data, me, other);
                 SocialService.wed(data, me, other);
                 lodger.keeper = player.getUUID();

@@ -64,7 +64,7 @@ public final class Ceremonies {
         DynastyService.addPrestige(colony, data, throne, PRESTIGE);
         person.impress(6);
         colony.getCitizenManager().getCitizens().stream().filter(c -> !c.isChild())
-                .forEach(c -> SocialService.bond(data, person, Citizens.person(data, c)).change(8));
+                .forEach(c -> SocialService.bond(data, person, Citizens.person(data, c)).change(8, "reason.colonydynasty.crown"));
         celebrate(player, pos, person);
         Stories.tell(player.server, "coronation", colony.getName(), person.name, throne.name);
         DynastyService.announce(colony, Component.translatable("story.colonydynasty.coronation", colony.getName(), person.name, throne.name).withStyle(ChatFormatting.GOLD));
@@ -83,7 +83,7 @@ public final class Ceremonies {
         land.crowned = person.id;
         Nations.lands(world, player.getUUID()).forEach(l -> {
             l.relation(player.getUUID()).change(PRESTIGE);
-            l.met.keySet().stream().map(data.state::person).filter(p -> p != null && p.alive).forEach(p -> SocialService.bond(data, person, p).change(8));
+            l.met.keySet().stream().map(data.state::person).filter(p -> p != null && p.alive).forEach(p -> SocialService.bond(data, person, p).change(8, "reason.colonydynasty.crown"));
         });
         world.setDirty();
         data.setDirty();

@@ -213,7 +213,7 @@ public final class Rivals {
     private static void tell(MinecraftServer server, UUID player, Component message) {
         ServerPlayer online = Realm.online(server, player);
         if (online != null) {
-            online.sendSystemMessage(message);
+            online.sendSystemMessage(Whereabouts.link(DynastyData.get(server), null, message));
         }
     }
 

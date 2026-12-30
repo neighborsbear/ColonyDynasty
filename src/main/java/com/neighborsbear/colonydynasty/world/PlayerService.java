@@ -352,6 +352,7 @@ public final class PlayerService {
         Signets.sync(server);
         Signets.dress(server);
         Treaties.check(server);
+        Promises.tick(server);
         for (ServerPlayer player : List.copyOf(server.getPlayerList().getPlayers())) {
             Signets.tickPlayer(server, player);
             Role role = data.roles.get(player.getUUID());

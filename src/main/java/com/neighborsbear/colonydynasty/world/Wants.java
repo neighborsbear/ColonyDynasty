@@ -105,7 +105,7 @@ public final class Wants {
                 // 부탁을 들어준 사람의 호감도가 오르고, 눈앞의 그 사람은 기뻐한다
                 DynastyData dynasty = DynastyData.get(player.server);
                 int opinion = 2 * want.kind().opinion;
-                SocialService.bond(dynasty, SocialService.personOf(dynasty, player), Lands.meet(player.server, land, want.asker())).change(opinion);
+                SocialService.bond(dynasty, SocialService.personOf(dynasty, player), Lands.meet(player.server, land, want.asker())).change(opinion, "reason.colonydynasty.want");
                 dynasty.setDirty();
                 Villages.folk(land).stream().filter(t -> t.slot == want.asker()).findFirst().ifPresent(t -> t.speak(EventType.HAPPY));
                 Residence home = Residents.home(player);

@@ -13,6 +13,7 @@ import com.neighborsbear.colonydynasty.core.Court;
 import com.neighborsbear.colonydynasty.core.CourtEvent;
 import com.neighborsbear.colonydynasty.core.DynastyState;
 import com.neighborsbear.colonydynasty.core.Genome;
+import com.neighborsbear.colonydynasty.core.Life;
 import com.neighborsbear.colonydynasty.core.House;
 import com.neighborsbear.colonydynasty.core.Law;
 import com.neighborsbear.colonydynasty.core.Office;
@@ -46,6 +47,8 @@ public class DynastyData extends SavedData {
     public final Map<UUID, Map<UUID, Bond>> bonds = new HashMap<>();
     /** 곧 태어날 플레이어의 아이. */
     public final List<Pregnancy> pregnancies = new ArrayList<>();
+    /** 플레이어가 주민의 하소연에 "그럴게요!"라고 답한 약속. 조건이 풀리면 지운다. */
+    public final List<Promise> promises = new ArrayList<>();
 
     /** 한 플레이어의 역할. */
     public static final class Role {
@@ -60,6 +63,10 @@ public class DynastyData extends SavedData {
         public long truce;
         /** 발전과제 "우리가 남이가"를 접속할 때 줄 차례인지. */
         public boolean family;
+    }
+
+    /** 플레이어 player가 시민 citizen(정착지 colony 안의 번호)에게 한 약속. validator는 조건의 글, inquiry는 하소연의 글이다. */
+    public record Promise(UUID player, String colony, int citizen, String validator, String inquiry) {
     }
 
     /** 플레이어 player와 시민 spouse의 아이가 due에 태어난다. */
@@ -81,6 +88,7 @@ public class DynastyData extends SavedData {
         DynastyData data = server.overworld().getDataStorage().computeIfAbsent(DynastyData::load, DynastyData::new, FILE);
         data.state.adoption = ModConfig.adoption();
         data.state.now = server.overworld().getGameTime();
+        Bond.clock = data.state.now / Life.DAY;
         return data;
     }
 
@@ -125,7 +133,15 @@ public class DynastyData extends SavedData {
                 bond.photoLeave = saved.getLong("photoLeave");
                 bond.photoTurn = saved.getLong("photoTurn");
             }
+            for (Tag note : saved.getList("notes", Tag.TAG_COMPOUND)) {
+                CompoundTag n = (CompoundTag) note;
+                bond.notes.add(new Bond.Note(n.getLong("day"), n.getInt("amount"), n.getInt("after"), n.getString("why"), n.getInt("times")));
+            }
             data.bonds.computeIfAbsent(saved.getUUID("player"), k -> new HashMap<>()).put(saved.getUUID("person"), bond);
+        }
+        for (Tag entry : tag.getList("promises", Tag.TAG_COMPOUND)) {
+            CompoundTag saved = (CompoundTag) entry;
+            data.promises.add(new Promise(saved.getUUID("player"), saved.getString("colony"), saved.getInt("citizen"), saved.getString("validator"), saved.getString("inquiry")));
         }
         for (Tag entry : tag.getList("pregnancies", Tag.TAG_COMPOUND)) {
             CompoundTag saved = (CompoundTag) entry;
@@ -174,6 +190,18 @@ public class DynastyData extends SavedData {
             saved.putInt("talks", bond.talks);
             saved.putBoolean("gifted", bond.gifted);
             saved.putBoolean("blessed", bond.blessed);
+            ListTag notes = new ListTag();
+            for (Bond.Note note : bond.notes) {
+                CompoundTag n = new CompoundTag();
+                n.putLong("day", note.day());
+                n.putInt("amount", note.amount());
+                n.putInt("after", note.after());
+                n.putString("why", note.why());
+                n.putInt("times", note.times());
+                notes.add(n);
+            }
+            saved.put("notes", notes);
+
             if (bond.photoDay >= 0 || bond.photoLeave >= 0) {
                 saved.putInt("photos", bond.photos);
                 saved.putInt("excuses", bond.excuses);
@@ -193,6 +221,17 @@ public class DynastyData extends SavedData {
             savedPregnancies.add(saved);
         });
         tag.put("pregnancies", savedPregnancies);
+        ListTag savedPromises = new ListTag();
+        promises.forEach(p -> {
+            CompoundTag saved = new CompoundTag();
+            saved.putUUID("player", p.player());
+            saved.putString("colony", p.colony());
+            saved.putInt("citizen", p.citizen());
+            saved.putString("validator", p.validator());
+            saved.putString("inquiry", p.inquiry());
+            savedPromises.add(saved);
+        });
+        tag.put("promises", savedPromises);
         return tag;
     }
 

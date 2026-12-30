@@ -1,5 +1,7 @@
 package com.neighborsbear.colonydynasty.core;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.random.RandomGenerator;
@@ -16,6 +18,16 @@ public final class Bond {
     public static final int ENGAGE = 45;
     public static final int PROPOSE = 60;
     public static final int CHILD = 40;
+
+    /** 지금 게임 날수. 기록의 날에 쓴다. */
+    public static long clock;
+    /** 호감도가 바뀐 까닭 한 줄. why는 번역 키다. */
+    public record Note(long day, int amount, int after, String why, int times) {
+    }
+
+    /** 최근 기록 40개. 오래된 것부터. */
+    public static final int NOTES = 40;
+    public final List<Note> notes = new ArrayList<>();
 
     public int opinion;
     public long day = -1;
@@ -87,7 +99,7 @@ public final class Bond {
         if (snap == Snap.WISHED) {
             photoTurn = Math.floorDiv(now, PHOTO_DAYS);
         }
-        change(snap.change);
+        change(snap.change, "reason.colonydynasty.photo");
         return snap;
     }
 
@@ -101,8 +113,23 @@ public final class Bond {
         this.opinion = opinion;
     }
 
-    public void change(int amount) {
+    /** 호감도를 바꾸고, 실제로 바뀐 만큼을 까닭과 함께 적는다. 같은 날 같은 까닭이면 합친다. */
+    public void change(int amount, String why) {
+        int before = opinion;
         opinion = Math.max(-LIMIT, Math.min(LIMIT, opinion + amount));
+        int real = opinion - before;
+        if (real == 0) {
+            return;
+        }
+        Note last = notes.isEmpty() ? null : notes.get(notes.size() - 1);
+        if (last != null && last.day() == clock && last.why().equals(why) && Integer.signum(last.amount()) == Integer.signum(real)) {
+            notes.set(notes.size() - 1, new Note(clock, last.amount() + real, opinion, why, last.times() + 1));
+            return;
+        }
+        notes.add(new Note(clock, real, opinion, why, 1));
+        if (notes.size() > NOTES) {
+            notes.remove(0);
+        }
     }
 
     /** 날이 바뀌면 다시 이야기할 수 있다. */
@@ -130,7 +157,7 @@ public final class Bond {
         int taste = Math.max(0, personality.taste(deed));
         talks++;
         int change = random.nextDouble() < (opinion < 0 ? 0.75 : 0.97) ? feel(5 + 2 * taste, personality) : 0;
-        change(change);
+        change(change, "deed.colonydynasty." + deed.key());
         return change;
     }
 
@@ -150,7 +177,7 @@ public final class Bond {
                 ? (deed == Deed.CHAT ? 3 : 5) + 2 * taste
                 : deed == Deed.CHAT ? 0 : -3 + 2 * Math.min(0, taste);
         change = feel(change, personality);
-        change(change);
+        change(change, "deed.colonydynasty." + deed.key());
         return change;
     }
 
@@ -168,7 +195,8 @@ public final class Bond {
     public int gift(int value, int taste, Personality personality) {
         gifted = true;
         int change = feel(value + taste + 3 * personality.taste(Deed.GIFT), personality);
-        change(change);
+        change(change, "deed.colonydynasty.gift");
+
         return change;
     }
 }

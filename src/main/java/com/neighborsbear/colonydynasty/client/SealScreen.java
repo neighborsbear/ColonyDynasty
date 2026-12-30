@@ -164,7 +164,7 @@ public final class SealScreen extends BaseScreen {
             }
         }
         if (mouseX >= left + 8 && mouseX < left + 104 && mouseY >= top + 16 && mouseY < top + 112) {
-            g.renderTooltip(font, Component.translatable("gui.colonydynasty.seal.head", Net.read(view.getString("head")).getString()), mouseX, mouseY);
+            g.renderTooltip(font, Component.translatable("gui.colonydynasty.seal.head", view.getString("head").isEmpty() ? "-" : view.getString("head")), mouseX, mouseY);
         }
     }
 

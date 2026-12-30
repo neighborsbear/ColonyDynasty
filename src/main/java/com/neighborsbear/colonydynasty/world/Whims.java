@@ -9,6 +9,7 @@ import com.neighborsbear.colonydynasty.core.Faction;
 import com.neighborsbear.colonydynasty.core.House;
 import com.neighborsbear.colonydynasty.core.Kin;
 import com.neighborsbear.colonydynasty.core.Life;
+import com.neighborsbear.colonydynasty.core.CourtEvent;
 import com.neighborsbear.colonydynasty.core.Person;
 import com.neighborsbear.colonydynasty.core.Personality;
 import com.neighborsbear.colonydynasty.core.Trait;
@@ -129,7 +130,7 @@ public final class Whims {
         Component news = others.isEmpty() ? null : switch (whim) {
             case BEFRIEND -> befriend(actor, others);
             case PRANK -> prank(actor, pick(others));
-            case QUARREL -> quarrel(actor, others);
+            case QUARREL -> quarrel(data, colony, actor, others);
             case MEND -> mend(actor, others);
             case CRUSH -> crush(data, colony, actor, others);
             case COVET -> covet(data, colony, actor, others);
@@ -144,7 +145,8 @@ public final class Whims {
         }
         data.setDirty();
         if (ModConfig.whimMessages()) {
-            CourtService.managers(colony).forEach(player -> player.sendSystemMessage(news.copy().withStyle(ChatFormatting.GRAY)));
+            Component linked = Whereabouts.link(data, colony, news.copy().withStyle(ChatFormatting.GRAY));
+            CourtService.managers(colony).forEach(player -> player.sendSystemMessage(linked));
         }
         return news;
     }
@@ -196,10 +198,12 @@ public final class Whims {
         return text(laughs ? "prank.good" : "prank.bad", actor.name, victim.name);
     }
 
-    private static Component quarrel(Person actor, List<Person> others) {
+    private static Component quarrel(DynastyData data, IColony colony, Person actor, List<Person> others) {
         // 우연히 마주친 셋 가운데 가장 마음에 안 드는 사람
         Person foe = java.util.stream.Stream.generate(() -> pick(others)).limit(3).min(Comparator.comparingInt(p -> Faction.affinity(actor, p))).orElseThrow();
         both(actor, foe, foe.personality() == Personality.PEACEFUL ? -8 : -18, ParticleTypes.ANGRY_VILLAGER);
+        CourtService.happened(data, colony, CourtEvent.FEUD, actor, foe);
+
         return text("quarrel." + (1 + RANDOM.nextInt(3)), actor.name, foe.name);
     }
 
@@ -258,12 +262,12 @@ public final class Whims {
         House throne = data.state.houseOf(Citizens.key(colony));
         Person heir = throne == null ? null : data.state.heir(throne);
         if (heir == null || heir == actor || !throne.id.equals(actor.house) || actor.id.equals(throne.ruler)) {
-            return quarrel(actor, others);
+            return quarrel(data, colony, actor, others);
         }
         actor.feel(heir, -25);
         Person king = data.played(Realm.king(colony));
         if (king != null && king != actor) {
-            SocialService.bond(data, king, actor).change(-6);
+            SocialService.bond(data, king, actor).change(-6, "reason.colonydynasty.rival");
         }
         return text("covet", actor.name, heir.name);
     }
@@ -303,7 +307,7 @@ public final class Whims {
         if (!player.getInventory().add(stack)) {
             player.drop(stack, false);
         }
-        SocialService.bond(data, SocialService.personOf(data, player), actor).change(1);
+        SocialService.bond(data, SocialService.personOf(data, player), actor).change(1, "reason.colonydynasty.whim");
         entity.getLookControl().setLookAt(player);
         return text("gift", actor.name, PlayerService.nameOf(player), name, count);
     }

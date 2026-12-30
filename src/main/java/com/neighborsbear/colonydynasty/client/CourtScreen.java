@@ -67,7 +67,7 @@ public final class CourtScreen extends BaseScreen {
         for (int i = 0; i < event.choices.size(); i++) {
             Choice choice = event.choices.get(i);
             int index = i;
-            Button button = addRenderableWidget(Button.builder(Component.translatable(key(choice)), pressed -> answer(index))
+            Button button = addRenderableWidget(Button.builder(Component.translatable(key(choice), names.toArray()), pressed -> answer(index))
                     .bounds(left + 8, row(i), BUTTON, 20).tooltip(Tooltip.create(CourtTexts.details(choice, names, new double[]{view.getDouble("shield"), view.getDouble("shrink")}))).build());
             button.active = view.getInt("gold") >= choice.gold();
         }

@@ -118,7 +118,7 @@ public final class Portraits {
         Lifestyle.onLie(player);
         boolean works = bond.excuse(asked.far, me.effective(Aptitude.WIT), random);
         int change = works ? -asked.change : -2;
-        bond.change(change);
+        bond.change(change, "reason.colonydynasty.excuse");
         data.setDirty();
         if (works) {
             for (ItemStack stack : player.getInventory().items) {

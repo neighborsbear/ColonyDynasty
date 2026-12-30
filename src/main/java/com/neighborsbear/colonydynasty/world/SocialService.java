@@ -20,6 +20,7 @@ import com.neighborsbear.colonydynasty.core.Kin;
 import com.neighborsbear.colonydynasty.core.Life;
 import com.neighborsbear.colonydynasty.core.Lines;
 import com.neighborsbear.colonydynasty.core.Lodger;
+import com.neighborsbear.colonydynasty.core.CourtEvent;
 import com.neighborsbear.colonydynasty.core.Person;
 import com.neighborsbear.colonydynasty.core.Personality;
 import com.neighborsbear.colonydynasty.core.Petition;
@@ -292,7 +293,7 @@ public final class SocialService {
                 int change = talk(bond, deed, me, other, citizen);
                 if (change > 0 && me.has(Trait.HONEST)) {
                     // 숨기는 것이 없는 사람에게는 마음을 더 연다
-                    bond.change(1);
+                    bond.change(1, "reason.colonydynasty.honest");
                     change++;
                 }
                 Lifestyle.onDeed(data, player, me, citizen, other, deed, change);
@@ -341,7 +342,8 @@ public final class SocialService {
                 }
                 jilt(data, me, other);
                 wed(data, me, other);
-                bond.change(joy);
+                CourtService.happened(data, CourtService.home(other), CourtEvent.WEDDING, me, other);
+                bond.change(joy, "deed.colonydynasty.propose");
                 DynastyService.announce(citizen.getColony(), Component.translatable("message.colonydynasty.married", me.name, other.name).withStyle(ChatFormatting.LIGHT_PURPLE));
                 DynastyService.scandal(citizen.getColony(), data, me, other, data.state.closeness(me, other), player);
                 yield say("propose", citizen, joy);
@@ -355,7 +357,7 @@ public final class SocialService {
                     ring(player, ENGAGEMENT).shrink(1);
                 }
                 data.state.engage(me, other);
-                bond.change(12);
+                bond.change(12, "deed.colonydynasty.engage");
                 DynastyService.announce(citizen.getColony(), Component.translatable("message.colonydynasty.engaged", me.name, other.name).withStyle(ChatFormatting.LIGHT_PURPLE));
                 yield say("engage", citizen, 12);
             }
@@ -363,11 +365,11 @@ public final class SocialService {
                 // 약혼을 깨면 파혼이고, 사귀기만 할 때는 헤어진다. 둘 다 기록은 남지 않는다
                 if (other.id.equals(me.betrothed)) {
                     data.state.breakOff(me, other);
-                    bond.change(-35);
+                    bond.change(-35, "deed.colonydynasty.break_off");
                     yield say("break_off", citizen, -35);
                 }
                 data.state.endDating(me, other);
-                bond.change(-10);
+                bond.change(-10, "deed.colonydynasty.break_off");
                 yield say("break_off_date", citizen, -10);
             }
             case CARRY -> {
@@ -382,7 +384,7 @@ public final class SocialService {
             }
             case ADOPT -> {
                 Adoptions.adopt(data, citizen, other, me, data.state.person(me.partner));
-                bond.change(20);
+                bond.change(20, "deed.colonydynasty.adopt");
                 yield say("adopt", citizen, 20);
             }
             case DIVORCE -> {
@@ -394,7 +396,7 @@ public final class SocialService {
                 House led = Realm.led(data, player, citizen.getColony());
                 led.chosenHeir = other.id;
                 Adoptions.grumble(citizen.getColony(), data, led, other);
-                bond.change(10);
+                bond.change(10, "deed.colonydynasty.heir");
                 yield say("heir", citizen, 10);
             }
             case BECOME -> {
@@ -417,7 +419,8 @@ public final class SocialService {
     /** 혼인을 끊는다. 여럿과 혼인했다면 이 사람과만 헤어지고, partner는 남은 배우자 가운데 하나가 된다. */
     static void divorce(DynastyData data, Person me, Person other, Bond bond) {
         data.state.part(me, other);
-        bond.change(-60);
+        bond.change(-60, "deed.colonydynasty.divorce");
+        CourtService.happened(data, CourtService.home(other), CourtEvent.PARTING, me, other);
     }
 
     /** 선물을 준다. 못 먹는 것이면 그 특성을 돌려주고, 시민과 정착지 없는 사람이 같이 쓴다. */
@@ -452,7 +455,7 @@ public final class SocialService {
             left.feel(one, -50);
             for (Person player : List.of(one, left)) {
                 if (player.player) {
-                    bond(data, player, player == one ? left : one).change(-60);
+                    bond(data, player, player == one ? left : one).change(-60, "reason.colonydynasty.jilt");
                 }
             }
         }
@@ -554,7 +557,7 @@ public final class SocialService {
             Map.Entry<UUID, Role> parentRole = data.roleOf(parent);
             ServerPlayer online = parentRole == null ? null : server.getPlayerList().getPlayer(parentRole.getKey());
             if (online != null) {
-                online.sendSystemMessage(message);
+                online.sendSystemMessage(Whereabouts.link(data, null, message));
             }
         }
     }

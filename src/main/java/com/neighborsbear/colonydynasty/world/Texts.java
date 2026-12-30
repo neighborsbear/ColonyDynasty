@@ -1,6 +1,7 @@
 package com.neighborsbear.colonydynasty.world;
 
 import com.neighborsbear.colonydynasty.platform.ModConfig;
+import com.neighborsbear.colonydynasty.core.Bond;
 import com.neighborsbear.colonydynasty.core.Life;
 import com.neighborsbear.colonydynasty.compat.Citizens;
 import com.neighborsbear.colonydynasty.core.Aptitude;
@@ -284,5 +285,30 @@ public final class Texts {
             lines.add(line);
         }
         return lines;
+    }
+
+    /** 호감도 기록. 새것부터, 한 줄마다 언제 얼마나 바뀌었는지, 그 뒤의 호감도와 까닭을 적는다. */
+    static List<Component> opinionLog(Bond bond) {
+        List<Component> lines = new ArrayList<>();
+        if (bond.notes.isEmpty()) {
+            lines.add(Component.translatable("gui.colonydynasty.opinion_log.none"));
+            return lines;
+        }
+        for (int i = bond.notes.size() - 1; i >= 0; i--) {
+            Bond.Note note = bond.notes.get(i);
+            long ago = Bond.clock - note.day();
+            Component when = ago <= 0 ? Component.translatable("gui.colonydynasty.opinion_log.today") : Component.translatable("gui.colonydynasty.opinion_log.days", ago);
+            Component why = Component.translatable(note.why());
+            if (note.times() > 1) {
+                why = Component.translatable("gui.colonydynasty.opinion_log.times", why, note.times());
+            }
+            Component amount = Component.literal(signed(note.amount())).withStyle(note.amount() > 0 ? ChatFormatting.DARK_GREEN : ChatFormatting.DARK_RED);
+            lines.add(Component.translatable("gui.colonydynasty.opinion_log.line", when, amount, signed(note.after()), why));
+        }
+        return lines;
+    }
+
+    private static String signed(int value) {
+        return (value > 0 ? "+" : "") + value;
     }
 }

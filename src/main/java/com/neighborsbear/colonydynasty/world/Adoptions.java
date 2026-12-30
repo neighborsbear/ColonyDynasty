@@ -175,7 +175,7 @@ public final class Adoptions {
             int hurt = (int) Math.round(HURT * weight * (passed.contains(person) ? 3 : 1));
             person.feel(chosen, -hurt);
             if (king != null && person != king) {
-                SocialService.bond(data, king, person).change(-hurt);
+                SocialService.bond(data, king, person).change(-hurt, "reason.colonydynasty.adoption");
             }
         }
         int shame = (int) Math.round(SHAME * weight);

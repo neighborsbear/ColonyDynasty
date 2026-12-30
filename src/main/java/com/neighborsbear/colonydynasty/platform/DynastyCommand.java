@@ -12,6 +12,7 @@ import com.neighborsbear.colonydynasty.core.Law;
 import com.neighborsbear.colonydynasty.world.Lands;
 import com.neighborsbear.colonydynasty.world.PlayerService;
 import com.neighborsbear.colonydynasty.world.Townsman;
+import com.neighborsbear.colonydynasty.world.Whereabouts;
 import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
@@ -46,6 +47,7 @@ import com.mojang.brigadier.suggestion.SuggestionProvider;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.UuidArgument;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -133,6 +135,14 @@ public final class DynastyCommand {
                                         chooseHeir(player, colony, data, house, IntegerArgumentType.getInteger(c, "citizen"))))))
                 .then(law)
                 .then(court)
+                .then(Commands.literal("where").then(Commands.argument("person", UuidArgument.uuid()).executes(c -> {
+                    Whereabouts.tell(c.getSource().getPlayerOrException(), UuidArgument.getUuid(c, "person"));
+                    return 1;
+                })))
+                .then(Commands.literal("promises").executes(c -> {
+                    Board.openPromises(c.getSource().getPlayerOrException());
+                    return 1;
+                }))
                 .then(Commands.literal("excuse").executes(c -> Portraits.excuse(c.getSource().getPlayerOrException(), new java.util.Random()) ? 1 : 0))
                 .then(Commands.literal("horse").executes(c -> Horses.buy(c.getSource().getPlayerOrException()) ? 1 : 0))
                 .then(realm())
@@ -289,7 +299,10 @@ public final class DynastyCommand {
                     continue;
                 }
                 Person person = Citizens.person(data, citizen);
-                if (person.youth != null) {
+                // 배우는 시기를 거치지 않은 아이는 먼저 배우는 시기를 주고, 아기 하루를 뺀 나머지만 건너뛴다
+                if (person.youth == null && Schooling.wean(citizen)) {
+                    Schooling.hurry(data, person, citizen, Math.max(0, ticks - Life.DAY));
+                } else if (person.youth != null) {
                     Schooling.hurry(data, person, citizen, ticks);
                 } else {
                     citizen.getEntity().ifPresent(e -> e.setIsChild(false));
@@ -340,7 +353,7 @@ public final class DynastyCommand {
             return fail(player, "no_npc");
         }
         Bond bond = SocialService.bond(data, SocialService.personOf(data, player), other);
-        bond.change(amount);
+        bond.change(amount, "reason.colonydynasty.command");
         data.setDirty();
         return ok(player, "opinion_set", name, bond.opinion);
     }

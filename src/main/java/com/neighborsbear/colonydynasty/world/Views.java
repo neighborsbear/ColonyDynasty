@@ -34,7 +34,9 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+
 import java.util.Locale;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -178,7 +180,9 @@ public final class Views {
         tag.put("seals", Signets.seals(player.server, person));
         tag.putBoolean("child", citizen.isChild());
         tag.putInt("opinion", bond.opinion);
+        tag.put("log", write(Texts.opinionLog(bond)));
         tag.put("look", Looks.of(data, player.serverLevel(), citizen));
+
         if (said != null) {
             tag.putString("said", Net.write(said));
         }
@@ -309,7 +313,31 @@ public final class Views {
             List<Component> lines = colony == null ? List.of() : Texts.overview(colony, state, house);
             tag.put("header", write(lines.subList(0, Math.min(5, lines.size()))));
         }
-        List<Person> family = state.kinfolk(center, KIN);
+        List<Person> family = new ArrayList<>(state.kinfolk(center, KIN));
+        // 헤어진 배우자는 가족 목록에 더하되, 더한 사람의 가족은 더 따라가지 않는다
+        for (Person person : List.copyOf(family)) {
+            for (UUID ex : exes(state, person)) {
+                Person other = state.person(ex);
+                if (family.size() < KIN && other != null && !family.contains(other)) {
+                    family.add(other);
+                }
+            }
+        }
+        // 보는 사람이 맡은 사람이면 그 사람의 애인도 보여 준다. 둘 다 어른이고 직계가 아닐 때만
+        List<UUID> lovers = new ArrayList<>();
+        Person played = DynastyData.get(player.server).played(player.getUUID());
+        if (played != null && played.id.equals(center.id) && center.adult) {
+            for (UUID id : center.dating) {
+                Person lover = state.person(id);
+                if (lover != null && lover.adult && !state.spouses(center).contains(lover) && !state.direct(center, lover) && family.size() < KIN) {
+                    lovers.add(id);
+                    if (!family.contains(lover)) {
+                        family.add(lover);
+                    }
+                }
+            }
+        }
+        family = family.stream().sorted(Comparator.comparingLong(p -> p.order)).toList();
         Map<UUID, Integer> index = new HashMap<>();
         family.forEach(person -> index.put(person.id, index.size()));
         ListTag people = new ListTag();
@@ -326,11 +354,18 @@ public final class Views {
             node.putIntArray("parents", known(index, person.parents()));
             node.putIntArray("guardians", known(index, person.guardians().filter(id -> person.parents().noneMatch(id::equals))));
             node.putIntArray("partners", known(index, state.spouses(person).stream().map(p -> p.id)));
+            node.putIntArray("exes", known(index, exes(state, person).stream()));
+            node.putIntArray("lovers", known(index, person == center ? lovers.stream() : Stream.empty()));
             people.add(node);
         }
         tag.put("people", people);
         tag.putInt("more", family.size() < KIN ? 0 : KIN);
         Net.toPlayer(player, tag);
+    }
+
+    /** 지금 배우자가 아니면서 기록이 남은 전 배우자. 사별한 사람은 빼고 헤어진 사람만 본다. */
+    private static List<UUID> exes(DynastyState state, Person person) {
+        return person.past.stream().filter(p -> !p.widowed() && state.person(p.id()) != null && !state.spouses(person).contains(state.person(p.id()))).map(Person.Past::id).toList();
     }
 
     private static int[] known(Map<UUID, Integer> index, Stream<UUID> people) {

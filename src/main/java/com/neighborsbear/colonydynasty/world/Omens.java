@@ -55,14 +55,14 @@ final class Omens {
                 avenger.setHealth(60);
                 avenger.getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue(6);
                 Stories.tell(player.server, "avenger", land.name, name, PlayerService.nameOf(player));
-                player.sendSystemMessage(Component.translatable("story.colonydynasty.avenger", land.name, name, PlayerService.nameOf(player)).withStyle(ChatFormatting.DARK_RED));
+                player.sendSystemMessage(Whereabouts.link(DynastyData.get(player.server), null, Component.translatable("story.colonydynasty.avenger", land.name, name, PlayerService.nameOf(player)).withStyle(ChatFormatting.DARK_RED)));
                 return true;
             }
             case GRATEFUL -> {
                 Wars.gold(player, 10 + random.nextInt(10));
                 land.relation(player.getUUID()).change(20);
                 Stories.tell(player.server, "grateful", land.name, name, PlayerService.nameOf(player));
-                player.sendSystemMessage(Component.translatable("story.colonydynasty.grateful", land.name, name, PlayerService.nameOf(player)).withStyle(ChatFormatting.GOLD));
+                player.sendSystemMessage(Whereabouts.link(DynastyData.get(player.server), null, Component.translatable("story.colonydynasty.grateful", land.name, name, PlayerService.nameOf(player)).withStyle(ChatFormatting.GOLD)));
                 return true;
             }
             case REFUGEE -> {

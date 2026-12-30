@@ -9,6 +9,7 @@ import com.neighborsbear.colonydynasty.core.Trait;
 import com.neighborsbear.colonydynasty.core.CourtEvent;
 import com.neighborsbear.colonydynasty.core.Court;
 import com.neighborsbear.colonydynasty.core.Youth;
+import net.minecraft.core.BlockPos;
 import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.colony.IColony;
 import com.neighborsbear.colonydynasty.compat.Citizens;
@@ -149,6 +150,11 @@ public final class Board {
 
     public static void open(ServerPlayer player, Tab tab) {
         send(player, tab, "", null, null);
+    }
+
+    /** 삶 탭을 약속 줄을 고른 채로 연다. */
+    public static void openPromises(ServerPlayer player) {
+        send(player, Tab.LIFE, "promises", null, null);
     }
 
     /** 이웃 사람과 이야기한다. */
@@ -505,6 +511,7 @@ public final class Board {
         if (page.row("person", other.name, job, GREEN, false)) {
             Bond bond = SocialService.bond(data, SocialService.personOf(data, player), other);
             page.tag.putInt("opinion", bond.opinion);
+            page.tag.put("log", Views.write(Texts.opinionLog(bond)));
             page.tag.put("look", Villages.look(player.serverLevel(), townsman));
             page.tag.putBoolean("child", townsman.isBaby());
             page.lines.add(Component.literal(other.name));
@@ -534,7 +541,9 @@ public final class Board {
         if (page.row("person", other.name, job, GREEN, false)) {
             Bond bond = SocialService.bond(data, SocialService.personOf(data, player), other);
             page.tag.putInt("opinion", bond.opinion);
+            page.tag.put("log", Views.write(Texts.opinionLog(bond)));
             page.tag.put("look", Villages.look(player.serverLevel(), townsman));
+
             page.tag.putBoolean("child", townsman.isBaby());
             page.lines.add(Component.literal(other.name));
             // 성별과 나이, 혼인 상태를 성격보다 먼저 보인다. 시민 창과 같은 순서다
@@ -772,7 +781,7 @@ public final class Board {
             Component price = CourtTexts.price(choice);
             Component tip = Component.empty().append(price).append(price.getString().isEmpty() ? "" : "\n").append(CourtTexts.details(choice, names, shrink));
             boolean poor = gold < choice.gold();
-            page.button("answer/" + i, Component.translatable(key + "." + choice.key()), poor ? Act.why("gold", Money.gold(choice.gold())) : tip, !poor, false);
+            page.button("answer/" + i, Component.translatable(key + "." + choice.key(), CourtService.names(people, throne)), poor ? Act.why("gold", Money.gold(choice.gold())) : tip, !poor, false);
         }
     }
 
@@ -805,21 +814,21 @@ public final class Board {
         if (act.equals("feast")) {
             CourtService.pay(player, FEAST);
             Person king = SocialService.personOf(data, player);
-            colony.getCitizenManager().getCitizens().stream().filter(c -> !c.isChild()).forEach(c -> SocialService.bond(data, king, Citizens.person(data, c)).change(5));
+            colony.getCitizenManager().getCitizens().stream().filter(c -> !c.isChild()).forEach(c -> SocialService.bond(data, king, Citizens.person(data, c)).change(5, "reason.colonydynasty.feast"));
             data.setDirty();
             return Result.ok("feast");
         }
         Office office = Office.valueOf(id.toUpperCase(Locale.ROOT));
         if (act.equals("unseat")) {
             Person holder = Offices.holder(data, colony, office);
-            SocialService.bond(data, SocialService.personOf(data, player), holder).change(-15);
+            SocialService.bond(data, SocialService.personOf(data, player), holder).change(-15, "reason.colonydynasty.unseat");
             throne.offices.remove(office);
             data.setDirty();
             return Result.ok("unseated", holder.name);
         }
         Person person = data.state.person(UUID.fromString(act.substring(act.indexOf('/') + 1)));
         Offices.seat(data, throne, office, person);
-        SocialService.bond(data, SocialService.personOf(data, player), person).change(8);
+        SocialService.bond(data, SocialService.personOf(data, player), person).change(8, "reason.colonydynasty.seat");
         return Result.ok("seated", person.name, Component.translatable("office.colonydynasty." + office.key()));
     }
 
@@ -1268,9 +1277,14 @@ public final class Board {
         }
         if (page.row("ability", text("ability"), text("ability_sub", me.charisma(), (int) me.influence), GREEN, false)) {
             ability(player, page, data, me);
+            page.act(Act.of("my_tree", null));
         }
+
         if (page.row("habits", text("habits"), text("habits_sub", Looks.traits(data, me).size()), GREEN, false)) {
             habits(page, data, me);
+        }
+        if (!Promises.mine(data, player).isEmpty() && page.row("promises", text("promises"), text("promises_sub", Promises.mine(data, player).size()), GOLD, false)) {
+            promises(player, page, data);
         }
         if (land != null && page.row("home", land.name, Component.translatable("place.colonydynasty." + home.place().key()), GOLD, home.worked < Stories.day(player.server))) {
             page.tag.put("look", Villages.look(player.serverLevel(), land.slot(0), land.female(0), Folk.RULER));
@@ -1278,6 +1292,25 @@ public final class Board {
             page.lines.add(where(player, land));
             page.lines.addAll(Residents.lines(player, land, home));
             Residents.homeActs(player, land).forEach(page::act);
+        }
+    }
+
+    /** 하소연에 "그럴게요!"라고 한 약속. 조건이 풀리면 사라진다. */
+    private static void promises(ServerPlayer player, Page page, DynastyData data) {
+        page.line("promises_how");
+        boolean home = false;
+        for (DynastyData.Promise promise : Promises.mine(data, player)) {
+            IColony colony = Citizens.byKey(promise.colony());
+            ICitizenData citizen = colony == null ? null : colony.getCitizenManager().getCivilian(promise.citizen());
+            if (citizen == null) {
+                continue;
+            }
+            BlockPos at = Promises.where(citizen);
+            page.lines.add(text("promise_line", citizen.getName(), at.getX(), at.getY(), at.getZ(), Net.read(promise.inquiry())));
+            home |= promise.validator().contains("homelessness");
+        }
+        if (home) {
+            page.line("promises_home");
         }
     }
 

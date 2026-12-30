@@ -75,7 +75,7 @@ public final class Reforms {
         Person king = SocialService.personOf(dynasty, player);
         for (IColony colony : Nations.colonies(server, me)) {
             colony.getCitizenManager().getCitizens().stream().filter(c -> !c.isChild()).map(c -> Citizens.person(dynasty, c)).filter(p -> !p.id.equals(king.id))
-                    .forEach(p -> SocialService.bond(dynasty, king, p).change(ANGER));
+                    .forEach(p -> SocialService.bond(dynasty, king, p).change(ANGER, "reason.colonydynasty.reform"));
         }
         Nations.lands(data, me).forEach(land -> land.relation(me).change(ANGER));
         dynasty.setDirty();

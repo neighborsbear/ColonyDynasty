@@ -97,6 +97,8 @@ import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
 import java.util.Arrays;
+import java.util.HashMap;
+import com.neighborsbear.colonydynasty.world.Whereabouts;
 import net.minecraft.server.MinecraftServer;
 import java.util.List;
 import java.util.UUID;
@@ -294,6 +296,68 @@ public class DynastyGameTests {
         s.check(house != null && house.name.equals("Ashford") && person.id.equals(house.ruler), "House was not saved");
         s.check(loaded.name.equals("Ida Ash") && loaded.female && loaded.genome.total() == person.genome.total()
                 && loaded.colony.equals(person.colony) && loaded.houseGeneration == 1, "Person was not saved");
+        s.done();
+    }
+
+    /** 호감도 기록은 같은 날 같은 까닭을 합치고, 저장했다가 다시 읽어도 남는다. */
+    @GameTest(template = EMPTY, batch = "opinionLogMerges")
+    public static void opinionLogMerges(GameTestHelper helper) {
+        Scene s = scene(helper);
+        Bond.clock = 3;
+        UUID player = UUID.randomUUID();
+        UUID person = UUID.randomUUID();
+        Bond bond = new Bond(0);
+        bond.change(5, "deed.colonydynasty.gift");
+        bond.change(3, "deed.colonydynasty.gift");
+        s.check(bond.notes.size() == 1 && bond.notes.get(0).amount() == 8 && bond.notes.get(0).times() == 2, "Same day notes did not merge");
+        s.data.bonds.computeIfAbsent(player, k -> new HashMap<>()).put(person, bond);
+        DynastyData copy = DynastyData.load(s.data.save(new CompoundTag()));
+        Bond loaded = copy.bonds.get(player).get(person);
+        s.check(loaded.notes.size() == 1 && loaded.notes.get(0).times() == 2 && loaded.notes.get(0).why().equals("deed.colonydynasty.gift"), "Notes were not saved");
+        s.data.bonds.remove(player);
+        s.done();
+    }
+
+    /** 실제 일로 연 혼례와 장례 사건은 세워지고, 답하면 끝난다. */
+    @GameTest(template = EMPTY, timeoutTicks = 200, batch = "courtEventsStandAndEnd")
+    public static void courtEventsStandAndEnd(GameTestHelper helper) {
+        Scene s = scene(helper);
+        ICitizenData king = s.citizen("Rex Oak", false);
+        s.ok(DynastyService.found(king, "Oakford"));
+        Person bride = s.person(s.citizen("Ida Ash", true));
+        Person groom = s.person(s.citizen("Otto Elm", false));
+        Person dead = s.person(s.citizen("Mae Fir", true));
+        House house = s.house();
+        s.check(CourtService.raise(s.data, s.colony, CourtEvent.WEDDING, bride, groom) && house.court != null, "Wedding court did not open");
+        s.check(CourtService.stands(s.data, s.colony, house), "Wedding court did not stand");
+        s.ok(CourtService.answer(s.data, s.colony, house, s.player, 1, 0));
+        s.check(house.court == null, "Answering the wedding did not end the court");
+        dead.alive = false;
+        s.check(CourtService.raise(s.data, s.colony, CourtEvent.MOURNING, bride, dead) && CourtService.stands(s.data, s.colony, house), "Mourning court did not stand");
+        s.ok(CourtService.answer(s.data, s.colony, house, s.player, 1, 0));
+        s.check(house.court == null, "Answering the mourning did not end the court");
+        s.done();
+    }
+
+    /** 가문도 플레이어도 없는 아이는 배움의 때가 되어도 떼지 않는다. */
+    @GameTest(template = EMPTY, batch = "playerlessChildNotWeaned")
+    public static void playerlessChildNotWeaned(GameTestHelper helper) {
+        Scene s = scene(helper);
+        ICitizenData child = s.citizen("Lia Fern", true);
+        child.setIsChild(true);
+        s.check(!Schooling.wean(child), "A playerless child without a house was weaned");
+        s.done();
+    }
+
+    /** 이름을 누를 수 있게 바꾼 글에는 누름 동작이 붙는다. */
+    @GameTest(template = EMPTY, batch = "whereaboutsLinksNames")
+    public static void whereaboutsLinksNames(GameTestHelper helper) {
+        Scene s = scene(helper);
+        ICitizenData citizen = s.citizen("Ida Ash", true);
+        s.ok(DynastyService.found(citizen, "Ashford"));
+        Component out = Whereabouts.link(s.data, s.colony, Component.translatable("message.colonydynasty.promised", "Ida Ash"));
+        Object arg = ((TranslatableContents) out.getContents()).getArgs()[0];
+        s.check(arg instanceof Component named && named.getStyle().getClickEvent() != null, "The name was not clickable");
         s.done();
     }
 
@@ -583,7 +647,8 @@ public class DynastyGameTests {
         dead.age = 12345;
         dead.partner = first.id;
         CompoundTag before = Looks.of(s.data, s.level, dead).copy();
-        SocialService.bond(s.data, first, dead).change(30);
+        SocialService.bond(s.data, first, dead).change(30, "reason.colonydynasty.command");
+
         s.data.state.die(dead, ModConfig.rules());
         dead.died = 0;
         int empty = size(s);
