@@ -22,6 +22,8 @@ final class Downed {
     static final int DECAY = 400;
     /** 같은 편이 붙어 있어야 일어나는 시간. 5초다. */
     static final int HELP = 100;
+    /** 의무병이 붙으면 쓰러진 병사가 일어나기까지의 틱. 2초다. */
+    static final int MEDIC_HELP = 40;
     /** 붙어 있는 거리(칸). */
     static final double NEAR = 2;
     /** 그물에 묶인 뒤 맞아야 쓰러지는 수, 빈손이나 막대기로 체력 25% 밑의 적을 때려야 하는 수. */
@@ -99,9 +101,14 @@ final class Downed {
         List<Townsman> able = t.level().getEntitiesOfClass(Townsman.class, t.getBoundingBox().inflate(48),
                 other -> other != t && other.isAlive() && other.down == 0 && other.held == 0 && !other.bound && t.sameSide(other));
         // 싸우고 있지 않은 가장 가까운 동료가 온다
-        able.stream().filter(other -> other.getTarget() == null).min(Comparator.comparingDouble(other -> other.distanceToSqr(t))).ifPresent(other -> other.helpTo = t);
+        // 의무병이 먼저 달려간다. 싸우지 않으니 표적이 없어 늘 여기 든다
+        able.stream().filter(other -> other.getTarget() == null)
+                .min(Comparator.comparing((Townsman other) -> !other.medic()).thenComparingDouble(other -> other.distanceToSqr(t)))
+                .ifPresent(other -> other.helpTo = t);
+        // 의무병이 5초가 아니라 2초 붙어 있으면 일으킨다
+        boolean medic = able.stream().anyMatch(other -> other.medic() && other.distanceTo(t) <= NEAR);
         t.aid = able.stream().anyMatch(other -> other.distanceTo(t) <= NEAR) ? t.aid + 10 : 0;
-        if (t.aid >= HELP) {
+        if (t.aid >= (medic ? MEDIC_HELP : HELP)) {
             rise(t);
         }
     }

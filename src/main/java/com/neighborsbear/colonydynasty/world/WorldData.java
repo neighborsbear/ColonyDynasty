@@ -7,6 +7,8 @@ import com.neighborsbear.colonydynasty.core.Land;
 import com.neighborsbear.colonydynasty.core.Lodger;
 import com.neighborsbear.colonydynasty.core.Spot;
 import com.neighborsbear.colonydynasty.core.Nation;
+import com.neighborsbear.colonydynasty.core.Party;
+import com.neighborsbear.colonydynasty.core.Squad;
 import com.neighborsbear.colonydynasty.core.Reform;
 import com.neighborsbear.colonydynasty.core.Omen;
 import com.neighborsbear.colonydynasty.core.Relation;
@@ -112,6 +114,30 @@ public class WorldData extends SavedData {
     }
 
     public final List<Offer> offers = new ArrayList<>();
+    /** 플레이어마다의 분대. 한 사람은 한 분대에만 있다. */
+    public final Map<UUID, List<Squad>> squads = new HashMap<>();
+    /** 플레이어마다 싸움에 데려가지 않기로 기억한 사람("남김"). 여기 없는 사람은 데려간다. */
+    public final Map<UUID, Set<UUID>> stays = new HashMap<>();
+    /** 플레이어마다의 원정 팀 기억. */
+    public final Map<UUID, List<Party>> parties = new HashMap<>();
+    /** 플레이어마다 지난 전투에 데려갔던 사람("지난 구성"). */
+    public final Map<UUID, List<UUID>> lastBattle = new HashMap<>();
+    /** 분대와 팀에 붙일 다음 번호. */
+    public long memoryId = 1;
+
+    /** 이 사람이 속한 분대의 번호. 없으면 0이다. */
+    public long squadOf(UUID player, UUID person) {
+        if (person == null) {
+            return 0;
+        }
+        for (Squad squad : squads.getOrDefault(player, List.of())) {
+            if (squad.has(person)) {
+                return squad.id;
+            }
+        }
+        return 0;
+    }
+
     /** 시작 왕국의 자리. 없으면 비어 있다. */
     public CompoundTag kingdom = new CompoundTag();
 
@@ -216,6 +242,22 @@ public class WorldData extends SavedData {
         hiding.getAllKeys().forEach(key -> data.hiding.put(UUID.fromString(key), hiding.getLong(key)));
         CompoundTag wounded = tag.getCompound("wounded");
         wounded.getAllKeys().forEach(key -> data.wounded.put(UUID.fromString(key), wounded.getLong(key)));
+        each(tag, "squads", t -> {
+            Squad squad = new Squad(t.getLong("id"), t.getString("name"), t.getInt("color"));
+            readUuids(t.getList("members", Tag.TAG_STRING)).forEach(squad::add);
+            data.squads.computeIfAbsent(t.getUUID("owner"), key -> new ArrayList<>()).add(squad);
+        });
+        each(tag, "stays", t -> data.stays.put(t.getUUID("owner"), new HashSet<>(readUuids(t.getList("people", Tag.TAG_STRING)))));
+        each(tag, "parties", t -> {
+            Party party = new Party(t.getLong("id"), t.getString("name"));
+            party.favorite = t.getBoolean("favorite");
+            party.day = t.getLong("day");
+            party.to = t.getString("to");
+            party.people.addAll(readUuids(t.getList("people", Tag.TAG_STRING)));
+            data.parties.computeIfAbsent(t.getUUID("owner"), key -> new ArrayList<>()).add(party);
+        });
+        each(tag, "lastBattle", t -> data.lastBattle.put(t.getUUID("owner"), readUuids(t.getList("people", Tag.TAG_STRING))));
+        data.memoryId = Math.max(1, tag.getLong("memoryId"));
         each(tag, "captives", t -> data.captives.add(new Captive(t.getUUID("land"), t.getString("name"), t.hasUUID("person") ? t.getUUID("person") : null,
                 t.getBoolean("female"), t.getUUID("captor"), t.getLong("day"), t.getBoolean("ruler"))));
         each(tag, "jailed", t -> data.jailed.put(t.getUUID("player"), Jail.read(t)));
@@ -504,6 +546,37 @@ public class WorldData extends SavedData {
         tag.put("secrets", list(secrets.entrySet(), (entry, t) -> Secrets.write(entry.getKey(), entry.getValue(), t)));
         tag.put("hiding", Secrets.days(hiding));
         tag.put("wounded", Secrets.days(wounded));
+        tag.put("squads", list(flat(squads), (entry, t) -> {
+            Squad squad = entry.getValue();
+            t.putUUID("owner", entry.getKey());
+            t.putLong("id", squad.id);
+            t.putString("name", squad.name);
+            t.putInt("color", squad.color);
+            t.put("members", uuids(squad.members));
+            return t;
+        }));
+        tag.put("stays", list(stays.entrySet(), (entry, t) -> {
+            t.putUUID("owner", entry.getKey());
+            t.put("people", uuids(entry.getValue()));
+            return t;
+        }));
+        tag.put("parties", list(flat(parties), (entry, t) -> {
+            Party party = entry.getValue();
+            t.putUUID("owner", entry.getKey());
+            t.putLong("id", party.id);
+            t.putString("name", party.name);
+            t.putBoolean("favorite", party.favorite);
+            t.putLong("day", party.day);
+            t.putString("to", party.to);
+            t.put("people", uuids(party.people));
+            return t;
+        }));
+        tag.put("lastBattle", list(lastBattle.entrySet(), (entry, t) -> {
+            t.putUUID("owner", entry.getKey());
+            t.put("people", uuids(entry.getValue()));
+            return t;
+        }));
+        tag.putLong("memoryId", memoryId);
         tag.put("captives", list(captives, (captive, t) -> {
             t.putUUID("land", captive.land());
             t.putString("name", captive.name());
@@ -676,6 +749,27 @@ public class WorldData extends SavedData {
         for (Tag entry : tag.getList(key, Tag.TAG_COMPOUND)) {
             reader.accept((CompoundTag) entry);
         }
+    }
+
+    /** 플레이어마다 묶인 목록을 (플레이어, 항목) 쌍으로 펼친다. */
+    static <T> List<Map.Entry<UUID, T>> flat(Map<UUID, List<T>> map) {
+        List<Map.Entry<UUID, T>> out = new ArrayList<>();
+        map.forEach((owner, items) -> items.forEach(item -> out.add(Map.entry(owner, item))));
+        return out;
+    }
+
+    static ListTag uuids(Collection<UUID> ids) {
+        ListTag list = new ListTag();
+        ids.forEach(id -> list.add(StringTag.valueOf(id.toString())));
+        return list;
+    }
+
+    static List<UUID> readUuids(ListTag list) {
+        List<UUID> ids = new ArrayList<>();
+        for (Tag entry : list) {
+            ids.add(UUID.fromString(entry.getAsString()));
+        }
+        return ids;
     }
 
     static <T> ListTag list(Collection<T> values, BiFunction<T, CompoundTag, CompoundTag> writer) {

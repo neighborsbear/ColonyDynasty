@@ -3,8 +3,10 @@ package com.neighborsbear.colonydynasty.core;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.random.RandomGenerator;
@@ -33,9 +35,9 @@ public final class Battle {
         MUSTER, FIGHT, WON, LOST
     }
 
-    /** 우리 병사에게 내린 명령. */
+    /** 우리 병사에게 내린 명령. MOVE는 정해 둔 자리로 가는 명령이다. */
     public enum Order {
-        ATTACK, DEFEND, RETREAT;
+        ATTACK, DEFEND, RETREAT, MOVE;
 
         public String key() {
             return name().toLowerCase(Locale.ROOT);
@@ -79,6 +81,10 @@ public final class Battle {
         public final int might;
         public final int wit;
         public State state = State.READY;
+        public Origin origin = Origin.GUARD;
+        public Role role = Role.MELEE;
+        /** 속한 분대의 id. 없으면 0이다. */
+        public long squad;
 
         public Troop(String colony, int citizen, UUID person, String name, int might, int wit) {
             this.colony = colony;
@@ -92,8 +98,33 @@ public final class Battle {
 
     /** 준비 시간. 60초다. */
     public static final int MUSTER_TICKS = 1200;
-    /** 한 번에 전장에 나와 있는 적의 최대 수. */
-    public static final int FRONT = 12;
+    /** 우리 병사의 출처. GUARD는 경비병과 치료사, LEVY는 징집된 어른 시민이다. */
+    public enum Origin {
+        GUARD, LEVY;
+
+        public static Origin byKey(String key) {
+            for (Origin origin : values()) {
+                if (origin.name().equalsIgnoreCase(key)) {
+                    return origin;
+                }
+            }
+            return GUARD;
+        }
+    }
+
+    /** 우리 병사의 병종. ARCHER는 활을 쏘고, HEALER는 싸우지 않고 쓰러진 편을 일으키고 다친 편을 고친다. */
+    public enum Role {
+        MELEE, ARCHER, HEALER;
+
+        public static Role byKey(String key) {
+            for (Role role : values()) {
+                if (role.name().equalsIgnoreCase(key)) {
+                    return role;
+                }
+            }
+            return MELEE;
+        }
+    }
 
     public final Kind kind;
     public final String dimension;
@@ -104,6 +135,8 @@ public final class Battle {
     public Order order = Order.ATTACK;
     /** 준비 시간에 남은 틱. */
     public int ticks = MUSTER_TICKS;
+    /** 한 번에 전장에 나와 있는 적의 최대 수. 0이면 제한이 없다. 설정에서 정한다. 저장하지 않는다. */
+    public int front;
     /** 아직 나오지 않은 적. */
     public int reserve;
     /** 나와 있는 적. */
@@ -115,6 +148,12 @@ public final class Battle {
     public Leader leader = Leader.UP;
     /** 우두머리의 후계자를 이미 썼는지. */
     public boolean heirUsed;
+    /** 분대마다 내린 명령. 여기 없는 분대는 전체 명령을 따른다. */
+    public final Map<Long, Order> orders = new HashMap<>();
+    /** 분대마다 정해 둔 자리(x, y, z). MOVE 명령이 가는 곳이다. */
+    public final Map<Long, int[]> spots = new HashMap<>();
+    /** 방어전에서 마을에 있던 자리에서 싸우는 전투원 수. 싸움 밖에서 세지 않고 막대의 우리 수에만 더한다. */
+    public int garrison;
     /** 다음에 나오는 적을 우두머리로 세워야 하는지. */
     public boolean bossReady;
     /** 플레이어가 전장에서 떠난 틱. 가까이 있으면 -1. */
@@ -137,15 +176,23 @@ public final class Battle {
         this.reserve = start;
     }
 
-    /** 이 싸움 종류에 적이 몇 명 오는지. 이웃의 병사 수 army에 따른다. */
-    public static int foes(Kind kind, double army) {
-        int base = 4 + (int) (army / 6);
-        return switch (kind) {
-            case FIELD -> Math.min(30, base);
-            case SIEGE -> Math.min(30, base * 3 / 2);
-            case PLUNDER -> Math.min(30, Math.max(3, base / 2));
-            case DEFEND -> Math.min(10, 3 + (int) (army / 12));
+    /** 이 싸움 종류에 적이 몇 명 오는지. 이웃의 병력 army에 따른다. 들판 70%, 공성 전부, 약탈 40%, 방어 50%, 최소 3명. max가 0보다 크면 그 이상 오지 않는다. */
+    public static int foes(Kind kind, double army, int max) {
+        double share = switch (kind) {
+            case FIELD -> 0.7;
+            case SIEGE -> 1.0;
+            case PLUNDER -> 0.4;
+            case DEFEND -> 0.5;
         };
+        // 너무 큰 병력이 정수로 넘치지 않게 먼저 자른다
+        double raw = Math.max(0, Math.min(1_000_000, army)) * share;
+        int count = Math.max(3, (int) Math.min(1_000_000, Math.floor(raw)));
+        return max > 0 ? Math.min(count, max) : count;
+    }
+
+    /** 이 분대의 명령. 분대 명령이 없으면 전체 명령을 따른다. */
+    public Order orderOf(long squad) {
+        return squad == 0 ? order : orders.getOrDefault(squad, order);
     }
 
     /** 우두머리가 있는 싸움인지. 들판과 공성에만 있다. */
@@ -279,10 +326,10 @@ public final class Battle {
         return retreat ? lost / 2 : lost;
     }
 
-    /** 다치고도 살아남을 확률. 힘과 지혜(0~100)가 높고 병원이 있으면 높다. */
-    public static double survival(int might, int wit, boolean hospital) {
-        double value = 0.35 + might * 0.003 + wit * 0.0015 + (hospital ? 0.1 : 0);
-        return Math.max(0.35, Math.min(0.9, value));
+    /** 다치고도 살아남을 확률. 힘과 지혜(0~100)가 높고, 병원이 있으면, 살아 있는 의무병이 있으면 높다. 0.35~0.95. */
+    public static double survival(int might, int wit, boolean hospital, boolean medic) {
+        double value = 0.35 + might * 0.003 + wit * 0.0015 + (hospital ? 0.1 : 0) + (medic ? 0.15 : 0);
+        return Math.max(0.35, Math.min(0.95, value));
     }
 
     /** 저장에서 돌아온 뒤. 전장에 나와 있던 병사는 준비 상태로 돌아가고, 나와 있던 적은 아직 나오지 않은 수로 돌아간다. */

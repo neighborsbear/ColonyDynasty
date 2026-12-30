@@ -14,16 +14,26 @@ class BattleTest {
     }
 
     @Test
-    void foesGrowWithArmyAndStopAtTheirCaps() {
-        assertEquals(4, Battle.foes(Battle.Kind.FIELD, 0));
-        assertEquals(10, Battle.foes(Battle.Kind.FIELD, 36));
-        assertEquals(30, Battle.foes(Battle.Kind.FIELD, 1000));
-        assertEquals(15, Battle.foes(Battle.Kind.SIEGE, 36));
-        assertEquals(30, Battle.foes(Battle.Kind.SIEGE, 1000));
-        assertEquals(5, Battle.foes(Battle.Kind.PLUNDER, 36));
-        assertEquals(3, Battle.foes(Battle.Kind.PLUNDER, 0));
-        assertEquals(3, Battle.foes(Battle.Kind.DEFEND, 0));
-        assertEquals(10, Battle.foes(Battle.Kind.DEFEND, 1000));
+    void foesGrowWithArmyByKindAndMinimumIsThree() {
+        // 들판 70%, 공성 전부, 약탈 40%, 방어 50%, 최소 3명. 제한 0은 없음
+        assertEquals(3, Battle.foes(Battle.Kind.FIELD, 0, 0));
+        assertEquals(25, Battle.foes(Battle.Kind.FIELD, 36, 0));
+        assertEquals(700, Battle.foes(Battle.Kind.FIELD, 1000, 0));
+        assertEquals(36, Battle.foes(Battle.Kind.SIEGE, 36, 0));
+        assertEquals(1000, Battle.foes(Battle.Kind.SIEGE, 1000, 0));
+        assertEquals(14, Battle.foes(Battle.Kind.PLUNDER, 36, 0));
+        assertEquals(3, Battle.foes(Battle.Kind.PLUNDER, 0, 0));
+        assertEquals(3, Battle.foes(Battle.Kind.DEFEND, 0, 0));
+        assertEquals(500, Battle.foes(Battle.Kind.DEFEND, 1000, 0));
+    }
+
+    @Test
+    void foesCapAndHugeArmiesDoNotOverflow() {
+        assertEquals(24, Battle.foes(Battle.Kind.FIELD, 1000, 24));
+        assertEquals(10, Battle.foes(Battle.Kind.FIELD, 36, 10));
+        assertEquals(3, Battle.foes(Battle.Kind.FIELD, -5, 0));
+        assertTrue(Battle.foes(Battle.Kind.SIEGE, 1e300, 0) > 0);
+        assertEquals(1_000_000, Battle.foes(Battle.Kind.SIEGE, 1e300, 0));
     }
 
     @Test
@@ -113,13 +123,19 @@ class BattleTest {
 
     @Test
     void survivalGrowsWithAbilityAndStaysInRange() {
-        double low = Battle.survival(0, 0, false);
-        double mid = Battle.survival(20, 20, false);
-        double high = Battle.survival(100, 100, true);
+        double low = Battle.survival(0, 0, false, false);
+        double mid = Battle.survival(20, 20, false, false);
+        double high = Battle.survival(100, 100, true, false);
         assertTrue(low >= 0.35 && low <= 0.9);
         assertTrue(mid >= low);
         assertEquals(0.9, high, 1e-9);
-        assertTrue(Battle.survival(10, 10, true) > Battle.survival(10, 10, false));
+        assertTrue(Battle.survival(10, 10, true, false) > Battle.survival(10, 10, false, false));
+    }
+
+    @Test
+    void aMedicRaisesSurvivalUpToNinetyFivePercent() {
+        assertEquals(Battle.survival(10, 10, false, false) + 0.15, Battle.survival(10, 10, false, true), 1e-9);
+        assertEquals(0.95, Battle.survival(100, 100, true, true), 1e-9);
     }
 
     @Test

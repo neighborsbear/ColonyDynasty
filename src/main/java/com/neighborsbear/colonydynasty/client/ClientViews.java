@@ -56,9 +56,17 @@ public final class ClientViews {
                 seals = tag.getList("seals", Tag.TAG_COMPOUND);
             }
             case "tree" -> mc.setScreen(new FamilyTreeScreen(tag, mc.screen));
+            case "roster" -> mc.setScreen(new RosterScreen(tag, mc.screen));
+            case "roster_note" -> {
+                if (mc.screen instanceof RosterScreen roster) {
+                    roster.answer(Net.read(tag.getString("text")), tag.getBoolean("close"));
+                }
+            }
             case "faces" -> {
                 if (mc.screen instanceof FamilyTreeScreen tree) {
                     tree.addFaces(tag);
+                } else if (mc.screen instanceof RosterScreen roster) {
+                    roster.addFaces(tag);
                 }
             }
             case "court" -> mc.setScreen(new CourtScreen(tag));

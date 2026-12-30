@@ -157,7 +157,9 @@ public final class ClientTour {
             if (mc.screen instanceof TitleScreen && ++ticks > 40) {
                 started = true;
                 ticks = 0;
-                if (WORLD) {
+                if ("roster".equals(System.getProperty("colonydynasty.tour"))) {
+                    RosterTour.script();
+                } else if (WORLD) {
                     WorldTour.script();
                 } else {
                     script();

@@ -90,7 +90,9 @@ public final class ModConfig {
     private static final ForgeConfigSpec.BooleanValue RAIDS = reg(BUILDER.comment("Let hostile neighbors declare war on players and send soldiers to their colonies. Only while the player is online.").define("lands.raids", true));
     private static final ForgeConfigSpec.BooleanValue PLAYER_DOWN = reg(BUILDER.comment("Let a player who falls in a battle lie down for a minute instead of dying. Then the neighbor takes the player captive, unless the player is lifted before.").define("lands.playerDown", true));
     private static final ForgeConfigSpec.BooleanValue DISTANT_BATTLES = reg(BUILDER.comment("Fight wars with numbers once a day without going to the battlefield. Off: a day without a battle moves the war score by 3, and every third day the neighbor sends a raid that the player must defend on the field.").define("lands.distantBattles", false));
-    private static final ForgeConfigSpec.IntValue MAX_TROOPS = reg(BUILDER.comment("Most citizens of the player who join a battle on the field.").defineInRange("lands.maxTroops", 24, 0, 64));
+    private static final ForgeConfigSpec.IntValue MAX_TROOPS = reg(whole("lands.maxTroops", "Most citizens of the player who join a battle. 0 means no limit.", 0));
+    private static final ForgeConfigSpec.IntValue MAX_FOES = reg(whole("lands.maxFoes", "Most foes that come to one battle. 0 means no limit, otherwise the share of the neighbor's army is cut to this.", 0));
+    private static final ForgeConfigSpec.IntValue BATTLE_FRONT = reg(whole("lands.battleFront", "Most foes out on the field at the same time. 0 means no limit.", 0));
     private static final ForgeConfigSpec.EnumValue<Horses.Trade> HORSE_TRADE = reg(BUILDER.comment("When towns and larger neighbors have a stable with a horse trader. MOD: only with Icy's Better Horses. ALWAYS: also without it, selling vanilla horses.").defineEnum("lands.horseTraders", Horses.Trade.MOD));
     private static final ForgeConfigSpec.EnumValue<Horses.Trade> SHIP_TRADE = reg(BUILDER.comment("When towns and larger neighbors on the coast have a harbor with a shipwright. MOD: only with a ship mod (Small Ships or Not So Small Ships). ALWAYS: also without one, selling vanilla boats. NEVER: no harbor.").defineEnum("lands.shipTraders", Horses.Trade.ALWAYS));
     private static final ForgeConfigSpec.EnumValue<Names.Tongue> LANGUAGE_NAMES = reg(BUILDER.comment("Language of the names of people, families and settlements, and of the citizens of MineColonies colonies. AUTO: in singleplayer the game language, on a dedicated server English. KOREAN: Korean names (choose it on a dedicated server). ENGLISH: English names.").defineEnum("language.names", Names.Tongue.AUTO));
@@ -398,6 +400,14 @@ public final class ModConfig {
 
     public static int maxTroops() {
         return MAX_TROOPS.get();
+    }
+
+    public static int maxFoes() {
+        return MAX_FOES.get();
+    }
+
+    public static int battleFront() {
+        return BATTLE_FRONT.get();
     }
 
     public static boolean startKingdom() {
