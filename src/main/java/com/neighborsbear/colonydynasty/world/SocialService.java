@@ -9,6 +9,7 @@ import com.neighborsbear.colonydynasty.compat.Citizens;
 import com.neighborsbear.colonydynasty.compat.McaBridge;
 import com.neighborsbear.colonydynasty.core.Aptitude;
 import com.neighborsbear.colonydynasty.core.Bond;
+import com.neighborsbear.colonydynasty.core.Courtship;
 import com.neighborsbear.colonydynasty.core.Deed;
 import com.neighborsbear.colonydynasty.core.Genome;
 import com.neighborsbear.colonydynasty.core.DynastyState;
@@ -121,14 +122,18 @@ public final class SocialService {
         return citizen.id.equals(player.partner) || player.spouses.contains(citizen.id);
     }
 
-    /** 아이가 어른이 되었다. 어릴 때 맺어진 약혼은 없던 일이 된다. */
+    /** 애인이고 함께 낳은 아이가 있으면, 상대에게 다른 배우자가 있어도 청혼할 수 있다. */
+    static boolean wedsLover(DynastyData data, Person me, Person other) {
+        return Courtship.dating(me, other) && data.state.childrenOf(me.id).stream().anyMatch(c -> c.parents().anyMatch(other.id::equals));
+    }
+
+    /** 아이가 어른이 되었다. 약혼은 둘 다 어른이 되었을 때 혼인으로 바뀐다. 한쪽이 아직 아이면 약혼은 그대로다. */
     public static void grownUp(DynastyData data, Person child) {
         child.adult = true;
         Person other = data.state.person(child.betrothed);
-        if (other != null && child.id.equals(other.betrothed)) {
-            other.betrothed = null;
+        if (other != null && other.alive && other.adult && child.id.equals(other.betrothed)) {
+            wed(data, child, other);
         }
-        child.betrothed = null;
         data.setDirty();
     }
 
@@ -159,8 +164,9 @@ public final class SocialService {
         bond.today(player.server.overworld().getGameTime() / Life.DAY);
         Component hidden = Component.empty();
         boolean child = citizen.isChild();
-        // 연애와 혼인은 어른끼리의 일이다. 어느 한쪽이라도 아이면 보이지 않는다
+        // 혼인, 입맞춤, 아이는 어른끼리의 일이다. 어느 한쪽이라도 아이면 보이지 않는다. 사귀기와 약혼은 나이와 상관없다
         boolean minor = child || !other.adult || !me.adult;
+        boolean creative = player.getAbilities().instabuild;
         double kinship = data.state.closeness(me, other);
         boolean direct = data.state.direct(me, other);
         boolean tired = bond.tired(other.personality());
@@ -173,28 +179,41 @@ public final class SocialService {
             case CHAT, JOKE, STORY, PRAISE -> tired ? why("tired") : null;
             case GIFT -> bond.gifted ? why("gifted") : player.getMainHandItem().isEmpty() ? why("empty_hand") : null;
             case HUG -> tired ? why("tired") : bond.opinion < hug(me, other) ? why("opinion", hug(me, other)) : null;
-            case KISS -> minor || direct || !married(me, other) ? hidden : tired ? why("tired") : bond.opinion < Bond.FLIRT ? why("opinion", Bond.FLIRT) : null;
+            // 혼인하거나 사귀는 사이, 호감도가 높은 약혼한 사이는 제한 없이 입맞출 수 있다. 약혼은 아이와 하므로 나이는 보지 않는다
+            case KISS -> (direct && !Courtship.dating(me, other)) || !(married(me, other) || Courtship.dating(me, other) || engaged) ? hidden
+                    : married(me, other) || Courtship.dating(me, other) ? null
+                    : bond.opinion < Bond.FLIRT ? why("opinion", Bond.FLIRT) : null;
             case FOLLOW, STAY -> (deed == Deed.FOLLOW ? Followers.follows(other.id) : Followers.stays(other.id)) ? hidden
                     : citizen.getColony().getRaiderManager().isRaided() ? why("raid")
                     : bond.opinion < Bond.FOLLOW && !Citizens.canManage(player, citizen.getColony()) ? why("opinion", Bond.FOLLOW) : null;
             case RELEASE -> Followers.follows(other.id) || Followers.stays(other.id) ? null : hidden;
-            case FLIRT -> minor || direct ? hidden : tired ? why("tired") : bond.opinion < Bond.FLIRT ? why("opinion", Bond.FLIRT) : null;
+            // 애정표현은 누구에게나 할 수 있다. 사귀자고 하는 것은 구애다
+            case FLIRT -> direct ? hidden : tired ? why("tired") : bond.opinion < Bond.FLIRT ? why("opinion", Bond.FLIRT) : null;
+            // 애인 관계면 구애는 나오지 않는다. 직계는 이유와 함께 보여 준다. 약혼이나 혼인한 사이는 이유를 적는다
+            // 애인이나 배우자가 있으면 구애는 나오지 않는다. 약혼한 사이는 이유를 적는다
+            case DATE -> Courtship.dating(me, other) || married(me, other) ? hidden
+                    : engaged ? why("already_engaged")
+                    : tired ? why("tired") : bond.opinion < Bond.FLIRT ? why("opinion", Bond.FLIRT) : null;
+            // 창조 모드는 왕의 허락 없이, 호감도만 있으면 청혼한다
+            // 애인과 자식이 있으면 상대에게 다른 배우자가 있어도 청혼한다. 그 배우자와는 이혼한다
             case PROPOSE -> minor || married(me, other) ? hidden
-                    : DynastyService.taken(data, citizen, other) ? why("they_married")
+                    : DynastyService.taken(data, citizen, other) && !wedsLover(data, me, other) ? why(Courtship.dating(me, other) ? "dating_spouse" : "they_married")
                     : bond.opinion < wanted ? why(aversion > 0 ? "opinion_kin" : "opinion", wanted)
                     : contract(player).isEmpty() ? why("contract")
-                    : needsBlessing(data, player, citizen.getColony(), other) && house.petition(player.getUUID()) != null ? why("petition") : null;
-            case ENGAGE -> minor || engaged || married(me, other) || me.partner != null || DynastyService.taken(data, citizen, other) ? hidden
+                    : !creative && needsBlessing(data, player, citizen.getColony(), other) && house.petition(player.getUUID()) != null ? why("petition") : null;
+            // 약혼은 둘 중 한쪽이라도 아이일 때만 한다. 창조 모드는 반지 없이 호감도만 있으면 된다
+            case ENGAGE -> direct || !Courtship.minors(me, other) || engaged || married(me, other) || me.partner != null || DynastyService.taken(data, citizen, other) ? hidden
                     : me.betrothed != null ? why("you_engaged") : other.betrothed != null ? why("they_engaged")
                     : bond.opinion < Bond.ENGAGE + aversion ? why(aversion > 0 ? "opinion_kin" : "opinion", Bond.ENGAGE + aversion)
-                    : ring(player, ENGAGEMENT).isEmpty() ? why("ring") : null;
+                    : !creative && ring(player, ENGAGEMENT).isEmpty() ? why("ring") : null;
             case CARRY -> !Cradles.infant(citizen, other) || citizen.getEntity().map(Cradles::cradled).orElse(true) ? hidden
                     : player.isVehicle() ? why("arms_full") : bond.opinion < 0 ? why("opinion", 0) : null;
             case HOLD -> !Cradles.small(me) || !data.state.raised(me, other) || player.isPassenger() ? hidden
                     : citizen.getEntity().map(Entity::isVehicle).orElse(true) ? why("arms_full_other") : null;
             case ADOPT -> Adoptions.obstacle(data, me, citizen, other, bond);
-            case BREAK_OFF -> engaged ? null : hidden;
-            case CHILD -> minor || !married(me, other) || me.female == other.female ? hidden : childBlock(data, player, me, other);
+            case BREAK_OFF -> engaged || Courtship.dating(me, other) ? null : hidden;
+            // 배우자가 있어도 애인과는 몰래 아이를 가질 수 있다
+            case CHILD -> minor || !(married(me, other) || Courtship.dating(me, other)) || me.female == other.female ? hidden : childBlock(data, player, me, other);
             case DIVORCE -> married(me, other) ? null : hidden;
             case HEIR -> led == null || !led.id.equals(other.house) || other.id.equals(led.ruler)
                     ? hidden : other.id.equals(led.chosenHeir) ? why("is_heir") : null;
@@ -280,6 +299,13 @@ public final class SocialService {
                 Skills.practice(player, Skill.Intelligence, 3);
                 yield say(deed.key() + (change > 0 ? ".good" : ".bad"), speaker(me, other, citizen.isChild()), citizen.getRandom(), change);
             }
+            case DATE -> {
+                // 구애는 사귀자는 것이다. 기록은 남지 않는다
+                int change = talk(bond, Deed.FLIRT, me, other, citizen);
+                data.state.date(me, other);
+                Lifestyle.onDeed(data, player, me, citizen, other, deed, change);
+                yield say("flirt" + (change > 0 ? ".good" : ".bad"), speaker(me, other, citizen.isChild()), citizen.getRandom(), change);
+            }
             case GIFT -> {
                 Gifted gift = gift(player, data, other, bond, personality);
                 if (gift.avoids() != null) {
@@ -297,7 +323,7 @@ public final class SocialService {
                 yield say(deed.key(), citizen, 0);
             }
             case PROPOSE -> {
-                if (needsBlessing(data, player, citizen.getColony(), other)) {
+                if (!player.getAbilities().instabuild && needsBlessing(data, player, citizen.getColony(), other)) {
                     yield Realm.petition(data, citizen.getColony(), player, Petition.Kind.MARRIAGE, other.id).message().copy().withStyle(ChatFormatting.DARK_GREEN);
                 }
                 bond.blessed = false;
@@ -305,6 +331,14 @@ public final class SocialService {
                 // 반지를 끼워 주면 더 기뻐한다
                 int joy = token.is(WEDDING) ? 30 : 20;
                 token.shrink(1);
+                if (wedsLover(data, me, other)) {
+                    // 상대의 기존 배우자와는 이혼한다
+                    for (Person old : data.state.spouses(other)) {
+                        if (!old.id.equals(me.id)) {
+                            data.state.part(other, old);
+                        }
+                    }
+                }
                 jilt(data, me, other);
                 wed(data, me, other);
                 bond.change(joy);
@@ -317,18 +351,24 @@ public final class SocialService {
                 yield say("child", citizen, 0);
             }
             case ENGAGE -> {
-                ring(player, ENGAGEMENT).shrink(1);
-                me.betrothed = other.id;
-                other.betrothed = me.id;
+                if (!player.getAbilities().instabuild) {
+                    ring(player, ENGAGEMENT).shrink(1);
+                }
+                data.state.engage(me, other);
                 bond.change(12);
                 DynastyService.announce(citizen.getColony(), Component.translatable("message.colonydynasty.engaged", me.name, other.name).withStyle(ChatFormatting.LIGHT_PURPLE));
                 yield say("engage", citizen, 12);
             }
             case BREAK_OFF -> {
-                me.betrothed = null;
-                other.betrothed = null;
-                bond.change(-35);
-                yield say("break_off", citizen, -35);
+                // 약혼을 깨면 파혼이고, 사귀기만 할 때는 헤어진다. 둘 다 기록은 남지 않는다
+                if (other.id.equals(me.betrothed)) {
+                    data.state.breakOff(me, other);
+                    bond.change(-35);
+                    yield say("break_off", citizen, -35);
+                }
+                data.state.endDating(me, other);
+                bond.change(-10);
+                yield say("break_off_date", citizen, -10);
             }
             case CARRY -> {
                 int joy = bond.tired(personality) ? 0 : Math.max(0, talk(bond, Deed.HUG, me, other, citizen));
