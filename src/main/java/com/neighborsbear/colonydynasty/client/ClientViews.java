@@ -104,6 +104,18 @@ public final class ClientViews {
                 }
             }
             case "founding" -> mc.setScreen(new FoundingScreen(tag.getBoolean("female"), tag.getBoolean("mortal"), tag.getBoolean("noble")));
+            case "command" -> {
+                if (mc.screen instanceof CommandScreen screen) {
+                    screen.update(tag);
+                } else if (tag.getBoolean("open")) {
+                    mc.setScreen(new CommandScreen(tag));
+                }
+            }
+            case "command_close" -> {
+                if (mc.screen instanceof CommandScreen) {
+                    mc.setScreen(null);
+                }
+            }
             default -> {
             }
         }
@@ -157,6 +169,36 @@ public final class ClientViews {
     public static void askBoard(String tab) {
         CompoundTag tag = message("board");
         tag.putString("tab", tab);
+        Net.toServer(tag);
+    }
+
+    /** 지휘 화면을 열어 달라고 서버에 알린다. 싸움이 없으면 서버가 까닭을 알린다. */
+    public static void askCommand() {
+        Net.toServer(message("command_open"));
+    }
+
+    /** 지휘 화면을 닫았다고 서버에 알린다. 서버는 상태를 더 보내지 않는다. */
+    static void askCommandClose() {
+        // 접속이 끊기며 닫힐 때는 보낼 곳이 없다
+        if (Minecraft.getInstance().getConnection() != null) {
+            Net.toServer(message("command_close"));
+        }
+    }
+
+    /** 고른 병사에게 명령을 보낸다. squad가 0보다 크면 그 분대 전체, spot이 있으면 자리, foe가 0 이상이면 찍은 적이다. */
+    static void commandOrder(String order, int[] ids, long squad, int[] spot, int foe) {
+        CompoundTag tag = message("command_order");
+        tag.putString("order", order);
+        tag.putIntArray("ids", ids);
+        if (squad > 0) {
+            tag.putLong("squad", squad);
+        }
+        if (spot != null) {
+            tag.putIntArray("spot", spot);
+        }
+        if (foe >= 0) {
+            tag.putInt("foe", foe);
+        }
         Net.toServer(tag);
     }
 

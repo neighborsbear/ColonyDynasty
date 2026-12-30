@@ -60,6 +60,8 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.StringTag;
 import com.neighborsbear.colonydynasty.core.Squad;
 import com.neighborsbear.colonydynasty.world.Trooper;
+import com.neighborsbear.colonydynasty.world.Commands;
+import net.minecraft.world.phys.Vec3;
 import com.minecolonies.core.colony.jobs.JobHealer;
 import com.minecolonies.core.colony.jobs.guard.JobRanger;
 import java.util.ArrayList;
@@ -2547,6 +2549,189 @@ public class WorldGameTests {
             helper.assertTrue(!foe.isAlive() || foe.getHealth() < before, "The archer did not hit the foe");
             done(s);
         });
+    }
+
+    /** 지휘 화면의 명령은 고른 병사만 움직인다. 남의 병사와 먼 자리는 거절한다. */
+    @GameTest(template = EMPTY, batch = "worldCommandMove", timeoutTicks = 200)
+    public static void commandMovesOnlyTheChosenAndRefusesOthers(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        UUID me = s.player().getUUID();
+        Land enemy = land(s, 900, Scale.TOWN);
+        s.ok(Wars.declare(s.player(), enemy, false));
+        War war = enemy.relation(me).war;
+        Battle battle = field(s, war);
+        Trooper chosen = placed(s, battle, me, Battle.Role.MELEE, s.player().blockPosition().offset(1, 0, 1));
+        Trooper other = placed(s, battle, me, Battle.Role.MELEE, s.player().blockPosition().offset(-1, 0, 1));
+        Trooper stranger = placed(s, battle, UUID.randomUUID(), Battle.Role.MELEE, s.player().blockPosition().offset(2, 0, 2));
+        BlockPos spot = s.player().blockPosition().offset(4, 0, 0);
+        CompoundTag move = new CompoundTag();
+        move.putString("order", "move");
+        move.putIntArray("ids", new int[]{chosen.getId()});
+        move.putIntArray("spot", new int[]{spot.getX(), spot.getY(), spot.getZ()});
+        Commands.order(s.player(), battle, move);
+        s.check(chosen.troop.order == Battle.Order.MOVE && chosen.troop.spot != null, "The chosen one did not get the move");
+        s.check(other.troop.order == null && other.troop.spot == null, "An unchosen one moved");
+        // 남의 병사를 섞으면 명령 전체를 거절한다
+        CompoundTag mixed = new CompoundTag();
+        mixed.putString("order", "attack");
+        mixed.putIntArray("ids", new int[]{other.getId(), stranger.getId()});
+        Commands.order(s.player(), battle, mixed);
+        s.check(other.troop.order == null && stranger.troop.order == null, "A stranger's soldier was ordered");
+        // 전장에서 먼 자리는 거절한다
+        CompoundTag far = new CompoundTag();
+        far.putString("order", "move");
+        far.putIntArray("ids", new int[]{other.getId()});
+        far.putIntArray("spot", new int[]{spot.getX() + 400, spot.getY(), spot.getZ()});
+        Commands.order(s.player(), battle, far);
+        s.check(other.troop.spot == null, "A far spot was accepted");
+        done(s);
+        helper.succeed();
+    }
+
+    /** 분대 명령은 분대 사람들의 따로 받은 명령을 지우고, 전체 명령은 분대까지 지운다. */
+    @GameTest(template = EMPTY, batch = "worldCommandSquad", timeoutTicks = 200)
+    public static void squadOrderClearsOwnOrdersAndWholeOrderClearsSquads(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        UUID me = s.player().getUUID();
+        Land enemy = land(s, 900, Scale.TOWN);
+        s.ok(Wars.declare(s.player(), enemy, false));
+        War war = enemy.relation(me).war;
+        Battle battle = field(s, war);
+        Trooper a = placed(s, battle, me, Battle.Role.MELEE, s.player().blockPosition().offset(1, 0, 1));
+        Trooper b = placed(s, battle, me, Battle.Role.ARCHER, s.player().blockPosition().offset(-1, 0, 1));
+        a.troop.squad = 5;
+        b.troop.squad = 5;
+        a.troop.order = Battle.Order.RETREAT;
+        s.ok(Battles.orderSquad(s.player(), enemy, 5, Battle.Order.ATTACK));
+        s.check(a.troop.order == null && b.troop.order == null, "The squad order kept a soldier's own order");
+        s.check(battle.orderOf(5) == Battle.Order.ATTACK, "The squad order was not kept");
+        a.troop.order = Battle.Order.ESCORT;
+        s.ok(Battles.order(s.player(), enemy, Battle.Order.DEFEND));
+        s.check(battle.orders.isEmpty() && a.troop.order == null, "The whole order kept squad or soldier orders");
+        s.check(battle.order == Battle.Order.DEFEND, "The whole order was not set");
+        done(s);
+        helper.succeed();
+    }
+
+    /** 찍은 적은 공격 명령을 받은 병사만 노린다. 다른 명령이 오면 잊는다. */
+    @GameTest(template = EMPTY, batch = "worldCommandFocus", timeoutTicks = 400)
+    public static void commandAttackStrikesTheMarkedFoe(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        UUID me = s.player().getUUID();
+        Land enemy = land(s, 900, Scale.TOWN);
+        s.ok(Wars.declare(s.player(), enemy, false));
+        War war = enemy.relation(me).war;
+        Battle battle = field(s, war);
+        Trooper mate = placed(s, battle, me, Battle.Role.MELEE, s.player().blockPosition().offset(1, 0, 1));
+        enemy.relation(me).war = null;
+        Soldier near = foeAt(s, battle, 4, enemy);
+        Soldier marked = foeAt(s, battle, 9, enemy);
+        float before = marked.getHealth();
+        CompoundTag attack = new CompoundTag();
+        attack.putString("order", "attack");
+        attack.putIntArray("ids", new int[]{mate.getId()});
+        attack.putInt("foe", marked.getId());
+        Commands.order(s.player(), battle, attack);
+        s.check(mate.focus != null && mate.focus.equals(marked.getUUID()), "The mark was not kept");
+        helper.startSequence().thenWaitUntil(() -> helper.assertTrue(!marked.isAlive() || marked.getHealth() < before || marked.down > 0,
+                "The marked foe was not struck: " + marked.getHealth())).thenExecute(() -> {
+            CompoundTag defend = new CompoundTag();
+            defend.putString("order", "defend");
+            defend.putIntArray("ids", new int[]{mate.getId()});
+            Commands.order(s.player(), battle, defend);
+            s.check(mate.focus == null, "The mark stayed after another order");
+            done(s);
+        });
+    }
+
+    /** 일부 병사의 후퇴는 싸움을 끝내지 않는다. 전체 후퇴만 진 것이 된다. */
+    @GameTest(template = EMPTY, batch = "worldCommandRetreat", timeoutTicks = 200)
+    public static void partialRetreatDoesNotEndTheFight(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        UUID me = s.player().getUUID();
+        Land enemy = land(s, 900, Scale.TOWN);
+        s.ok(Wars.declare(s.player(), enemy, false));
+        War war = enemy.relation(me).war;
+        Battle battle = field(s, war);
+        Trooper leaving = placed(s, battle, me, Battle.Role.MELEE, s.player().blockPosition().offset(1, 0, 1));
+        placed(s, battle, me, Battle.Role.MELEE, s.player().blockPosition().offset(-1, 0, 1));
+        enemy.relation(me).war = null;
+        CompoundTag retreat = new CompoundTag();
+        retreat.putString("order", "retreat");
+        retreat.putIntArray("ids", new int[]{leaving.getId()});
+        Commands.order(s.player(), battle, retreat);
+        Battles.step(s.player(), enemy, war);
+        s.check(war.battle == battle, "One soldier's retreat ended the fight");
+        s.check(leaving.troop.order == Battle.Order.RETREAT && battle.order != Battle.Order.RETREAT, "The retreat was not kept by one soldier");
+        done(s);
+        helper.succeed();
+    }
+
+    /** 병사의 따로 받은 명령과 자리는 저장하고 다시 읽는다. */
+    @GameTest(template = EMPTY, batch = "worldCommandSave", timeoutTicks = 100)
+    public static void commandOrdersAndSpotsSurviveSaving(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        UUID me = s.player().getUUID();
+        Land enemy = land(s, 900, Scale.TOWN);
+        s.ok(Wars.declare(s.player(), enemy, false));
+        War war = enemy.relation(me).war;
+        Battle battle = field(s, war);
+        Trooper mate = placed(s, battle, me, Battle.Role.MELEE, s.player().blockPosition().offset(1, 0, 1));
+        mate.troop.order = Battle.Order.MOVE;
+        mate.troop.spot = new int[]{11, 64, -7};
+        enemy.relation(me).war = null;
+        Battle copy = Battles.read(Battles.write(battle));
+        s.check(copy.troops.size() == battle.troops.size(), "A soldier was lost");
+        Battle.Troop back = copy.troops.get(0);
+        s.check(back.order == Battle.Order.MOVE, "The order was not saved");
+        s.check(back.spot != null && back.spot[0] == 11 && back.spot[1] == 64 && back.spot[2] == -7, "The spot was not saved");
+        helper.succeed();
+    }
+
+    /** 고른 병사는 정해 준 자리까지 걸어간다. 고르지 않은 병사는 그대로 있다. */
+    @GameTest(template = EMPTY, batch = "worldCommandWalk", timeoutTicks = 400)
+    public static void chosenSoldierWalksToTheSpot(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        UUID me = s.player().getUUID();
+        Land enemy = land(s, 900, Scale.TOWN);
+        s.ok(Wars.declare(s.player(), enemy, false));
+        War war = enemy.relation(me).war;
+        Battle battle = field(s, war);
+        Trooper walker = placed(s, battle, me, Battle.Role.MELEE, s.player().blockPosition().offset(1, 0, 1));
+        Trooper stay = placed(s, battle, me, Battle.Role.MELEE, s.player().blockPosition().offset(-1, 0, -1));
+        enemy.relation(me).war = null;
+        BlockPos spot = s.player().blockPosition().offset(6, 0, 0);
+        CompoundTag move = new CompoundTag();
+        move.putString("order", "move");
+        move.putIntArray("ids", new int[]{walker.getId()});
+        move.putIntArray("spot", new int[]{spot.getX(), spot.getY(), spot.getZ()});
+        Commands.order(s.player(), battle, move);
+        BlockPos rest = stay.blockPosition();
+        helper.succeedWhen(() -> {
+            helper.assertTrue(walker.position().distanceTo(Vec3.atCenterOf(spot)) < 3, "The soldier did not reach the spot: " + walker.position());
+            helper.assertTrue(stay.blockPosition().distSqr(rest) <= 2, "The idle soldier moved");
+            done(s);
+        });
+    }
+
+    /** 몸이 있는 적을 찾는다. 플레이어에서 dx칸 떨어진 자리에 세운다. */
+    private static Soldier foeAt(Scene s, Battle battle, int dx, Land enemy) {
+        Soldier foe = ModEntities.SOLDIER.get().create(s.level());
+        s.check(foe != null, "No soldier");
+        foe.moveTo(s.player().blockPosition().getX() + dx, s.player().blockPosition().getY(), s.player().blockPosition().getZ(), 0, 0);
+        foe.land = enemy.id;
+        foe.enemy = s.player().getUUID();
+        foe.battle = battle;
+        s.level().addFreshEntity(foe);
+        battle.out++;
+        battle.reserve--;
+        return foe;
     }
 
     /** 원정 대원은 어른이고 갈 수 있는 사람만 남는다. 아이와 여행 중인 사람은 고른 결과에서 빠진다. */

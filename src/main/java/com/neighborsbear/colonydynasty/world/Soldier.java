@@ -216,4 +216,9 @@ public class Soldier extends Townsman implements Enemy, RangedAttackMob {
         }
     }
 
+    /** 지휘 화면에서는 높은 곳에서 본다. 멀어도 그린다. */
+    @Override
+    public boolean shouldRenderAtSqrDistance(double distance) {
+        return distance < 160 * 160;
+    }
 }

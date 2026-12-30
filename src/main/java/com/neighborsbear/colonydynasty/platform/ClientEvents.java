@@ -7,6 +7,7 @@ import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraftforge.client.event.ScreenEvent;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.neighborsbear.colonydynasty.client.ClientViews;
+import com.neighborsbear.colonydynasty.client.CommandScreen;
 import com.neighborsbear.colonydynasty.client.FolkRenderer;
 import com.neighborsbear.colonydynasty.client.SettingsScreen;
 import com.neighborsbear.colonydynasty.client.SignetTip;
@@ -22,6 +23,9 @@ import net.minecraftforge.client.event.EntityRenderersEvent;
 import net.minecraftforge.client.event.RegisterClientTooltipComponentFactoriesEvent;
 import net.minecraftforge.client.event.RegisterColorHandlersEvent;
 import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
+import net.minecraftforge.client.event.RenderGuiOverlayEvent;
+import net.minecraftforge.client.event.RenderHandEvent;
+import net.minecraftforge.client.gui.overlay.VanillaGuiOverlay;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
@@ -38,7 +42,10 @@ final class ClientEvents {
     static void register(IEventBus modBus) {
         ModLoadingContext.get().registerExtensionPoint(ConfigScreenHandler.ConfigScreenFactory.class,
                 () -> new ConfigScreenHandler.ConfigScreenFactory((mc, parent) -> new SettingsScreen(parent)));
-        modBus.addListener((RegisterKeyMappingsEvent event) -> event.register(BOARD));
+        modBus.addListener((RegisterKeyMappingsEvent event) -> {
+            event.register(BOARD);
+            event.register(CommandScreen.KEY);
+        });
         // 인장은 바탕 색과 맨 위 문양 색으로 칠한다
         modBus.addListener((RegisterColorHandlersEvent.Item event) -> event.register((stack, layer) -> SignetItem.tint(stack, layer), ModItems.signet()));
         modBus.addListener((RegisterClientTooltipComponentFactoriesEvent event) -> event.register(SignetItem.Tip.class, SignetTip::new));
@@ -62,6 +69,23 @@ final class ClientEvents {
                 if (Minecraft.getInstance().player != null) {
                     ClientViews.askBoard("realm");
                 }
+            }
+            while (event.phase == TickEvent.Phase.END && CommandScreen.KEY.consumeClick()) {
+                if (Minecraft.getInstance().player != null) {
+                    ClientViews.askCommand();
+                }
+            }
+        });
+        // 지휘 화면에서는 단추를 가리는 체력, 물건 칸, 조준점을 그리지 않는다. 싸움 막대와 채팅은 남긴다
+        MinecraftForge.EVENT_BUS.addListener((RenderGuiOverlayEvent.Pre event) -> {
+            if (Minecraft.getInstance().screen instanceof CommandScreen && !event.getOverlay().id().equals(VanillaGuiOverlay.BOSS_EVENT_PROGRESS.id()) && !event.getOverlay().id().equals(VanillaGuiOverlay.CHAT_PANEL.id())) {
+                event.setCanceled(true);
+            }
+        });
+        // 지휘 화면에서는 손을 그리지 않는다
+        MinecraftForge.EVENT_BUS.addListener((RenderHandEvent event) -> {
+            if (Minecraft.getInstance().screen instanceof CommandScreen) {
+                event.setCanceled(true);
             }
         });
     }

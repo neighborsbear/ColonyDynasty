@@ -6,6 +6,7 @@ import com.minecolonies.core.colony.jobs.JobHealer;
 import com.minecolonies.core.colony.jobs.guard.JobRanger;
 import com.neighborsbear.colonydynasty.compat.Citizens;
 import com.neighborsbear.colonydynasty.core.Aptitude;
+import com.neighborsbear.colonydynasty.core.Formation;
 import com.neighborsbear.colonydynasty.core.Battle;
 import com.neighborsbear.colonydynasty.core.Land;
 import com.neighborsbear.colonydynasty.core.Life;
@@ -48,6 +49,7 @@ import java.util.IdentityHashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
@@ -56,8 +58,8 @@ import java.util.UUID;
 public final class Battles {
     /** 이만큼의 틱마다 싸움이 한 걸음 나아간다. */
     static final int STEP = 10;
-    /** 플레이어가 전장 이 칸 안에 있어야 싸운다. */
-    private static final double REACH = 160;
+    /** 플레이어가 전장 이 칸 안에 있어야 싸운다. 지휘 화면의 자리도 이 안이어야 한다. */
+    static final double REACH = 160;
     /** 전장을 떠난 채 이 틱이 지나면 후퇴로 본다. 60초다. */
     private static final long AWAY = 1200;
     /** 다친 병사를 다시 부를 수 없는 날수. */
@@ -253,28 +255,135 @@ public final class Battles {
         citizen.getEntity().ifPresent(entity -> entity.remove(Entity.RemovalReason.DISCARDED));
     }
 
-    /** 플레이어가 우리 병사에게 내리는 명령. */
+    /** 플레이어가 우리 병사에게 내리는 명령. 전체 명령이므로 분대와 병사의 명령을 지운다. */
     public static Result order(ServerPlayer player, Land land, Battle.Order order) {
         War war = land.relation(player.getUUID()).war;
         if (war == null || war.battle == null) {
             return Result.fail("not_now");
         }
-        war.battle.order = order;
+        wholeOrder(war.battle, order);
         return Result.ok("order_" + order.key());
     }
 
-    /** 분대에 명령을 내린다. 분대 명령은 전체 명령보다 먼저 듣는다. 분대 0은 나머지 사람이라 전체 명령을 따른다. */
+    /** 전체 명령을 내린다. 분대와 병사의 따로 받은 명령을 모두 지운다. */
+    private static void wholeOrder(Battle battle, Battle.Order order) {
+        battle.order = order;
+        battle.orders.clear();
+        battle.troops.forEach(troop -> troop.order = null);
+    }
+
+    /** 분대에 명령을 내린다. 분대 명령은 전체 명령보다 먼저 듣는다. 분대 0은 나머지 사람이라 전체 명령을 따른다. 분대 사람들의 따로 받은 명령은 지운다. */
     public static Result orderSquad(ServerPlayer player, Land land, long squad, Battle.Order order) {
         War war = land.relation(player.getUUID()).war;
         if (war == null || war.battle == null) {
             return Result.fail("not_now");
         }
         if (squad == 0) {
-            war.battle.order = order;
+            wholeOrder(war.battle, order);
         } else {
             war.battle.orders.put(squad, order);
+            war.battle.troops.stream().filter(troop -> troop.squad == squad).forEach(troop -> troop.order = null);
         }
         return Result.ok("order_" + order.key());
+    }
+
+    /**
+     * 지휘 화면의 명령. ids는 고른 병사의 엔티티 번호, squad가 0이 아니면 그 분대 전체, spot은 자리(없으면 null), foe는 찍은 적의 엔티티 번호(없으면 -1).
+     * 고른 병사가 없고 분대도 없으면 전체 명령이다. 남의 병사나 이 싸움이 아닌 적, 자리가 없는 이동은 거절하고 거짓을 돌려준다.
+     */
+    public static boolean command(ServerPlayer player, Battle battle, Battle.Order order, int[] ids, long squad, int[] spot, int foe) {
+        ServerLevel level = player.serverLevel();
+        List<Trooper> bodies = new ArrayList<>();
+        for (int id : ids) {
+            Entity entity = level.getEntity(id);
+            if (entity == null) {
+                continue;
+            }
+            if (!(entity instanceof Trooper trooper) || trooper.battle != battle || !player.getUUID().equals(trooper.lord)) {
+                return false;
+            }
+            if (trooper.isAlive() && trooper.troop != null) {
+                bodies.add(trooper);
+            }
+        }
+        Soldier target = null;
+        if (foe >= 0) {
+            Entity entity = level.getEntity(foe);
+            if (entity instanceof Soldier soldier && soldier.battle == battle && soldier.isAlive()) {
+                target = soldier;
+            } else if (entity != null) {
+                return false;
+            }
+        }
+        Map<Battle.Troop, Trooper> byTroop = new IdentityHashMap<>();
+        level.getEntities(ModEntities.TROOPER.get(), trooper -> trooper.battle == battle && trooper.isAlive() && trooper.troop != null)
+                .forEach(trooper -> byTroop.put(trooper.troop, trooper));
+        List<Battle.Troop> chosen = new ArrayList<>();
+        // 이동은 고른 병사와 자리가 있어야 한다
+        if (order == Battle.Order.MOVE && (spot == null || squad <= 0 && ids.length == 0)) {
+            return false;
+        }
+        if (squad <= 0 && ids.length == 0) {
+            // 아무도 고르지 않았으면 전체 명령이다
+            wholeOrder(battle, order);
+            chosen.addAll(battle.troops);
+        } else if (squad > 0) {
+            battle.troops.stream().filter(troop -> troop.squad == squad).forEach(chosen::add);
+            if (chosen.isEmpty()) {
+                return false;
+            }
+            battle.orders.put(squad, order);
+            chosen.forEach(troop -> troop.order = null);
+        } else {
+            if (bodies.isEmpty()) {
+                return false;
+            }
+            bodies.forEach(trooper -> {
+                trooper.troop.order = order;
+                chosen.add(trooper.troop);
+            });
+        }
+        if (order == Battle.Order.MOVE) {
+            place(level, chosen, byTroop, spot);
+        } else if (order == Battle.Order.DEFEND) {
+            for (Battle.Troop troop : chosen) {
+                Trooper body = byTroop.get(troop);
+                if (spot != null) {
+                    troop.spot = spot.clone();
+                } else if (body != null) {
+                    troop.spot = new int[]{body.blockPosition().getX(), body.blockPosition().getY(), body.blockPosition().getZ()};
+                } else if (troop.spot == null) {
+                    troop.spot = new int[]{battle.x, battle.y, battle.z};
+                }
+            }
+        }
+        // 찍은 적은 공격 명령을 받은 병사만 노린다. 다른 명령이면 지운다
+        UUID focus = order == Battle.Order.ATTACK && target != null ? target.getUUID() : null;
+        for (Battle.Troop troop : chosen) {
+            Trooper body = byTroop.get(troop);
+            if (body != null) {
+                body.focus = focus;
+            }
+        }
+        return true;
+    }
+
+    /** 여럿을 한 자리로 보낸다. 병종 순서대로 네모꼴에 세우고, 병사마다 설 자리를 적는다. 자리마다 설 수 있는 땅을 찾고, 없으면 자리의 높이를 쓴다. */
+    private static void place(ServerLevel level, List<Battle.Troop> chosen, Map<Battle.Troop, Trooper> bodies, int[] spot) {
+        List<Battle.Troop> line = new ArrayList<>(chosen);
+        line.sort(Comparator.comparingInt(troop -> troop.role.ordinal()));
+        // 앞은 병사들이 지금 있는 곳의 가운데에서 자리로 가는 방향이다
+        List<Trooper> here = chosen.stream().map(bodies::get).filter(Objects::nonNull).toList();
+        double fromX = here.stream().mapToDouble(Trooper::getX).average().orElse(spot[0] + 0.5);
+        double fromZ = here.stream().mapToDouble(Trooper::getZ).average().orElse(spot[2] + 0.5);
+        double[][] offsets = Formation.layout(line.size(), spot[0] + 0.5 - fromX, spot[2] + 0.5 - fromZ);
+        for (int i = 0; i < line.size(); i++) {
+            int x = (int) Math.floor(spot[0] + 0.5 + offsets[i][0]);
+            int z = (int) Math.floor(spot[2] + 0.5 + offsets[i][1]);
+            BlockPos ground = Villages.open(level, x, z);
+            BlockPos at = ground != null ? ground : new BlockPos(x, spot[1], z);
+            line.get(i).spot = new int[]{at.getX(), at.getY(), at.getZ()};
+        }
     }
 
     /** 항복 권유가 통할 확률. */
@@ -305,7 +414,7 @@ public final class Battles {
     // ---- 저장 ----
 
     /** 싸움을 저장한다. 병사의 몸은 저장하지 않는다. */
-    static CompoundTag write(Battle battle) {
+    public static CompoundTag write(Battle battle) {
         CompoundTag t = new CompoundTag();
         t.putString("kind", battle.kind.key());
         t.putString("dimension", battle.dimension);
@@ -331,14 +440,6 @@ public final class Battles {
             orders.add(o);
         });
         t.put("orders", orders);
-        ListTag spots = new ListTag();
-        battle.spots.forEach((squad, spot) -> {
-            CompoundTag s = new CompoundTag();
-            s.putLong("squad", squad);
-            s.putIntArray("spot", spot);
-            spots.add(s);
-        });
-        t.put("spots", spots);
         ListTag troops = new ListTag();
         for (Battle.Troop troop : battle.troops) {
             CompoundTag r = new CompoundTag();
@@ -354,13 +455,19 @@ public final class Battles {
             r.putString("origin", troop.origin.name());
             r.putString("role", troop.role.name());
             r.putLong("squad", troop.squad);
+            if (troop.order != null) {
+                r.putString("order", troop.order.key());
+            }
+            if (troop.spot != null) {
+                r.putIntArray("spot", troop.spot);
+            }
             troops.add(r);
         }
         t.put("troops", troops);
         return t;
     }
 
-    static Battle read(CompoundTag t) {
+    public static Battle read(CompoundTag t) {
         Battle battle = new Battle(Battle.Kind.byKey(t.getString("kind")), t.getString("dimension"), t.getInt("x"), t.getInt("y"), t.getInt("z"), t.getInt("start"));
         battle.phase = Battle.Phase.valueOf(t.getString("phase"));
         battle.order = Battle.Order.byKey(t.getString("order"));
@@ -377,10 +484,6 @@ public final class Battles {
         for (int i = 0; i < orders.size(); i++) {
             battle.orders.put(orders.getCompound(i).getLong("squad"), Battle.Order.byKey(orders.getCompound(i).getString("order")));
         }
-        ListTag spots = t.getList("spots", Tag.TAG_COMPOUND);
-        for (int i = 0; i < spots.size(); i++) {
-            battle.spots.put(spots.getCompound(i).getLong("squad"), spots.getCompound(i).getIntArray("spot"));
-        }
         ListTag troops = t.getList("troops", Tag.TAG_COMPOUND);
         for (int i = 0; i < troops.size(); i++) {
             CompoundTag r = troops.getCompound(i);
@@ -390,6 +493,12 @@ public final class Battles {
             troop.origin = Battle.Origin.byKey(r.getString("origin"));
             troop.role = Battle.Role.byKey(r.getString("role"));
             troop.squad = r.getLong("squad");
+            if (r.contains("order")) {
+                troop.order = Battle.Order.byKey(r.getString("order"));
+            }
+            if (r.contains("spot", Tag.TAG_INT_ARRAY) && r.getIntArray("spot").length == 3) {
+                troop.spot = r.getIntArray("spot");
+            }
             battle.troops.add(troop);
         }
         // 몸은 저장하지 않으므로 나와 있던 병사와 적은 다시 나온다

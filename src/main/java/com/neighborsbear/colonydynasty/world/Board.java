@@ -62,7 +62,7 @@ import java.util.UUID;
 /** 왕국 화면의 내용. 탭마다 왼쪽 목록과, 고른 줄의 글과 버튼을 만들어 보낸다. */
 public final class Board {
     public enum Tab {
-        FOLK, GUILD, REALM, COURT, YOUTH, WORLD, NATION, VOYAGE, LIFE, STORY;
+        FOLK, GUILD, REALM, COURT, YOUTH, WORLD, NATION, VOYAGE, LIFE, STORY, COMMAND;
 
         public String key() {
             return name().toLowerCase(Locale.ROOT);
@@ -193,6 +193,11 @@ public final class Board {
 
     static void receive(ServerPlayer player, CompoundTag tag) {
         Tab tab = Tab.byKey(tag.getString("tab"));
+        if (tab == Tab.COMMAND) {
+            // 지휘 탭은 게시판 대신 지휘 화면을 연다
+            Commands.open(player);
+            return;
+        }
         String id = tag.getString("id");
         Townsman townsman = tag.contains("entity") && player.level().getEntity(tag.getInt("entity")) instanceof Townsman found
                 && found.isAlive() && found.distanceToSqr(player) < 100 && found.land != null ? found : null;
@@ -241,7 +246,7 @@ public final class Board {
         tag.put("acts", page.acts);
         ListTag tabs = new ListTag();
         for (Tab each : Tab.values()) {
-            if (each == Tab.FOLK ? townsman != null : each != Tab.GUILD || tab == Tab.GUILD || Guilds.at(player) != null) {
+            if (each == Tab.COMMAND ? Commands.current(player) != null : each == Tab.FOLK ? townsman != null : each != Tab.GUILD || tab == Tab.GUILD || Guilds.at(player) != null) {
                 tabs.add(StringTag.valueOf(each.key()));
             }
         }
@@ -357,6 +362,8 @@ public final class Board {
             case VOYAGE -> voyage(player, page);
             case LIFE -> life(player, page);
             case STORY -> story(player, page);
+            case COMMAND -> {
+            }
         }
     }
 
@@ -482,7 +489,7 @@ public final class Board {
                 yield answer(Trade.send(player, own, citizen, act));
             }
             case LIFE -> act.equals("home_here") ? Households.hearth(player) : land(player, data.lands.get(Residents.home(player).land), act);
-            case STORY -> null;
+            case STORY, COMMAND -> null;
         };
     }
 
