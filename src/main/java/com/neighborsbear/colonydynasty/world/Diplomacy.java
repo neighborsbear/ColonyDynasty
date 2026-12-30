@@ -57,7 +57,9 @@ public final class Diplomacy {
             if (ModConfig.playerKings()) {
                 acts.add(Act.grave("annex", null));
                 acts.add(Act.of("tribute", null));
+                acts.add(Act.of("vassal", null));
             }
+            acts.add(Act.of("plunder", null));
             acts.add(Act.of("spare", null));
             acts.add(Act.grave("raze", null));
             return acts;
@@ -87,11 +89,14 @@ public final class Diplomacy {
                 acts.add(Act.of("battle_" + kind.key(), Battles.why(player, land, kind)));
             }
             acts.add(Act.of("roster_squad", null));
-            acts.add(Act.of("peace", war.score <= -70 ? Act.why("no_peace") : CourtService.gold(player) < Wars.ransom(war) ? Act.why("gold", Money.gold(Wars.ransom(war))) : null, Money.gold(Wars.ransom(war))));
+            acts.add(Act.of("peace", null));
             return acts;
         }
         if (land.owner != null) {
             return acts; // 다른 플레이어의 땅에는 그 플레이어의 허락 없이 아무것도 하지 못한다
+        }
+        if (relation.homage) {
+            acts.add(Act.grave("homage_end", null));
         }
         IColony colony = Residents.colony(player);
         boolean king = colony != null && Realm.isKing(player, colony);
@@ -144,7 +149,7 @@ public final class Diplomacy {
         String name = PlayerService.nameOf(player);
         data.setDirty();
         switch (act) {
-            case "annex", "tribute", "raze", "spare" -> {
+            case "annex", "tribute", "vassal", "plunder", "raze", "spare" -> {
                 return Wars.decide(player, land, act);
             }
             case "captive_ransom" -> {
@@ -164,13 +169,18 @@ public final class Diplomacy {
             case "free" -> {
                 land.owner = null;
                 land.tributary = false;
+                land.vassal = false;
                 relation.change(60);
                 relation.remember(Relation.Memory.SPARED);
                 Stories.tell(player.server, "land_freed", land.name, name);
                 return Result.ok("done");
             }
-            case "peace" -> {
-                return Wars.peace(player, land);
+            case "homage_end" -> {
+                // 섬기기를 그만두면 이웃은 잊지 않는다. 전쟁은 저절로 나지 않는다
+                relation.homage = false;
+                relation.change(-40);
+                relation.remember(Relation.Memory.BETRAYED);
+                return Result.ok("done");
             }
             case "order_yield" -> {
                 return Battles.yield(player, land);
@@ -255,7 +265,7 @@ public final class Diplomacy {
     // ---- 혼인 동맹 ----
 
     /** 이웃과 혼인할 우리 집안의 어른. 왕가 사람이 먼저다. 없으면 null. */
-    private static ICitizenData single(ServerPlayer player, IColony colony) {
+    static ICitizenData single(ServerPlayer player, IColony colony) {
         DynastyData data = DynastyData.get(player.server);
         House throne = data.state.houseOf(Citizens.key(colony));
         if (throne == null) {
@@ -267,7 +277,7 @@ public final class Diplomacy {
     }
 
     /** 통치자의 자녀가 며느리나 사위로 온다. 큰 나라의 핏줄일수록 뛰어나다. */
-    private static Result marry(ServerPlayer player, Land land, Relation relation) {
+    static Result marry(ServerPlayer player, Land land, Relation relation) {
         DynastyData data = DynastyData.get(player.server);
         IColony colony = Residents.colony(player);
         ICitizenData ours = single(player, colony);

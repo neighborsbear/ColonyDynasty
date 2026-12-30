@@ -88,6 +88,12 @@ public final class Land {
     public boolean tributary;
     /** 다른 이웃에게 함락되었으면 그 이웃. */
     public UUID liege;
+    /** 속국인지. 스스로 다스리지만 owner에게 세금의 일부를 바치고 싸움을 돕는다. owner와 tributary가 함께 있을 때만 뜻이 있다. */
+    public boolean vassal;
+    /** 충성도 0~100. 다스리는 땅과 속국에서 보인다. */
+    public int loyalty = 50;
+    /** 예전에 이 땅을 다스리던 플레이어. 잃은 땅의 명분이 된다. 다시 다스리면 지운다. */
+    public UUID former;
     public boolean ruined;
     /** 건물이 불타 무너진 모습으로 바뀌었는지. */
     public boolean razed;
@@ -317,6 +323,7 @@ public final class Land {
 
     /** 하루에 거둘 수 있는 금괴. */
     public double tax() {
-        return people / 40 * (tributary ? 0.5 : 1) * (0.5 + growth / 100);
+        return people / 40 * (vassal ? 0.25 : tributary ? 0.5 : 1) * (0.5 + growth / 100);
     }
+
 }

@@ -118,6 +118,7 @@ public final class Views {
                 }
             }
             case "board" -> Board.receive(player, tag);
+            case "peace_offer" -> Negotiations.offer(player, tag);
             case "shop" -> Market.receive(player, tag);
             case "exchange" -> Exchange.receive(player, tag);
             case "mortal" -> player.sendSystemMessage(PlayerService.setMortal(player, tag.getBoolean("mortal")).message());

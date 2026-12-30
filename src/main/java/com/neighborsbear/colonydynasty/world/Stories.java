@@ -30,11 +30,11 @@ public final class Stories {
         icon("minecraft:red_banner", "nation_fallen", "coup", "faction_crushed");
         icon("minecraft:iron_sword", "war", "war_defend", "rival_war");
         icon("minecraft:shield", "land_freed", "land_spare");
-        icon("minecraft:golden_sword", "land_conquered", "land_annex", "land_won", "rival_won");
+        icon("minecraft:golden_sword", "land_conquered", "land_annex", "land_won", "rival_won", "land_plunder");
         icon("minecraft:fire_charge", "land_fallen", "land_raze", "land_lost", "war_lost");
         // 평화와 조약
         icon("minecraft:white_tulip", "peace", "rival_peace");
-        icon("colonydynasty:treaty", "alliance", "sworn", "land_tribute");
+        icon("colonydynasty:treaty", "alliance", "sworn", "land_tribute", "land_vassal");
         icon("minecraft:paper", "alliance_broken");
         // 죽음과 음모
         icon("minecraft:skeleton_skull", "ruler_slain", "assassinated", "secret_ruler", "lost", "throne_empty");

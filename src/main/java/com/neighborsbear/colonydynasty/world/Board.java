@@ -379,6 +379,15 @@ public final class Board {
             Rosters.open(player, Rosters.BATTLE, 0, 0, act.substring("battle_".length()), target);
             return null;
         }
+        if (act.equals("peace") && (tab == Tab.WORLD || tab == Tab.LIFE)) {
+            // 화평 화면은 따로 연다. 열지 못했으면 까닭을 글로 돌려준다
+            Land target = data.lands.get(tab == Tab.LIFE ? Residents.home(player).land : UUID.fromString(id));
+            if (target == null) {
+                return answer(Result.fail("not_now"));
+            }
+            Result opened = Negotiations.open(player, target);
+            return opened.success() ? null : answer(opened);
+        }
         if (act.equals("seal")) {
             return seal(player, tab, id, colony, data);
         }
@@ -1080,6 +1089,12 @@ public final class Board {
         }
         if (land.liege != null && data.lands.containsKey(land.liege)) {
             page.line("land_liege", data.lands.get(land.liege).name);
+        }
+        if (id.equals(land.owner)) {
+            page.line("land_loyalty", land.loyalty);
+        }
+        if (relation.homage) {
+            page.line("land_homage", land.name);
         }
         if (relation.war != null) {
             War war = relation.war;

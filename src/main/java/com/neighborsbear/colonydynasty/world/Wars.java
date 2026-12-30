@@ -1,5 +1,6 @@
 package com.neighborsbear.colonydynasty.world;
 
+import com.neighborsbear.colonydynasty.core.Peace;
 import com.neighborsbear.colonydynasty.core.Person;
 import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.colony.IColony;
@@ -29,6 +30,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
 
@@ -61,8 +63,9 @@ public final class Wars {
         }
         for (Land land : data.lands.values()) {
             if (!land.ruined && id.equals(land.owner)) {
-                power += land.army * (land.tributary ? 0.2 : 0.6);
-            } else if (!land.ruined && land.relations.containsKey(id) && land.relations.get(id).allied) {
+                power += land.army * (land.vassal ? 0.5 : land.tributary ? 0.2 : 0.6);
+            } else if (!land.ruined && land.relations.containsKey(id) && (land.relations.get(id).allied || land.relations.get(id).homage)) {
+                // 동맹이나 섬기는 이웃의 병사는 싸울 때 우리 편이다
                 power += land.army * 0.35;
             }
         }
@@ -78,7 +81,14 @@ public final class Wars {
     // ---- 시작과 끝 ----
 
     static War.Cause cause(ServerPlayer player, Land land) {
-        return land.relation(player.getUUID()).cause(Lands.distance(player, land), BORDER);
+        War.Cause base = land.relation(player.getUUID()).cause(Lands.distance(player, land), BORDER);
+        // 잃은 땅이나 그 땅이 섬기는 이웃은 되찾을 명분이 있다. 다른 명분이 없을 때만 쓴다
+        return base == War.Cause.NONE && claims(WorldData.get(player.server), player.getUUID(), land) ? War.Cause.LAND : base;
+    }
+
+    /** 이 플레이어가 이 땅을 되찾을 명분이 있는지. 잃은 땅 자신이나, 그 땅이 섬기는 이웃이다. */
+    static boolean claims(WorldData data, UUID player, Land land) {
+        return player.equals(land.former) || data.lands.values().stream().anyMatch(l -> land.id.equals(l.liege) && player.equals(l.former));
     }
 
     public static Result declare(ServerPlayer player, Land land, boolean defending) {
@@ -88,6 +98,8 @@ public final class Wars {
         relation.war = new War(cause, defending);
         relation.war.ticks = Life.DAY;
         relation.allied = false;
+        // 이웃에게 싸움을 걸면 섬기기도 끝난다
+        relation.homage = false;
         // 전쟁이 나면 동맹, 화친, 교역 약속은 모두 깨진다
         for (Treaties.Kind kind : Treaties.Kind.values()) {
             if (kind != Treaties.Kind.MARRIAGE) {
@@ -118,29 +130,20 @@ public final class Wars {
         }
     }
 
-    static Result peace(ServerPlayer player, Land land) {
-        Relation relation = land.relation(player.getUUID());
-        int gold = ransom(relation.war);
-        if (CourtService.gold(player) < gold) {
-            return Result.fail("court_gold", Money.gold(gold));
-        }
-        CourtService.pay(player, gold);
-        end(player.server, relation);
-        Treaties.sign(player.server, Treaties.Kind.PEACE, Signets.groupOf(player.server, player), Signets.groupOf(land));
-        relation.change(10);
-        Stories.tell(player.server, "peace", land.name, PlayerService.nameOf(player));
-        return Result.ok("peace", land.name);
-    }
-
-    /** 화평에 드는 금괴. 밀리고 있을수록 비싸다. */
+    /** 화평에 드는 금괴. 밀리고 있을수록 비싸다. 감옥에서 풀려날 때도 쓴다. */
     static int ransom(War war) {
         return war.score >= 30 ? 0 : 6 + Math.max(0, -war.score) / 5;
     }
 
-    private static void end(MinecraftServer server, Relation relation) {
+    /** 싸움을 끝낸다. 날수만큼 다시 싸우지 않는다. */
+    static void end(MinecraftServer server, Relation relation, int days) {
         relation.war = null;
-        relation.truce = Stories.day(server) + TRUCE;
+        relation.truce = Stories.day(server) + days;
         WorldData.get(server).setDirty();
+    }
+
+    private static void end(MinecraftServer server, Relation relation) {
+        end(server, relation, TRUCE);
     }
 
     // ---- 시간 ----
@@ -237,6 +240,8 @@ public final class Wars {
             Land lost = held.get(RANDOM.nextInt(held.size()));
             lost.owner = null;
             lost.tributary = false;
+            lost.vassal = false;
+            lost.former = player.getUUID();
             lost.liege = land.id;
             Stories.tell(server, "land_lost", lost.name, land.name);
         }
@@ -250,15 +255,43 @@ public final class Wars {
         WorldData data = WorldData.get(server);
         long today = Stories.day(server);
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            homage(player, data, today);
             if (!ModConfig.raids() || Nations.colonies(server, player.getUUID()).isEmpty()
                     || data.lands.values().stream().anyMatch(l -> l.relations.containsKey(player.getUUID()) && l.relations.get(player.getUUID()).war != null)) {
                 continue;
             }
             double own = strength(player);
             data.lands.values().stream().filter(l -> l.known && !l.ruined && !l.start && l.owner == null && l.relation(player.getUUID()).opinion <= -60
-                    && l.relation(player.getUUID()).truce <= today && Lands.distance(player, l) < 4000 && strength(data, l) > own * 0.5 && RANDOM.nextDouble() < 0.12)
+                    && !l.relation(player.getUUID()).homage && l.relation(player.getUUID()).truce <= today && Lands.distance(player, l) < 4000 && strength(data, l) > own * 0.5 && RANDOM.nextDouble() < 0.12)
                     .findFirst().ifPresent(l -> declare(player, l, true));
         }
+    }
+
+    /** 섬기는 이웃에게 열흘마다 금을 낸다. 접속한 플레이어만 겪는다. 밀려도 한 번만 낸다. 모자라면 마음이 준다. */
+    public static void homage(ServerPlayer player, WorldData data, long today) {
+        int citizens = Nations.colonies(player.server, player.getUUID()).stream().mapToInt(c -> c.getCitizenManager().getCurrentCitizenCount()).sum();
+        for (Land land : data.lands.values()) {
+            Relation relation = land.relations.get(player.getUUID());
+            if (relation == null || !relation.homage || land.ruined || today - relation.homageDay < 10) {
+                continue;
+            }
+            int due = Peace.tribute(citizens);
+            int paid = Math.min(due, CourtService.gold(player));
+            if (paid > 0) {
+                CourtService.pay(player, paid);
+                land.wealth += paid * 30.0;
+            }
+            if (paid < due) {
+                relation.change(-10);
+            }
+            relation.homageDay = today;
+            data.setDirty();
+        }
+    }
+
+    /** 이웃이 무너지거나 다른 나라 땅이 되면 섬기기는 끝난다. */
+    static void unhomage(Land land) {
+        land.relations.values().forEach(r -> r.homage = false);
     }
 
     // ---- 이긴 뒤 ----
@@ -276,8 +309,12 @@ public final class Wars {
         switch (choice) {
             case "annex" -> {
                 take(server, land, id);
+                land.loyalty = 20;
                 // 섬기던 땅들도 함께 들어온다
-                data.lands.values().stream().filter(l -> land.id.equals(l.liege)).forEach(l -> take(server, l, id));
+                data.lands.values().stream().filter(l -> land.id.equals(l.liege)).forEach(l -> {
+                    take(server, l, id);
+                    l.loyalty = 30;
+                });
                 relation.remember(Relation.Memory.CONQUERED);
                 relation.opinion = Math.max(-20, relation.opinion);
                 Lands.gossip(data, id, land, -6, null);
@@ -285,15 +322,50 @@ public final class Wars {
             case "tribute" -> {
                 land.owner = id;
                 land.tributary = true;
+                land.vassal = false;
+                land.former = null;
                 land.taxed = today;
                 land.liege = null;
+                land.loyalty = 35;
+                unhomage(land);
                 relation.opinion = Math.max(-25, relation.opinion);
                 Lands.gossip(data, id, land, -3, null);
+            }
+            case "vassal" -> {
+                // 속국은 스스로 다스리고, 섬기던 땅은 그대로 그 땅을 섬긴다
+                land.owner = id;
+                land.tributary = true;
+                land.vassal = true;
+                land.liege = null;
+                land.former = null;
+                land.taxed = today;
+                land.loyalty = 40;
+                unhomage(land);
+            }
+            case "plunder" -> {
+                // 금과 특산품만 가져가고 물러난다. 땅은 독립해 남는다
+                gold(player, Peace.plunderGold(land.wealth));
+                Map<String, Goods.Specialty> all = Goods.all(server);
+                for (String good : land.goods.stream().limit(3).toList()) {
+                    Goods.Specialty found = all.get(good);
+                    if (found != null) {
+                        ItemStack stack = found.lot().copyWithCount(2 + land.scale.ordinal());
+                        if (!player.getInventory().add(stack) && !stack.isEmpty()) {
+                            player.drop(stack, false);
+                        }
+                    }
+                }
+                land.wealth /= 2;
+                land.army /= 2;
+                relation.change(-35);
+                Lands.gossip(data, id, land, -10, null);
             }
             case "raze" -> {
                 land.ruined = true;
                 land.owner = null;
                 land.liege = null;
+                land.vassal = false;
+                unhomage(land);
                 data.lands.values().stream().filter(l -> land.id.equals(l.liege)).forEach(l -> l.liege = null);
                 gold(player, (int) Math.min(256, 8 + land.wealth / 12));
                 List.copyOf(land.met.keySet()).forEach(person -> {
@@ -341,7 +413,10 @@ public final class Wars {
     static void take(MinecraftServer server, Land land, UUID owner) {
         land.owner = owner;
         land.tributary = false;
+        land.vassal = false;
+        land.former = null;
         land.liege = null;
+        unhomage(land);
         land.taxed = Stories.day(server);
         land.known = true;
         Lands.crown(DynastyData.get(server), land, Lands.ruler(server, land));

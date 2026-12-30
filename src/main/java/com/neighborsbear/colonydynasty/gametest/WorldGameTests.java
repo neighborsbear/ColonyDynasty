@@ -1,6 +1,8 @@
 package com.neighborsbear.colonydynasty.gametest;
 
 import com.neighborsbear.colonydynasty.world.Jail;
+import com.neighborsbear.colonydynasty.world.Negotiations;
+import com.neighborsbear.colonydynasty.core.Peace;
 import com.neighborsbear.colonydynasty.world.Downing;
 import com.neighborsbear.colonydynasty.world.ShipMod;
 import com.neighborsbear.colonydynasty.world.Wharf;
@@ -2598,6 +2600,255 @@ public class WorldGameTests {
         world(s).squads.clear();
         world(s).wounded.clear();
         Trade.TEAMS.clear();
+        done(s);
+    }
+
+    // ---- 평화 협상, 속국, 약탈, 섬기기, 명분, 저장 ----
+
+    /** 평화 제안을 만든다. 조건은 필요한 것만 바꿔 쓴다. */
+    private static CompoundTag offer(Land enemy, int gold, int giveGold, int truce, ListTag receive, ListTag give) {
+        CompoundTag tag = new CompoundTag();
+        tag.putString("type", "peace_offer");
+        tag.putUUID("land", enemy.id);
+        tag.putInt("gold", gold);
+        tag.putInt("giveGold", giveGold);
+        tag.putInt("truce", truce);
+        tag.putBoolean("vassal", false);
+        tag.putBoolean("captives", false);
+        tag.putBoolean("homage", false);
+        tag.putBoolean("marriage", false);
+        tag.put("receive", receive);
+        tag.put("give", give);
+        return tag;
+    }
+
+    private static ListTag ids(Land... lands) {
+        ListTag list = new ListTag();
+        for (Land land : lands) {
+            list.add(StringTag.valueOf(land.id.toString()));
+        }
+        return list;
+    }
+
+    /** 전쟁을 시작하고 우리가 이기고 있는 것으로 만든다. */
+    private static War winning(Scene s, Land enemy, int score) {
+        press(s, "world", enemy.id.toString(), "war", "");
+        War war = enemy.relation(s.player().getUUID()).war;
+        s.check(war != null, "No war with " + enemy.name);
+        war.score = score;
+        return war;
+    }
+
+    @GameTest(template = EMPTY, batch = "worldPeaceOffer", timeoutTicks = 200)
+    public static void peaceOfferChangesNothingWhenShortOrWrong(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        // 돈을 셀 때 가방이 가득 차 있으면 일부가 바닥에 떨어지므로 비워 둔다
+        s.player().getInventory().clearContent();
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        ModConfig.setPlayerKings(true);
+        UUID me = s.player().getUUID();
+        s.player().getInventory().add(new ItemStack(Items.GOLD_INGOT, 64));
+        Land enemy = land(s, 1000, Scale.HAMLET);
+        enemy.army = 1000;
+        enemy.wealth = 400;
+        // 우리가 밀리고 있고 그들의 병사가 많으니 금을 조금 달라고만 해도 거절된다
+        War war = winning(s, enemy, -90);
+        int gold = CourtService.gold(s.player());
+        double wealth = enemy.wealth;
+        int opinion = enemy.relation(me).opinion;
+        Negotiations.offer(s.player(), offer(enemy, 10, 0, 10, new ListTag(), new ListTag()));
+        s.check(enemy.relation(me).war == war && CourtService.gold(s.player()) == gold && enemy.wealth == wealth && enemy.relation(me).opinion == opinion,
+                "A short offer changed something");
+        // 상대가 줄 수 있는 금을 넘기면 거절된다
+        Negotiations.offer(s.player(), offer(enemy, Peace.ransomCap(enemy.wealth) + 1, 0, 10, new ListTag(), new ListTag()));
+        s.check(enemy.relation(me).war == war && CourtService.gold(s.player()) == gold, "Asked for more gold than the neighbor has");
+        // 우리가 가진 금보다 많이 내면 거절된다
+        Negotiations.offer(s.player(), offer(enemy, 0, gold + 1, 10, new ListTag(), new ListTag()));
+        s.check(enemy.relation(me).war == war && CourtService.gold(s.player()) == gold, "Paid more gold than we have");
+        // 음수와 없는 휴전 날수는 거절된다
+        Negotiations.offer(s.player(), offer(enemy, -5, 0, 10, new ListTag(), new ListTag()));
+        Negotiations.offer(s.player(), offer(enemy, 0, 0, 7, new ListTag(), new ListTag()));
+        s.check(enemy.relation(me).war == war && CourtService.gold(s.player()) == gold, "Accepted a negative gold or a strange truce");
+        // 남의 땅을 내주려 하면 거절된다. 이웃이 섬기지 않는 땅을 받으려 해도 거절된다
+        Land stranger = land(s, 1400, Scale.TOWN);
+        stranger.owner = UUID.randomUUID();
+        CompoundTag bad = offer(enemy, 0, 0, 10, new ListTag(), ids(stranger));
+        Negotiations.offer(s.player(), bad);
+        s.check(stranger.owner != null && !me.equals(stranger.owner) && enemy.relation(me).war == war, "Gave away a land that is not ours");
+        Land loose = land(s, 1700, Scale.TOWN);
+        Negotiations.offer(s.player(), offer(enemy, 0, 0, 10, ids(loose), new ListTag()));
+        s.check(loose.owner == null && loose.liege == null && enemy.relation(me).war == war, "Took a land the neighbor does not hold");
+        // 싸우는 중에는 협상할 수 없다
+        war.battle = new Battle(Battle.Kind.FIELD, "minecraft:overworld", 0, 0, 0, 0);
+        Negotiations.offer(s.player(), offer(enemy, 0, 0, 10, new ListTag(), new ListTag()));
+        s.check(enemy.relation(me).war == war && war.battle != null, "Negotiated during a battle");
+        war.battle = null;
+        // 이웃이 그만큼 금을 낼 수 있고 우리가 이기고 있으면 받아들이고, 땅과 금이 옮긴다
+        war.score = 60;
+        enemy.army = 1;
+        opinion = enemy.relation(me).opinion;
+        Negotiations.offer(s.player(), offer(enemy, 10, 0, 10, new ListTag(), new ListTag()));
+        Relation relation = enemy.relation(me);
+        s.check(relation.war == null && relation.truce == Stories.day(s.level().getServer()) + 10, "The peace was not made");
+        // 화폐는 단위가 있어 한두 금괴가 모자랄 수 있다. 기존 금 지급과 같다
+        int received = CourtService.gold(s.player()) - gold;
+        s.check(received <= 10 && received >= 8 && enemy.wealth == 100, "The gold did not move: " + enemy.wealth + " received " + received);
+        s.check(relation.opinion == opinion + 8, "Wrong goodwill after peace: " + (relation.opinion - opinion));
+        world(s).captives.clear();
+        done(s);
+    }
+
+    @GameTest(template = EMPTY, batch = "worldPeaceTerms", timeoutTicks = 200)
+    public static void peaceMovesLandsPrisonersAndHomage(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        // 돈을 셀 때 가방이 가득 차 있으면 일부가 바닥에 떨어지므로 비워 둔다
+        s.player().getInventory().clearContent();
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        ModConfig.setPlayerKings(true);
+        UUID me = s.player().getUUID();
+        Land enemy = land(s, 1100, Scale.HAMLET);
+        enemy.army = 1;
+        enemy.wealth = 400;
+        War war = winning(s, enemy, 60);
+        // 이웃이 거느린 땅 하나를 받고, 우리 땅 하나를 내주며, 포로를 돌려보내고 섬긴다
+        Land sub = land(s, 1500, Scale.TOWN);
+        sub.liege = enemy.id;
+        Land mine = land(s, 1900, Scale.TOWN);
+        mine.owner = me;
+        mine.taxed = Stories.day(s.level().getServer());
+        world(s).captives.add(new Captive(enemy.id, "Soldier of the neighbor", null, false, me, Stories.day(s.level().getServer()), false));
+        CompoundTag tag = offer(enemy, 0, 0, 20, ids(sub), ids(mine));
+        tag.putBoolean("captives", true);
+        tag.putBoolean("homage", true);
+        Negotiations.offer(s.player(), tag);
+        s.check(enemy.relation(me).war == null, "The peace was not made: " + war.score);
+        s.check(sub.owner != null && me.equals(sub.owner) && sub.liege == null && !sub.tributary, "The neighbor's land did not come to us");
+        s.check(mine.owner == null && enemy.id.equals(mine.liege) && me.equals(mine.former) && !mine.vassal, "Our land did not go to the neighbor");
+        s.check(world(s).captives.stream().noneMatch(c -> c.captor().equals(me)) && enemy.army == 2, "The prisoner did not come home: " + enemy.army);
+        s.check(enemy.relation(me).homage && enemy.relation(me).homageDay == Stories.day(s.level().getServer()), "We did not serve the neighbor");
+        s.check(enemy.relation(me).truce == Stories.day(s.level().getServer()) + 20, "Wrong truce length");
+        done(s);
+    }
+
+    @GameTest(template = EMPTY, batch = "worldPeaceVassal", timeoutTicks = 200)
+    public static void vassalAndPlunderAfterAFall(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        // 돈을 셀 때 가방이 가득 차 있으면 일부가 바닥에 떨어지므로 비워 둔다
+        s.player().getInventory().clearContent();
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        ModConfig.setPlayerKings(true);
+        UUID me = s.player().getUUID();
+        Land lord = land(s, 2600, Scale.TOWN);
+        Land vassal = land(s, 2800, Scale.HAMLET);
+        vassal.people = 80;
+        vassal.growth = 50;
+        vassal.liege = lord.id;
+        winning(s, vassal, 90).fallen = true;
+        press(s, "world", vassal.id.toString(), "vassal", "");
+        s.check(me.equals(vassal.owner) && vassal.tributary && vassal.vassal, "The vassal was not made");
+        s.check(vassal.loyalty == 40 && vassal.liege == null, "Wrong loyalty or liege: " + vassal.loyalty);
+        double expected = vassal.people / 40 * 0.25 * (0.5 + vassal.growth / 100);
+        s.check(Math.abs(vassal.tax() - expected) < 1e-9, "The vassal does not pay a quarter tax");
+        s.check(vassal.relation(me).war == null, "The war did not end at vassalage");
+
+        Land looted = land(s, 3000, Scale.HAMLET);
+        looted.army = 20;
+        looted.wealth = 320;
+        looted.owner = null;
+        int gold = CourtService.gold(s.player());
+        winning(s, looted, 90).fallen = true;
+        int before = looted.relation(me).opinion;
+        press(s, "world", looted.id.toString(), "plunder", "");
+        s.check(looted.owner == null && !looted.ruined && looted.relation(me).war == null, "The land did not stay free after the plunder");
+        int plunder = CourtService.gold(s.player()) - gold;
+        s.check(plunder <= 26 && plunder >= 24, "The plunder gold is wrong: " + plunder);
+        s.check(looted.army == 10 && looted.wealth == 160 && looted.relation(me).opinion == before - 35, "The plunder did not weaken the land");
+        done(s);
+    }
+
+    @GameTest(template = EMPTY, batch = "worldHomage", timeoutTicks = 200)
+    public static void homageTributeAndItsEnd(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        // 돈을 셀 때 가방이 가득 차 있으면 일부가 바닥에 떨어지므로 비워 둔다
+        s.player().getInventory().clearContent();
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        UUID me = s.player().getUUID();
+        s.player().getInventory().add(new ItemStack(Items.GOLD_INGOT, 64));
+        Land lord = land(s, 3300, Scale.HAMLET);
+        lord.army = 10;
+        Relation relation = lord.relation(me);
+        long today = Stories.day(s.level().getServer());
+        relation.homage = true;
+        relation.homageDay = today - 10;
+        int due = Peace.tribute(s.colony().getCitizenManager().getCurrentCitizenCount());
+        int gold = CourtService.gold(s.player());
+        Wars.homage(s.player(), world(s), today);
+        s.check(gold - CourtService.gold(s.player()) == due && relation.homageDay == today, "Wrong tribute of " + due);
+        // 돈이 하나도 없으면 한 푼도 내지 못하고 마음이 준다. 밀려도 한 번만 낸다
+        int opinion = relation.opinion;
+        s.player().getInventory().clearContent();
+        relation.homageDay = today - 25;
+        Wars.homage(s.player(), world(s), today);
+        s.check(relation.opinion == opinion - 10 && relation.homageDay == today, "Missing gold did not sour the lord");
+        // 섬기기를 그만두면 마음이 크게 떨어지고 배신을 기억한다
+        s.player().getInventory().add(new ItemStack(Items.GOLD_INGOT, 64));
+        relation.homage = true;
+        press(s, "world", lord.id.toString(), "homage_end", "");
+        s.check(!relation.homage && relation.memories.contains(Relation.Memory.BETRAYED), "Stopping did not remember the betrayal");
+        // 섬기는 중에 이웃에게 싸움을 걸면 섬기기는 끝난다
+        Land other = land(s, 3600, Scale.HAMLET);
+        other.relation(me).homage = true;
+        press(s, "world", other.id.toString(), "war", "");
+        s.check(other.relation(me).war != null && !other.relation(me).homage, "The war did not end homage");
+        done(s);
+    }
+
+    @GameTest(template = EMPTY, batch = "worldLandClaim", timeoutTicks = 200)
+    public static void lostLandGivesAClaim(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        UUID me = s.player().getUUID();
+        Land lost = land(s, 5000, Scale.HAMLET);
+        lost.former = me;
+        lost.relation(me).opinion = 0;
+        press(s, "world", lost.id.toString(), "war", "");
+        s.check(lost.relation(me).war != null && lost.relation(me).war.cause == War.Cause.LAND, "The lost land gave no claim");
+        // 잃은 땅이 섬기는 이웃에게도 명분이 생긴다
+        Land lord = land(s, 6000, Scale.HAMLET);
+        Land vassal = land(s, 6500, Scale.TOWN);
+        vassal.liege = lord.id;
+        vassal.former = me;
+        lord.relation(me).opinion = 0;
+        press(s, "world", lord.id.toString(), "war", "");
+        s.check(lord.relation(me).war != null && lord.relation(me).war.cause == War.Cause.LAND, "The lord of a lost land gave no claim");
+        // 명분이 없는 이웃에게 싸움을 걸면 명분 없음이다
+        Land stranger = land(s, 7000, Scale.HAMLET);
+        stranger.relation(me).opinion = 0;
+        press(s, "world", stranger.id.toString(), "war", "");
+        s.check(stranger.relation(me).war != null && stranger.relation(me).war.cause == War.Cause.NONE, "A stranger gave a claim");
+        done(s);
+    }
+
+    @GameTest(template = EMPTY, batch = "worldLandSaved", timeoutTicks = 100)
+    public static void newFieldsAreSaved(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        UUID me = s.player().getUUID();
+        UUID other = UUID.randomUUID();
+        Land land = land(s, 4000, Scale.TOWN);
+        land.owner = me;
+        land.tributary = true;
+        land.vassal = true;
+        land.loyalty = 77;
+        land.former = other;
+        Relation relation = land.relation(me);
+        relation.homage = true;
+        relation.homageDay = 123;
+        WorldData copy = WorldData.load(world(s).save(new CompoundTag(), s.level().registryAccess()), s.level().registryAccess());
+        Land saved = copy.lands.get(land.id);
+        Relation back = saved.relation(me);
+        s.check(saved.vassal && saved.tributary && saved.loyalty == 77 && other.equals(saved.former), "The land fields were not saved");
+        s.check(back.homage && back.homageDay == 123, "The homage was not saved");
         done(s);
     }
 }
