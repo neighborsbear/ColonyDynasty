@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "LBS",
+    "B S",
+    "LBS"
+  ],
+  "key": {
+    "L": {
+      "item": "colonydynasty:lacquer"
+    },
+    "B": {
+      "item": "minecraft:bone"
+    },
+    "S": {
+      "item": "minecraft:string"
+    }
+  },
+  "result": {
+    "item": "colonydynasty:horn_bow",
+    "count": 1
+  }
+}

@@ -6,6 +6,12 @@
     "minecraft:honey_bottle",
     "minecraft:sugar",
     "minecraft:sweet_berries",
-    "minecraft:glow_berries"
+    "minecraft:glow_berries",
+    "colonydynasty:honey_cake",
+    "colonydynasty:dried_fruit",
+    "colonydynasty:chocolate",
+    "colonydynasty:berry_jam",
+    "colonydynasty:rice_cake",
+    "colonydynasty:kings_honey"
   ]
 }

@@ -1,0 +1,11 @@
+{
+  "item": "colonydynasty:lacquer",
+  "count": 2,
+  "kind": "material",
+  "value": 3,
+  "weight": 9,
+  "climate": {
+    "min_temperature": 0.3,
+    "max_temperature": 1
+  }
+}

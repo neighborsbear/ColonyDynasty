@@ -1,0 +1,10 @@
+{
+  "item": "colonydynasty:damascus_ingot",
+  "count": 1,
+  "kind": "metal",
+  "value": 7,
+  "weight": 7,
+  "climate": {
+    "min_temperature": 1
+  }
+}

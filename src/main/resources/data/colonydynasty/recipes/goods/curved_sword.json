@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    " D",
+    "D ",
+    "S "
+  ],
+  "key": {
+    "D": {
+      "item": "colonydynasty:damascus_ingot"
+    },
+    "S": {
+      "item": "minecraft:stick"
+    }
+  },
+  "result": {
+    "item": "colonydynasty:curved_sword",
+    "count": 1
+  }
+}

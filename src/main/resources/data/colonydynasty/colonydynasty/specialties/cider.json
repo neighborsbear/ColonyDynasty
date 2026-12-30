@@ -1,0 +1,11 @@
+{
+  "item": "colonydynasty:cider",
+  "count": 2,
+  "kind": "drink",
+  "value": 2,
+  "weight": 10,
+  "climate": {
+    "min_temperature": 0.3,
+    "max_temperature": 1
+  }
+}

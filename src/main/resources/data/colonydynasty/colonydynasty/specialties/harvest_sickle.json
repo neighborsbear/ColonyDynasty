@@ -1,0 +1,11 @@
+{
+  "item": "colonydynasty:harvest_sickle",
+  "count": 1,
+  "kind": "tool",
+  "value": 5,
+  "weight": 6,
+  "climate": {
+    "min_temperature": 0.3,
+    "max_temperature": 1
+  }
+}

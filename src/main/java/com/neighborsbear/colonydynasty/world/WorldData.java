@@ -283,6 +283,7 @@ public class WorldData extends SavedData {
         strings(t, "goods", land.goods::add);
         strings(t, "wants", land.wants::add);
         land.settledGoods = !t.contains("settledGoods") || t.getBoolean("settledGoods");
+        land.goodsEdition = t.getInt("goodsEdition");
         if (t.contains("sold")) {
             CompoundTag sold = t.getCompound("sold");
             sold.getAllKeys().forEach(slot -> land.sold.put(Integer.parseInt(slot), sold.getIntArray(slot)));
@@ -564,6 +565,7 @@ public class WorldData extends SavedData {
         t.put("goods", strings(land.goods));
         t.put("wants", strings(land.wants));
         t.putBoolean("settledGoods", land.settledGoods);
+        t.putInt("goodsEdition", land.goodsEdition);
         if (!land.sold.isEmpty()) {
             CompoundTag sold = new CompoundTag();
             land.sold.forEach((slot, counts) -> sold.putIntArray(String.valueOf(slot), counts));

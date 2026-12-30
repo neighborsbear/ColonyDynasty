@@ -1,0 +1,11 @@
+{
+  "item": "colonydynasty:cured_ham",
+  "count": 3,
+  "kind": "food",
+  "value": 3,
+  "weight": 10,
+  "climate": {
+    "min_temperature": 0.3,
+    "max_temperature": 1
+  }
+}

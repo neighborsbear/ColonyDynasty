@@ -1,0 +1,10 @@
+{
+  "item": "colonydynasty:reed_flute",
+  "count": 1,
+  "kind": "music",
+  "value": 3,
+  "weight": 8,
+  "climate": {
+    "min_temperature": 0.8
+  }
+}

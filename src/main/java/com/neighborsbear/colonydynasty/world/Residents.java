@@ -8,7 +8,6 @@ import com.neighborsbear.colonydynasty.core.Aptitude;
 import com.neighborsbear.colonydynasty.core.Bond;
 import com.neighborsbear.colonydynasty.core.Deed;
 import com.neighborsbear.colonydynasty.core.Errand;
-import com.neighborsbear.colonydynasty.core.Gift;
 import com.neighborsbear.colonydynasty.core.Kin;
 import com.neighborsbear.colonydynasty.core.Land;
 import com.neighborsbear.colonydynasty.core.Lodger;
@@ -150,7 +149,7 @@ public final class Residents {
             case "gift" -> {
                 ItemStack stack = player.getMainHandItem();
                 Trait avoids = SocialService.avoids(Looks.traits(data, other), stack);
-                int change = avoids != null ? bond.gift(0, -4, personality) : bond.gift(SocialService.value(stack), Gift.taste(other.id, SocialService.kind(stack)), personality);
+                int change = avoids != null ? bond.gift(0, -4, personality) : SocialService.weigh(player.server, bond, other, stack, personality);
                 if (!player.getAbilities().instabuild) {
                     stack.shrink(1);
                 }

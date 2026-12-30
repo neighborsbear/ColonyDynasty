@@ -11,6 +11,22 @@ public enum Gift {
         return name().toLowerCase(Locale.ROOT);
     }
 
+    /** 특산품의 종류를 선물의 종류로 바꾼다. 어디에도 속하지 않으면 null. */
+    public static Gift of(String kind) {
+        if (kind == null) {
+            return null;
+        }
+        return switch (kind) {
+            case "food", "drink", "food_material" -> SWEETS;
+            case "weapon", "tool", "armor", "metal" -> ARMS;
+            case "jewel", "clothing", "decoration" -> JEWELS;
+            case "scent" -> FLOWERS;
+            case "music" -> MUSIC;
+            case "book" -> BOOKS;
+            default -> null;
+        };
+    }
+
     public static Gift favorite(UUID person) {
         return values()[Math.floorMod(person.getLeastSignificantBits(), values().length)];
     }

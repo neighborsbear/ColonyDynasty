@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "S S",
+    "SIS",
+    "SSS"
+  ],
+  "key": {
+    "S": {
+      "item": "colonydynasty:silk"
+    },
+    "I": {
+      "item": "colonydynasty:indigo"
+    }
+  },
+  "result": {
+    "item": "colonydynasty:silk_robe",
+    "count": 1
+  }
+}

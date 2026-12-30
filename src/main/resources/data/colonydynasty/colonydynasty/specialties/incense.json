@@ -1,0 +1,10 @@
+{
+  "item": "colonydynasty:incense",
+  "count": 2,
+  "kind": "scent",
+  "value": 3,
+  "weight": 9,
+  "climate": {
+    "min_temperature": 1
+  }
+}

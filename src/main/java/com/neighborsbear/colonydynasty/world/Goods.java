@@ -46,7 +46,10 @@ import java.util.function.Predicate;
 public final class Goods {
     private static final Gson GSON = new Gson();
     private static final String FOLDER = "colonydynasty/specialties";
-    private static final int GROUPS = 4;
+    /** 사들이는 것의 수. */
+    private static final int WANTED = 8;
+    /** 특산품을 고르는 판. 이보다 낮게 저장된 마을은 앞의 것을 지킨 채 모자란 만큼만 더 고른다. */
+    private static final int EDITION = 1;
 
     /**
      * 특산품 하나.
@@ -145,6 +148,20 @@ public final class Goods {
             all = found;
         }
         return all;
+    }
+
+    /** 이 물건과 같은 특산품. 내구가 닳은 것도 같다고 본다. 없으면 null. */
+    public static Specialty of(MinecraftServer server, ItemStack stack) {
+        if (stack.isEmpty()) {
+            return null;
+        }
+        CompoundTag same = plain(server, stack);
+        for (Specialty one : all(server).values()) {
+            if (one.lot.is(stack.getItem()) && plain(server, one.lot).equals(same)) {
+                return one;
+            }
+        }
+        return null;
     }
 
     private static void add(Map<String, Specialty> found, Specialty one) {
@@ -247,35 +264,44 @@ public final class Goods {
         Map<String, Specialty> all = all(server);
         boolean made = land.goods.stream().anyMatch(all::containsKey);
         boolean wanted = land.wants.stream().anyMatch(all::containsKey);
-        if (made && wanted || all.isEmpty() || made && all.size() < 2) {
+        boolean grow = land.goodsEdition < EDITION;
+        if (all.isEmpty() || made && wanted && !grow || made && all.size() < 2) {
             return;
         }
         Random random = new Random(land.seed * 31 + 17);
+        int most = 2 + Math.min(3, land.scale.ordinal());
         if (!made) {
-            Holder<Biome> biome = biome(server, land);
-            List<Specialty> local = all.values().stream().filter(s -> s.grows(biome)).toList();
-            // 기후에 맞는 것이 하나도 없으면 아무것이나 난다
-            List<Specialty> pool = new ArrayList<>(local.isEmpty() ? all.values() : local);
             land.goods.clear();
             // 예전에 저장한 마을은 그때의 특산품을 지킨다
             String old = ColonyDynasty.MOD_ID + ":" + land.good.key();
             if (land.settledGoods && all.containsKey(old)) {
                 land.goods.add(old);
-                pool.remove(all.get(old));
-                // 사들이던 것이 이 마을에서 나게 되지 않게 한다
+            }
+        }
+        if (!made || grow) {
+            Holder<Biome> biome = biome(server, land);
+            List<Specialty> local = all.values().stream().filter(s -> s.grows(biome)).toList();
+            // 기후에 맞는 것이 하나도 없으면 아무것이나 난다
+            List<Specialty> pool = new ArrayList<>(local.isEmpty() ? all.values() : local);
+            // 사들이던 것이 이 마을에서 나게 되지 않게 한다
+            pool.removeIf(s -> land.goods.contains(s.id) || made && land.wants.contains(s.id));
+            if (land.settledGoods && land.goods.contains(ColonyDynasty.MOD_ID + ":" + land.good.key())) {
                 pool.remove(all.get(ColonyDynasty.MOD_ID + ":" + land.lack.key()));
             }
-            pick(pool, land.goods, 1 + Math.min(3, land.scale.ordinal()), random, s -> true);
+            pick(pool, land.goods, most, random, s -> true);
         }
-        land.wants.clear();
+        if (!grow) {
+            land.wants.clear();
+        }
         List<Specialty> pool = new ArrayList<>(all.values());
-        pool.removeIf(s -> land.goods.contains(s.id) || s.hidden);
+        pool.removeIf(s -> land.goods.contains(s.id) || land.wants.contains(s.id) || s.hidden);
         String lack = ColonyDynasty.MOD_ID + ":" + land.lack.key();
-        if (land.settledGoods && pool.contains(all.get(lack))) {
+        if (!grow && land.settledGoods && pool.contains(all.get(lack))) {
             land.wants.add(lack);
             pool.remove(all.get(lack));
         }
-        pick(pool, land.wants, 1 + GROUPS, random, s -> true);
+        pick(pool, land.wants, WANTED, random, s -> true);
+        land.goodsEdition = EDITION;
         WorldData.get(server).setDirty();
     }
 
@@ -314,7 +340,16 @@ public final class Goods {
 
     /** 묶음의 수를 뺀 물건 자체. 이름이 다른 특산품이라도 같은 물건이면 같다. */
     private static CompoundTag plain(MinecraftServer server, Specialty good) {
-        return StackData.save(server.registryAccess(), good.lot.copyWithCount(1));
+        return plain(server, good.lot);
+    }
+
+    /** 내구 손상을 뺀 물건 하나. */
+    private static CompoundTag plain(MinecraftServer server, ItemStack stack) {
+        ItemStack one = stack.copyWithCount(1);
+        if (one.isDamageableItem()) {
+            one.setDamageValue(0);
+        }
+        return StackData.save(server.registryAccess(), one);
     }
 
     /** 이 마을이 그 특산품 한 묶음을 사들이는 값(금괴). */

@@ -1,0 +1,11 @@
+{
+  "item": "colonydynasty:perfume",
+  "count": 1,
+  "kind": "scent",
+  "value": 6,
+  "weight": 7,
+  "climate": {
+    "min_temperature": 0.3,
+    "max_temperature": 1
+  }
+}

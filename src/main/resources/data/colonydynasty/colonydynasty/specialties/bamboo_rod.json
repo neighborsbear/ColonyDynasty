@@ -1,0 +1,10 @@
+{
+  "item": "colonydynasty:bamboo_rod",
+  "count": 1,
+  "kind": "tool",
+  "value": 4,
+  "weight": 6,
+  "climate": {
+    "min_temperature": 0.8
+  }
+}

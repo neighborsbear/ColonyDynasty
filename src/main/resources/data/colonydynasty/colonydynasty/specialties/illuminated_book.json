@@ -1,0 +1,10 @@
+{
+  "item": "colonydynasty:illuminated_book",
+  "count": 1,
+  "kind": "book",
+  "value": 6,
+  "weight": 6,
+  "climate": {
+    "max_temperature": 1
+  }
+}

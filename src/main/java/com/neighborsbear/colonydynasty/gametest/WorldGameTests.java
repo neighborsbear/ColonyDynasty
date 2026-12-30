@@ -110,6 +110,9 @@ import com.neighborsbear.colonydynasty.world.Households;
 import com.neighborsbear.colonydynasty.core.Heredity;
 import com.neighborsbear.colonydynasty.core.Lodger;
 import com.neighborsbear.colonydynasty.core.Spot;
+import com.neighborsbear.colonydynasty.core.Good;
+import com.neighborsbear.colonydynasty.platform.Wares;
+import com.minecolonies.api.util.FoodUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -852,11 +855,11 @@ public class WorldGameTests {
     public static void specialtiesFollowTheLand(GameTestHelper helper) {
         Scene s = DynastyGameTests.scene(helper);
         MinecraftServer server = s.level().getServer();
-        s.check(Goods.all(server).size() == 8, "The built-in specialties were not read: " + Goods.all(server).keySet());
+        s.check(Goods.all(server).size() == 53, "The built-in specialties were not read: " + Goods.all(server).keySet());
         Land land = land(s, 900, Scale.CITY);
         List<Goods.Specialty> made = Goods.made(server, land);
         List<Goods.Specialty> wanted = Goods.wanted(server, land);
-        s.check(made.size() == 1 + Math.min(3, Scale.CITY.ordinal()) && !wanted.isEmpty() && wanted.stream().noneMatch(made::contains), "Wrong goods: " + land.goods + " " + land.wants);
+        s.check(made.size() == 2 + Math.min(3, Scale.CITY.ordinal()) && !wanted.isEmpty() && wanted.stream().noneMatch(made::contains), "Wrong goods: " + land.goods + " " + land.wants);
         Land old = land(s, 1400, Scale.TOWN);
         old.settledGoods = true;
         s.check(Goods.made(server, old).get(0).id().equals("colonydynasty:" + old.good.key()) && Goods.wanted(server, old).get(0).id().equals("colonydynasty:" + old.lack.key()), "An old town lost its specialty");
@@ -908,10 +911,51 @@ public class WorldGameTests {
         Goods.remove(server, sword);
         Goods.remove(server, honey);
         Goods.remove(server, "colonydynasty:silk");
-        s.check(Goods.all(server).size() == 7 && world(s).goods.isEmpty(), "Could not remove a specialty");
+        s.check(Goods.all(server).size() == 52 && world(s).goods.isEmpty(), "Could not remove a specialty");
         Goods.restore(server, "colonydynasty:silk");
-        s.check(Goods.all(server).size() == 8, "Could not restore a specialty");
+        s.check(Goods.all(server).size() == 53, "Could not restore a specialty");
         done(s);
+    }
+
+    /** 특산품 아이템은 쓸 데가 있고, 먹을 것은 작은 집에서도 먹으며, 좋아하는 사람에게 더 기쁘고, 예전 마을은 지킨 채 늘어난다. */
+    @GameTest(template = EMPTY, batch = "worldWares")
+    public static void waresFollowTheirUse(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        MinecraftServer server = s.level().getServer();
+        for (String name : Wares.NAMES) {
+            Item item = ModItems.ware(name);
+            s.check(Wares.useful(item) || usedInRecipe(server, item), "Nothing to do with " + name);
+        }
+        for (String name : List.of("honey_cake", "dried_fruit", "smoked_fish", "aged_cheese", "cured_ham", "rice_cake", "chocolate", "pickled_olives", "rye_bread", "berry_jam", "spiced_stew", "kings_honey", "coffee", "mead", "cider", "brewed_tea")) {
+            s.check(FoodUtils.canEatLevel(new ItemStack(ModItems.ware(name)), 5), name + " is too small to eat at level 5");
+        }
+        ItemStack cake = new ItemStack(ModItems.ware("honey_cake"));
+        s.check(cake.getMaxStackSize() == 64 && !cake.isDamageableItem() && new ItemStack(ModItems.ware("damascus_sword")).getMaxDamage() == 900, "Food behaves like a tool");
+        for (Goods.Specialty good : Goods.all(server).values()) {
+            s.check(good.lot().getCount() <= good.lot().getMaxStackSize(), "The lot of " + good.id() + " does not fit in one stack");
+        }
+        s.check(FoodUtils.canEatLevel(new ItemStack(ModItems.good(Good.WINE)), 5), "Wine is too small to eat at level 5");
+        Person fan = s.person(DynastyGameTests.gifted(s, "Ann Reed", true, 60, 0));
+        int ordinary = SocialService.weigh(server, new Bond(0), fan, new ItemStack(Items.IRON_SWORD), fan.personality());
+        int treasure = SocialService.weigh(server, new Bond(0), fan, new ItemStack(ModItems.ware("damascus_sword")), fan.personality());
+        s.check(treasure > ordinary, "A specialty weapon was not worth more: " + treasure + " " + ordinary);
+        Land aged = land(s, 3000, Scale.CITY);
+        aged.goodsEdition = 0;
+        aged.settledGoods = true;
+        aged.goods.clear();
+        aged.goods.add("colonydynasty:silk");
+        aged.wants.clear();
+        aged.wants.add("colonydynasty:spice");
+        List<Goods.Specialty> made = Goods.made(server, aged);
+        List<Goods.Specialty> wanted = Goods.wanted(server, aged);
+        s.check(made.get(0).id().equals("colonydynasty:silk") && made.size() == 2 + Math.min(3, Scale.CITY.ordinal()) && aged.goodsEdition == 1, "An old town was not grown: " + aged.goods);
+        s.check(wanted.get(0).id().equals("colonydynasty:spice") && wanted.size() == 8, "An old town kept too few wants: " + aged.wants);
+        done(s);
+    }
+
+    private static boolean usedInRecipe(MinecraftServer server, Item item) {
+        ItemStack stack = new ItemStack(item);
+        return server.getRecipeManager().getRecipes().stream().anyMatch(recipe -> recipe.getIngredients().stream().anyMatch(ingredient -> ingredient.test(stack)));
     }
 
     /** 비밀 의뢰의 저장. 이야기는 진짜 서버에서 시험한다. */

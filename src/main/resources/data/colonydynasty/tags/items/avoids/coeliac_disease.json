@@ -3,6 +3,8 @@
     "minecraft:bread",
     "minecraft:cake",
     "minecraft:cookie",
-    "minecraft:wheat"
+    "minecraft:wheat",
+    "colonydynasty:honey_cake",
+    "colonydynasty:rye_bread"
   ]
 }

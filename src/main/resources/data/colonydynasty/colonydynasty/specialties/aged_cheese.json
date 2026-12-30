@@ -1,0 +1,11 @@
+{
+  "item": "colonydynasty:aged_cheese",
+  "count": 3,
+  "kind": "food",
+  "value": 3,
+  "weight": 10,
+  "climate": {
+    "min_temperature": 0.2,
+    "max_temperature": 0.95
+  }
+}

@@ -46,11 +46,15 @@ public final class ModItems {
     public static final RegistryObject<Block> TOY_CHEST = BLOCKS.register("toy_chest", () -> new ToyChestBlock(BlockBehaviour.Properties.copy(Blocks.OAK_PLANKS).noOcclusion()));
     public static final RegistryObject<Item> TOY_CHEST_ITEM = ITEMS.register("toy_chest", () -> new BlockItem(TOY_CHEST.get(), new Item.Properties()));
     private static final Map<Good, RegistryObject<Item>> GOODS = new EnumMap<>(Good.class);
+    private static final Map<String, RegistryObject<Item>> WARES = new HashMap<>();
     private static final Map<String, RegistryObject<Item>> COINS = new HashMap<>();
 
     static {
         for (Good good : Good.values()) {
-            GOODS.put(good, ITEMS.register(good.key(), () -> new Item(new Item.Properties())));
+            GOODS.put(good, ITEMS.register(good.key(), () -> Wares.create(good.key())));
+        }
+        for (String name : Wares.NAMES) {
+            WARES.put(name, ITEMS.register(name, () -> Wares.create(name)));
         }
         for (Mint mint : Mint.values()) {
             for (Coin coin : Coin.values()) {
@@ -68,6 +72,11 @@ public final class ModItems {
 
     public static Item good(Good good) {
         return GOODS.get(good).get();
+    }
+
+    /** 특산품 아이템. 이름은 Wares.NAMES 가운데 하나다. */
+    public static Item ware(String name) {
+        return WARES.get(name).get();
     }
 
     public static Item coin(Mint mint, Coin coin) {
@@ -95,7 +104,12 @@ public final class ModItems {
         ITEMS.register(modBus);
         modBus.addListener((BuildCreativeModeTabContentsEvent event) -> {
             if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {
-                ITEMS.getEntries().forEach(event::accept);
+                // 숨긴 특산품은 창작 탭에 넣지 않는다
+                ITEMS.getEntries().forEach(entry -> {
+                    if (!Wares.hidden(entry.getId().getPath())) {
+                        event.accept(entry.get());
+                    }
+                });
             }
         });
     }

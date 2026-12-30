@@ -1,0 +1,12 @@
+{
+  "item": "colonydynasty:kings_honey",
+  "count": 1,
+  "kind": "food",
+  "value": 14,
+  "weight": 2,
+  "climate": {
+    "min_temperature": 0.3,
+    "max_temperature": 1
+  },
+  "hidden": true
+}

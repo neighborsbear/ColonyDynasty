@@ -1,0 +1,10 @@
+{
+  "item": "colonydynasty:steel_pickaxe",
+  "count": 1,
+  "kind": "tool",
+  "value": 8,
+  "weight": 5,
+  "climate": {
+    "max_temperature": 0.6
+  }
+}

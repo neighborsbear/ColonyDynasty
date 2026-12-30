@@ -1,0 +1,10 @@
+{
+  "item": "colonydynasty:indigo",
+  "count": 4,
+  "kind": "material",
+  "value": 2,
+  "weight": 10,
+  "climate": {
+    "min_temperature": 0.8
+  }
+}

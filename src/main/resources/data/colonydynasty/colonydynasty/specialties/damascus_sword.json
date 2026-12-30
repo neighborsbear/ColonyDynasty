@@ -1,0 +1,10 @@
+{
+  "item": "colonydynasty:damascus_sword",
+  "count": 1,
+  "kind": "weapon",
+  "value": 12,
+  "weight": 4,
+  "climate": {
+    "min_temperature": 1
+  }
+}

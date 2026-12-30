@@ -1,0 +1,10 @@
+{
+  "item": "colonydynasty:fur_hat",
+  "count": 1,
+  "kind": "clothing",
+  "value": 4,
+  "weight": 8,
+  "climate": {
+    "max_temperature": 0.3
+  }
+}

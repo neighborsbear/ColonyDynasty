@@ -17,6 +17,9 @@
     "minecraft:cooked_salmon",
     "minecraft:tropical_fish",
     "minecraft:pufferfish",
-    "minecraft:rotten_flesh"
+    "minecraft:rotten_flesh",
+    "colonydynasty:smoked_fish",
+    "colonydynasty:cured_ham",
+    "colonydynasty:spiced_stew"
   ]
 }

@@ -1,0 +1,11 @@
+{
+  "item": "colonydynasty:jade",
+  "count": 2,
+  "kind": "jewel",
+  "value": 6,
+  "weight": 7,
+  "climate": {
+    "min_temperature": 0.5,
+    "max_temperature": 1.2
+  }
+}

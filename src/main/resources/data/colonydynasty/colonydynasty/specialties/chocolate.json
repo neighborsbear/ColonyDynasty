@@ -1,0 +1,10 @@
+{
+  "item": "colonydynasty:chocolate",
+  "count": 4,
+  "kind": "food",
+  "value": 3,
+  "weight": 10,
+  "climate": {
+    "min_temperature": 0.9
+  }
+}

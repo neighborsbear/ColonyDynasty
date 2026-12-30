@@ -193,9 +193,14 @@ public final class Bond {
 
     /** 선물은 하루에 한 번만 받는다. */
     public int gift(int value, int taste, Personality personality) {
+        return gift(value, taste, personality, "deed.colonydynasty.gift");
+    }
+
+    /** why는 호감도가 바뀐 까닭이다. */
+    public int gift(int value, int taste, Personality personality, String why) {
         gifted = true;
         int change = feel(value + taste + 3 * personality.taste(Deed.GIFT), personality);
-        change(change, "deed.colonydynasty.gift");
+        change(change, why);
 
         return change;
     }

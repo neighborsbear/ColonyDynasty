@@ -1,0 +1,10 @@
+{
+  "item": "colonydynasty:cotton_cloth",
+  "count": 4,
+  "kind": "clothing",
+  "value": 2,
+  "weight": 10,
+  "climate": {
+    "min_temperature": 0.8
+  }
+}

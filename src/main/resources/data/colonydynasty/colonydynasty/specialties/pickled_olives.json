@@ -1,0 +1,10 @@
+{
+  "item": "colonydynasty:pickled_olives",
+  "count": 3,
+  "kind": "food",
+  "value": 2,
+  "weight": 10,
+  "climate": {
+    "min_temperature": 0.7
+  }
+}
