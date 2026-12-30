@@ -60,6 +60,9 @@ public final class Views {
         }
         switch (tag.getString("type")) {
             case "look" -> sendLook(player, tag.getInt("entity"), tag.getInt("revision"));
+            case "roster_pick" -> Rosters.receive(player, tag);
+            case "roster_open" -> Rosters.open(player, tag.getString("purpose"), 0, 0, tag.getString("kind"), tag.hasUUID("land") ? tag.getUUID("land") : null);
+            case "roster_party" -> Rosters.partyAct(player, tag.getLong("party"), tag.getString("act"));
             case "citizen_seal" -> {
                 ICitizenData citizen = citizen(player, tag);
                 if (citizen != null) {

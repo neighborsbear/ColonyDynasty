@@ -2,6 +2,8 @@ package com.neighborsbear.colonydynasty.world;
 
 import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.colony.IColony;
+import com.minecolonies.core.colony.jobs.JobHealer;
+import com.minecolonies.core.colony.jobs.guard.JobRanger;
 import com.neighborsbear.colonydynasty.compat.Citizens;
 import com.neighborsbear.colonydynasty.core.Aptitude;
 import com.neighborsbear.colonydynasty.core.Battle;
@@ -29,7 +31,11 @@ import net.minecraft.world.BossEvent;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.item.AxeItem;
+import net.minecraft.world.item.BowItem;
+import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -38,6 +44,7 @@ import net.minecraft.world.item.SwordItem;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -61,6 +68,15 @@ public final class Battles {
     /** 플레이어마다의 싸움 막대. */
     private static final Map<UUID, ServerBossEvent> BARS = new HashMap<>();
 
+    /** 한 걸음에 나가는 적과 나오는 우리 병사의 최대 수. 많은 인원이 한꺼번에 멈추지 않게 나눈다. */
+    private static final int SENT = 20;
+    /** 적 한 명에게 붙는 우리 병사의 수. 이보다 많으면 다른 적을 먼저 고른다. */
+    private static final int PER_FOE = 3;
+    /** 싸움마다 이번 걸음의 적 목록. 우리 병사가 가장 가까운 적을 고를 때 쓴다. 저장하지 않는다. */
+    private static final Map<Battle, List<Soldier>> FOES = new HashMap<>();
+    /** 이번 걸음에 적마다 붙은 우리 병사 수. 걸음이 바뀔 때 비운다. */
+    private static final Map<Soldier, Integer> LOAD = new IdentityHashMap<>();
+
     /** 집에 돌아왔지만 몸이 아직 나타나지 않은 부상자. 나타나면 체력을 깎는다. */
     private static final List<Battle.Troop> HURTING = new ArrayList<>();
 
@@ -72,6 +88,8 @@ public final class Battles {
         BARS.values().forEach(ServerBossEvent::removeAllPlayers);
         BARS.clear();
         HURTING.clear();
+        FOES.clear();
+        LOAD.clear();
     }
 
     /** 다친 시민의 체력을 넷에 하나로 줄인다. 몸이 아직 없으면 거짓. */
@@ -115,11 +133,13 @@ public final class Battles {
         }
         BlockPos center;
         String dimension;
+        IColony garrison = null;
         if (kind == Battle.Kind.DEFEND) {
             IColony colony = home(player);
             if (colony == null) {
                 return Result.fail("battle_site");
             }
+            garrison = colony;
             center = colony.getCenter();
             dimension = colony.getDimension().location().toString();
         } else {
@@ -130,8 +150,12 @@ public final class Battles {
             center = kind == Battle.Kind.FIELD ? player.blockPosition() : new BlockPos(land.x, player.getBlockY(), land.z);
             dimension = kind == Battle.Kind.FIELD ? player.level().dimension().location().toString() : land.dimension;
         }
-        Battle battle = new Battle(kind, dimension, center.getX(), center.getY(), center.getZ(), Battle.foes(kind, land.army));
-        battle.troops.addAll(recruit(server, player.getUUID(), data));
+        Battle battle = new Battle(kind, dimension, center.getX(), center.getY(), center.getZ(), Battle.foes(kind, land.army, ModConfig.maxFoes()));
+        battle.front = ModConfig.battleFront();
+        battle.troops.addAll(recruit(server, player.getUUID(), data, garrison));
+        battle.garrison = garrison == null ? 0 : (int) candidates(server, player.getUUID(), data, garrison).stream().filter(troop -> troop.role != Battle.Role.HEALER).count();
+        // 이번에 데려간 구성을 "지난 구성"으로 남긴다
+        data.lastBattle.put(player.getUUID(), battle.troops.stream().filter(troop -> troop.person != null).map(troop -> troop.person).toList());
         for (Battle.Troop troop : battle.troops) {
             IColony colony = Citizens.byKey(troop.colony);
             ICitizenData citizen = colony == null ? null : colony.getCitizenManager().getCivilian(troop.citizen);
@@ -142,7 +166,7 @@ public final class Battles {
         war.battle = battle;
         war.ticks = Life.DAY;
         data.setDirty();
-        Wars.everyone(player, Component.translatable("message.colonydynasty.battle_muster", land.name, battle.troops.size()).withStyle(ChatFormatting.GOLD));
+        Wars.everyone(player, Component.translatable("message.colonydynasty.battle_muster", land.name, battle.troops.size() + battle.garrison).withStyle(ChatFormatting.GOLD));
         return Result.ok("battle_begun", land.name);
     }
 
@@ -158,29 +182,69 @@ public final class Battles {
                 .anyMatch(relation -> relation != null && relation.war != null && relation.war.battle != null);
     }
 
-    /** 정착지마다 경비병의 절반까지(올림), 모두 합쳐 maxTroops명까지. 센 사람부터. 다친 사람과 여행 중인 사람은 빠진다. */
-    private static List<Battle.Troop> recruit(MinecraftServer server, UUID player, WorldData data) {
+    /** 전투원이 될 수 있는 사람인지: 경비병이나 치료사 직업이고, 어른이다. */
+    static boolean fighter(ICitizenData citizen) {
+        var job = citizen.getJob();
+        return job != null && (job.isGuard() || job instanceof JobHealer);
+    }
+
+    /** 병종: 치료사는 HEALER, 궁수 직업이나 활과 쇠뇌를 든 사람은 ARCHER, 그 밖은 MELEE. */
+    static Battle.Role role(ICitizenData citizen) {
+        if (citizen.getJob() instanceof JobHealer) {
+            return Battle.Role.HEALER;
+        }
+        if (citizen.getJob() instanceof JobRanger) {
+            return Battle.Role.ARCHER;
+        }
+        var inventory = citizen.getInventory();
+        for (int i = 0; i < inventory.getSlots(); i++) {
+            ItemStack stack = inventory.getStackInSlot(i);
+            if (stack.getItem() instanceof BowItem || stack.getItem() instanceof CrossbowItem) {
+                return Battle.Role.ARCHER;
+            }
+        }
+        return Battle.Role.MELEE;
+    }
+
+    /** 한 정착지에서 싸울 수 있는 사람 모두. 다친 사람과 여행 중인 사람은 뺀다. 남김으로 기억한 사람도 포함한다. */
+    static List<Battle.Troop> candidates(MinecraftServer server, UUID player, WorldData data, IColony colony) {
         DynastyData dynasty = DynastyData.get(server);
         long today = Stories.day(server);
+        List<Battle.Troop> list = new ArrayList<>();
+        for (ICitizenData citizen : colony.getCitizenManager().getCitizens()) {
+            if (!fighter(citizen) || !Trade.eligible(dynasty, colony, citizen)) {
+                continue;
+            }
+            Person person = Citizens.person(dynasty, citizen);
+            if (data.wounded.getOrDefault(person.id, 0L) > today) {
+                continue;
+            }
+            Battle.Troop troop = new Battle.Troop(Citizens.key(colony), citizen.getId(), person.id, citizen.getName(),
+                    person.effective(Aptitude.MIGHT), person.effective(Aptitude.WIT));
+            troop.role = role(citizen);
+            troop.squad = data.squadOf(player, person.id);
+            list.add(troop);
+        }
+        return list;
+    }
+
+    /** 이웃 정착지들의 전투원을 모은다. garrison은 방어전에서 마을에 남아 싸우는 정착지라 뺀다. 남김으로 기억한 사람은 뺀다. 0명 이하면 모두, 아니면 maxTroops명까지 센 사람부터. */
+    private static List<Battle.Troop> recruit(MinecraftServer server, UUID player, WorldData data, IColony garrison) {
+        Set<UUID> stay = data.stays.getOrDefault(player, Set.of());
         List<Battle.Troop> all = new ArrayList<>();
         for (IColony colony : Nations.colonies(server, player)) {
-            List<Battle.Troop> guards = new ArrayList<>();
-            for (ICitizenData citizen : colony.getCitizenManager().getCitizens()) {
-                if (citizen.getJob() == null || !citizen.getJob().isGuard() || !Trade.eligible(dynasty, colony, citizen)) {
-                    continue;
-                }
-                Person person = Citizens.person(dynasty, citizen);
-                if (data.wounded.getOrDefault(person.id, 0L) > today) {
-                    continue;
-                }
-                guards.add(new Battle.Troop(Citizens.key(colony), citizen.getId(), person.id, citizen.getName(),
-                        person.effective(Aptitude.MIGHT), person.effective(Aptitude.WIT)));
+            if (garrison != null && colony.getID() == garrison.getID()) {
+                continue;
             }
-            guards.sort(Comparator.comparingInt((Battle.Troop troop) -> troop.might).reversed());
-            all.addAll(guards.subList(0, (guards.size() + 1) / 2));
+            for (Battle.Troop troop : candidates(server, player, data, colony)) {
+                if (!stay.contains(troop.person)) {
+                    all.add(troop);
+                }
+            }
         }
         all.sort(Comparator.comparingInt((Battle.Troop troop) -> troop.might).reversed());
-        return new ArrayList<>(all.subList(0, Math.min(all.size(), ModConfig.maxTroops())));
+        int limit = ModConfig.maxTroops();
+        return limit > 0 && all.size() > limit ? new ArrayList<>(all.subList(0, limit)) : all;
     }
 
     /** 시민을 여행 보낸다. 싸움이 끝날 때 finishTravellingFor로 돌아온다. */
@@ -196,6 +260,20 @@ public final class Battles {
             return Result.fail("not_now");
         }
         war.battle.order = order;
+        return Result.ok("order_" + order.key());
+    }
+
+    /** 분대에 명령을 내린다. 분대 명령은 전체 명령보다 먼저 듣는다. 분대 0은 나머지 사람이라 전체 명령을 따른다. */
+    public static Result orderSquad(ServerPlayer player, Land land, long squad, Battle.Order order) {
+        War war = land.relation(player.getUUID()).war;
+        if (war == null || war.battle == null) {
+            return Result.fail("not_now");
+        }
+        if (squad == 0) {
+            war.battle.order = order;
+        } else {
+            war.battle.orders.put(squad, order);
+        }
         return Result.ok("order_" + order.key());
     }
 
@@ -244,6 +322,23 @@ public final class Battles {
         t.putBoolean("gone", battle.leader == Battle.Leader.GONE);
         t.putBoolean("heirUsed", battle.heirUsed);
         t.putBoolean("bossReady", battle.bossReady);
+        t.putInt("garrison", battle.garrison);
+        ListTag orders = new ListTag();
+        battle.orders.forEach((squad, order) -> {
+            CompoundTag o = new CompoundTag();
+            o.putLong("squad", squad);
+            o.putString("order", order.key());
+            orders.add(o);
+        });
+        t.put("orders", orders);
+        ListTag spots = new ListTag();
+        battle.spots.forEach((squad, spot) -> {
+            CompoundTag s = new CompoundTag();
+            s.putLong("squad", squad);
+            s.putIntArray("spot", spot);
+            spots.add(s);
+        });
+        t.put("spots", spots);
         ListTag troops = new ListTag();
         for (Battle.Troop troop : battle.troops) {
             CompoundTag r = new CompoundTag();
@@ -256,6 +351,9 @@ public final class Battles {
             r.putInt("might", troop.might);
             r.putInt("wit", troop.wit);
             r.putString("state", troop.state.name());
+            r.putString("origin", troop.origin.name());
+            r.putString("role", troop.role.name());
+            r.putLong("squad", troop.squad);
             troops.add(r);
         }
         t.put("troops", troops);
@@ -273,12 +371,25 @@ public final class Battles {
         battle.leader = t.getBoolean("gone") ? Battle.Leader.GONE : Battle.Leader.UP;
         battle.heirUsed = t.getBoolean("heirUsed");
         battle.bossReady = t.getBoolean("bossReady");
+        battle.garrison = t.getInt("garrison");
+        battle.front = ModConfig.battleFront();
+        ListTag orders = t.getList("orders", Tag.TAG_COMPOUND);
+        for (int i = 0; i < orders.size(); i++) {
+            battle.orders.put(orders.getCompound(i).getLong("squad"), Battle.Order.byKey(orders.getCompound(i).getString("order")));
+        }
+        ListTag spots = t.getList("spots", Tag.TAG_COMPOUND);
+        for (int i = 0; i < spots.size(); i++) {
+            battle.spots.put(spots.getCompound(i).getLong("squad"), spots.getCompound(i).getIntArray("spot"));
+        }
         ListTag troops = t.getList("troops", Tag.TAG_COMPOUND);
         for (int i = 0; i < troops.size(); i++) {
             CompoundTag r = troops.getCompound(i);
             Battle.Troop troop = new Battle.Troop(r.getString("colony"), r.getInt("citizen"), r.hasUUID("person") ? r.getUUID("person") : null,
                     r.getString("name"), r.getInt("might"), r.getInt("wit"));
             troop.state = Battle.State.byKey(r.getString("state"));
+            troop.origin = Battle.Origin.byKey(r.getString("origin"));
+            troop.role = Battle.Role.byKey(r.getString("role"));
+            troop.squad = r.getLong("squad");
             battle.troops.add(troop);
         }
         // 몸은 저장하지 않으므로 나와 있던 병사와 적은 다시 나온다
@@ -387,6 +498,7 @@ public final class Battles {
         if (battle.phase == Battle.Phase.FIGHT && battle.hasLeader() && battle.leader == Battle.Leader.UP && battle.reserve > 0 && foes.stream().noneMatch(foe -> foe.boss)) {
             battle.bossReady = true;
         }
+        remember(battle, foes);
         boolean march = battle.kind == Battle.Kind.FIELD || battle.kind == Battle.Kind.DEFEND;
         for (Soldier foe : foes) {
             if (foe.down > 0 || foe.held > 0 || foe.bound || foe.helpTo != null || foe.getTarget() != null || !foe.getNavigation().isDone()) {
@@ -404,9 +516,13 @@ public final class Battles {
 
     /** 준비된 우리 병사를 플레이어 곁에 세운다. */
     private static void deploy(ServerPlayer player, Battle battle) {
+        int sent = 0;
         for (Battle.Troop troop : battle.troops) {
             if (troop.state != Battle.State.READY) {
                 continue;
+            }
+            if (sent >= SENT) {
+                break;
             }
             IColony colony = Citizens.byKey(troop.colony);
             ICitizenData citizen = colony == null ? null : colony.getCitizenManager().getCivilian(troop.citizen);
@@ -414,9 +530,11 @@ public final class Battles {
                 troop.state = Battle.State.DEAD;
                 continue;
             }
-            BlockPos pos = beside(player.serverLevel(), player.blockPosition(), 6);
+            // 사람이 많을수록 넓게 선다
+            BlockPos pos = beside(player.serverLevel(), player.blockPosition(), 6 + (int) Math.sqrt(battle.troops.size()));
             if (pos != null && spawnTrooper(player, battle, troop, citizen, pos) != null) {
                 troop.state = Battle.State.OUT;
+                sent++;
             }
         }
     }
@@ -433,27 +551,36 @@ public final class Battles {
         trooper.battle = battle;
         trooper.troop = troop;
         trooper.guise = troop.person;
+        trooper.prepare(troop.role);
+        trooper.care = troop.role == Battle.Role.HEALER ? hospitalLevel(Citizens.byKey(troop.colony)) : 0;
         trooper.setCustomName(Component.literal(troop.name));
         trooper.getAttribute(Attributes.MAX_HEALTH).setBaseValue(20 + troop.might / 5);
         trooper.setHealth(20 + troop.might / 5);
         trooper.getAttribute(Attributes.FOLLOW_RANGE).setBaseValue(48);
         trooper.getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue(3 + troop.might / 25.0);
-        equip(trooper, citizen);
+        equip(trooper, citizen, troop.role);
         level.addFreshEntity(trooper);
         return trooper;
     }
 
-    /** 시민의 무기와 갑옷을 복사해 든다. 없으면 돌 검과 가죽 갑옷이다. 떨어뜨리지 않는다. */
-    private static void equip(Trooper trooper, ICitizenData citizen) {
+    /** 시민의 무기와 갑옷을 복사해 든다. 없으면 병종에 맞는 무기다(궁수는 활, 근접은 돌 검, 치료사는 맨손). 떨어뜨리지 않는다. */
+    private static void equip(Trooper trooper, ICitizenData citizen, Battle.Role role) {
         var inventory = citizen.getInventory();
         ItemStack weapon = ItemStack.EMPTY;
         for (int i = 0; i < inventory.getSlots() && weapon.isEmpty(); i++) {
             ItemStack stack = inventory.getStackInSlot(i);
-            if (stack.getItem() instanceof SwordItem || stack.getItem() instanceof AxeItem) {
+            boolean fits = role == Battle.Role.ARCHER ? stack.getItem() instanceof BowItem || stack.getItem() instanceof CrossbowItem
+                    : stack.getItem() instanceof SwordItem || stack.getItem() instanceof AxeItem;
+            if (role != Battle.Role.HEALER && fits) {
                 weapon = stack.copy();
             }
         }
-        trooper.setItemSlot(EquipmentSlot.MAINHAND, weapon.isEmpty() ? new ItemStack(Items.STONE_SWORD) : weapon);
+        ItemStack fallback = switch (role) {
+            case ARCHER -> new ItemStack(Items.BOW);
+            case HEALER -> ItemStack.EMPTY;
+            case MELEE -> new ItemStack(Items.STONE_SWORD);
+        };
+        trooper.setItemSlot(EquipmentSlot.MAINHAND, weapon.isEmpty() ? fallback : weapon);
         trooper.setDropChance(EquipmentSlot.MAINHAND, 0);
         EquipmentSlot[] slots = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
         Item[] leather = {Items.LEATHER_HELMET, Items.LEATHER_CHESTPLATE, Items.LEATHER_LEGGINGS, Items.LEATHER_BOOTS};
@@ -464,11 +591,12 @@ public final class Battles {
         }
     }
 
-    /** 적을 내보낸다. 한 번에 FRONT명까지 나와 있고, 우두머리가 필요하면 먼저 세운다. 우두머리 곁에는 호위 둘이 선다. */
+    /** 적을 내보낸다. 전장에 나와 있는 수가 front명까지(0이면 제한 없음), 한 걸음에 SENT명까지. 우두머리가 필요하면 먼저 세운다. 우두머리 곁에는 호위 둘이 선다. */
     private static void summon(ServerPlayer player, Land land, Battle battle) {
         ServerLevel level = player.serverLevel();
         BlockPos center = new BlockPos(battle.x, battle.y, battle.z);
-        for (int tries = 0; tries < 3 && battle.out < Battle.FRONT && battle.reserve > 0; tries++) {
+        int sent = 0;
+        while (sent < SENT && room(battle)) {
             BlockPos pos = foePos(level, land, battle);
             if (pos == null) {
                 break;
@@ -478,17 +606,57 @@ public final class Battles {
             if (first == null) {
                 break;
             }
+            sent++;
             if (boss) {
                 battle.bossReady = false;
-                for (int guard = 0; guard < 2 && battle.out < Battle.FRONT && battle.reserve > 0; guard++) {
+                for (int guard = 0; guard < 2 && room(battle); guard++) {
                     BlockPos near = around(level, pos, 4);
                     Soldier escort = near == null ? null : summonAt(player, land, battle, near, center, 64, false);
                     if (escort != null) {
                         escort.guarding = first;
+                        sent++;
                     }
                 }
             }
         }
+    }
+
+    /** 적을 더 내보낼 자리가 있는지. */
+    private static boolean room(Battle battle) {
+        return battle.reserve > 0 && (battle.front <= 0 || battle.out < battle.front);
+    }
+
+    /** 이번 걸음의 적 목록을 싸움마다 남긴다. 우리 병사는 이 목록에서 가장 가까운 적을 고른다. */
+    private static void remember(Battle battle, List<? extends Soldier> foes) {
+        FOES.put(battle, new ArrayList<>(foes));
+        LOAD.clear();
+    }
+
+    /** 우리 병사가 칠 가장 가까운 적. around 둘레 radius칸 안에서만 고른다. 한 적에게 PER_FOE명을 넘기지 않게 먼저 고르고, 다 찼으면 가장 가까운 적을 고른다. 없으면 null. */
+    static Soldier nearestFoe(Battle battle, BlockPos around, double radius, Trooper self) {
+        Vec3 center = Vec3.atCenterOf(around);
+        Soldier best = null;
+        double bestScore = Double.MAX_VALUE;
+        for (Soldier foe : FOES.getOrDefault(battle, List.of())) {
+            if (!foe.isAlive() || foe.down > 0 || foe.bound || foe.position().distanceTo(center) > radius) {
+                continue;
+            }
+            // 이미 치고 있던 적은 자리가 찼어도 그대로 친다
+            double score = (foe != self.getTarget() && LOAD.getOrDefault(foe, 0) >= PER_FOE ? 1e9 : 0) + foe.distanceToSqr(self);
+            if (score < bestScore) {
+                bestScore = score;
+                best = foe;
+            }
+        }
+        if (best != null) {
+            LOAD.merge(best, 1, Integer::sum);
+        }
+        return best;
+    }
+
+    /** 전장에 남은 우리 의무병이 있는지. 쓰러진 병사가 끝내 못 일어나면 생존 확률이 오른다. */
+    static boolean medicAlive(Battle battle, Level level) {
+        return level instanceof ServerLevel server && !server.getEntities(ModEntities.TROOPER.get(), trooper -> trooper.battle == battle && trooper.isAlive() && trooper.down == 0 && trooper.role() == Battle.Role.HEALER).isEmpty();
     }
 
     private static Soldier summonAt(ServerPlayer player, Land land, Battle battle, BlockPos pos, BlockPos goal, int radius, boolean boss) {
@@ -504,6 +672,9 @@ public final class Battles {
         if (boss) {
             // 후계자는 이름 없는 지휘관이다
             makeBoss(player.server, land, soldier, !battle.heirUsed);
+        } else if (RANDOM.nextInt(4) == 0) {
+            // 넷 가운데 하나는 궁수다
+            soldier.takeBow();
         }
         return soldier;
     }
@@ -637,7 +808,8 @@ public final class Battles {
         IColony colony = Citizens.byKey(troop.colony);
         ICitizenData citizen = colony == null ? null : colony.getCitizenManager().getCivilian(troop.citizen);
         boolean hospital = colony != null && hospital(colony);
-        if (RANDOM.nextDouble() < Battle.survival(troop.might, troop.wit, hospital)) {
+        boolean medic = trooper.battle != null && medicAlive(trooper.battle, trooper.level());
+        if (RANDOM.nextDouble() < Battle.survival(troop.might, troop.wit, hospital, medic)) {
             troop.state = Battle.State.HURT;
             return;
         }
@@ -649,6 +821,12 @@ public final class Battles {
             DynastyService.onDeath(citizen);
             Citizens.remove(citizen, DynastyService.level(colony), colony.getCenter());
         }
+    }
+
+    /** 가장 높은 병원의 등급. 없으면 0이다. */
+    private static int hospitalLevel(IColony colony) {
+        return colony == null ? 0 : colony.getServerBuildingManager().getBuildings().values().stream()
+                .filter(building -> building.getSchematicName().equals("hospital")).mapToInt(building -> building.getBuildingLevel()).max().orElse(0);
     }
 
     private static boolean hospital(IColony colony) {
@@ -744,6 +922,7 @@ public final class Battles {
 
     /** 전장의 병사와 적을 모두 없앤다. */
     private static void clearField(MinecraftServer server, Battle battle) {
+        FOES.remove(battle);
         for (ServerLevel level : server.getAllLevels()) {
             level.getEntities(ModEntities.TROOPER.get(), trooper -> trooper.battle == battle).forEach(Entity::discard);
             level.getEntities(ModEntities.SOLDIER.get(), soldier -> soldier.battle == battle).forEach(Entity::discard);
@@ -778,7 +957,7 @@ public final class Battles {
 
     private static void bar(ServerPlayer player, Land land, Battle battle) {
         ServerBossEvent bar = BARS.computeIfAbsent(player.getUUID(), id -> new ServerBossEvent(Component.empty(), BossEvent.BossBarColor.RED, BossEvent.BossBarOverlay.PROGRESS));
-        int ours = (int) battle.troops.stream().filter(troop -> troop.state == Battle.State.READY || troop.state == Battle.State.OUT).count();
+        int ours = (int) battle.troops.stream().filter(troop -> troop.state == Battle.State.READY || troop.state == Battle.State.OUT).count() + battle.garrison;
         int foes = battle.reserve + battle.out;
         bar.setName(Component.translatable("battle.colonydynasty.bar", land.name, ours, foes));
         bar.setProgress(battle.start == 0 ? 0 : Math.min(1, (float) foes / battle.start));

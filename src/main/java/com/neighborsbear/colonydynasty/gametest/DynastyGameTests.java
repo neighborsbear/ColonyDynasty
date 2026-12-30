@@ -1237,8 +1237,8 @@ public class DynastyGameTests {
             princess.house = lion.id;
             SocialService.bond(s.data, me, princess).opinion = 90;
             guest.getInventory().add(new ItemStack(ModItems.CONTRACT.get()));
-            SocialService.act(guest, folk[0], Deed.PROPOSE);
-            s.check(me.partner == null && lion.petition(id) != null && lion.petition(id).kind() == Petition.Kind.MARRIAGE, "Married without a blessing");
+            String said = SocialService.act(guest, folk[0], Deed.PROPOSE).getString();
+            s.check(me.partner == null && lion.petition(id) != null && lion.petition(id).kind() == Petition.Kind.MARRIAGE, "Married without a blessing: " + said + ", " + me.partner + ", " + lion.petition(id) + ", " + SocialService.obstacle(s.data, guest, folk[0], Deed.PROPOSE));
             s.ok(Realm.act(s.player, s.colony, id, RealmDeed.ACCEPT));
             SocialService.act(guest, folk[0], Deed.PROPOSE);
             s.check(princess.id.equals(me.partner) && s.data.state.royal(lion, me), "The blessed marriage was refused");

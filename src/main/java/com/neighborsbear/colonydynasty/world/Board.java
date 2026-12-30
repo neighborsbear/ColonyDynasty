@@ -21,6 +21,7 @@ import com.neighborsbear.colonydynasty.core.Land;
 import com.neighborsbear.colonydynasty.core.Life;
 import com.neighborsbear.colonydynasty.core.Nation;
 import com.neighborsbear.colonydynasty.core.Office;
+import com.neighborsbear.colonydynasty.core.Party;
 import com.neighborsbear.colonydynasty.core.Person;
 import com.neighborsbear.colonydynasty.core.Petition;
 import com.neighborsbear.colonydynasty.core.Reform;
@@ -87,6 +88,8 @@ public final class Board {
     private static final int FEAST = 12;
     /** 게시판에 붙은 부탁의 줄. 뒤에 마을의 번호가 붙는다. */
     private static final String WISH = "wish:";
+    /** 팀 기억 줄의 번호표 머리. 뒤에 팀 번호가 붙는다. */
+    private static final String PARTY_ROW = "party:";
     /** 국가 화면에서 화폐의 줄. */
     private static final String COIN = "coin:";
 
@@ -366,6 +369,16 @@ public final class Board {
             return null;
         }
         IColony colony = Citizens.colonyFor(player);
+        if (act.equals("roster_squad")) {
+            Rosters.open(player, Rosters.SQUAD, 0, 0, null, null);
+            return null;
+        }
+        if (act.startsWith("battle_") && (tab == Tab.WORLD || tab == Tab.LIFE)) {
+            // 싸움 전에 데려갈 사람과 남길 사람을 고른다. 화면의 시작 버튼이 싸움을 연다
+            UUID target = tab == Tab.LIFE ? Residents.home(player).land : UUID.fromString(id);
+            Rosters.open(player, Rosters.BATTLE, 0, 0, act.substring("battle_".length()), target);
+            return null;
+        }
         if (act.equals("seal")) {
             return seal(player, tab, id, colony, data);
         }
@@ -437,15 +450,27 @@ public final class Board {
                     data.setDirty();
                     yield answer(Result.ok("done"));
                 }
+                if (act.equals("roster_voyage")) {
+                    Rosters.open(player, Rosters.VOYAGE, 0, 0, null, null);
+                    yield null;
+                }
+                if (id.startsWith(PARTY_ROW)) {
+                    long party = Long.parseLong(id.substring(PARTY_ROW.length()));
+                    if (act.equals("party_send")) {
+                        Rosters.open(player, Rosters.VOYAGE, 0, party, null, null);
+                        yield null;
+                    }
+                    yield answer(Rosters.partyAct(player, party, act));
+                }
                 IColony own = Nations.colonies(player.server, player.getUUID()).get(0);
                 if (id.equals(Trade.TEAM)) {
-                    yield answer(act.startsWith("team_") ? Trade.teamAct(player, own, null, act) : Trade.send(player, own, null, act));
+                    yield answer(Trade.send(player, own, null, act));
                 }
                 ICitizenData citizen = Citizens.find(own, UUID.fromString(id));
                 if (citizen == null) {
                     yield answer(Result.fail("not_citizen"));
                 }
-                yield answer(act.startsWith("team_") ? Trade.teamAct(player, own, citizen, act) : Trade.send(player, own, citizen, act));
+                yield answer(Trade.send(player, own, citizen, act));
             }
             case LIFE -> act.equals("home_here") ? Households.hearth(player) : land(player, data.lands.get(Residents.home(player).land), act);
             case STORY -> null;
@@ -1234,6 +1259,15 @@ public final class Board {
         if (page.row(Trade.TEAM, text("team"), text("team_count", Trade.team(player, colony).size()), GREEN, false)) {
             page.lines.addAll(Trade.teamLines(player, colony));
             Trade.teamActs(player, colony).forEach(page::act);
+        }
+        // 팀 기억: 보냈던 팀과 즐겨찾기. 다시 보내기는 원정대 화면에서 한다
+        for (Party party : Rosters.parties(data, player)) {
+            if (page.row(PARTY_ROW + party.id, party.name, text("party_count", party.people.size()), party.favorite ? GREEN : GRAY, false)) {
+                page.lines.add(text("party_last", party.to.isEmpty() ? Component.literal("-") : Component.translatable("act.colonydynasty." + party.to), party.day < 0 ? "-" : party.day));
+                page.act(Act.of("party_send", null));
+                page.act(Act.of("party_fav", null));
+                page.act(Act.of("party_del", null));
+            }
         }
         List<ICitizenData> citizens = colony.getCitizenManager().getCitizens().stream()
                 .filter(c -> !colony.getTravellingManager().isTravelling(c.getId())).sorted(Comparator.comparing(ICitizenData::isChild)

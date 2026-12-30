@@ -1,5 +1,10 @@
 package com.neighborsbear.colonydynasty.world;
 
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.ai.goal.RangedAttackGoal;
+import net.minecraft.world.entity.monster.RangedAttackMob;
 import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
 import com.neighborsbear.colonydynasty.core.Battle;
 import net.minecraft.server.level.ServerPlayer;
@@ -22,7 +27,7 @@ import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
 /** 전쟁 중인 이웃의 병사. MineColonies 경비병이 괴물로 알아보고 싸운다. */
-public class Soldier extends Townsman implements Enemy {
+public class Soldier extends Townsman implements Enemy, RangedAttackMob {
     /** 싸우는 상대 플레이어. */
     public UUID enemy;
     /** 이 틱이 지나면 물러난다. */
@@ -55,6 +60,24 @@ public class Soldier extends Townsman implements Enemy {
         targetSelector.addGoal(3, new NearestAttackableTargetGoal<>(this, AbstractEntityCitizen.class, 20, true, false, citizen -> !((AbstractEntityCitizen) citizen).isBaby()));
         // 싸움 중에는 우리 편의 병사도 노린다
         targetSelector.addGoal(4, new NearestAttackableTargetGoal<>(this, Trooper.class, 20, true, false, entity -> entity instanceof Trooper trooper && enemy != null && enemy.equals(trooper.lord)));
+    }
+
+    /** 활을 들고 멀리서 쏘는 궁수가 된다. */
+    void takeBow() {
+        goalSelector.removeAllGoals(goal -> goal instanceof MeleeAttackGoal);
+        goalSelector.addGoal(1, new RangedAttackGoal(this, 0.95, 30, 16.0F));
+        setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+        setDropChance(EquipmentSlot.MAINHAND, 0);
+    }
+
+    @Override
+    public void performRangedAttack(LivingEntity target, float power) {
+        TrooperArrow arrow = new TrooperArrow(level(), this);
+        double dx = target.getX() - getX();
+        double dz = target.getZ() - getZ();
+        double dy = target.getY(0.3) - arrow.getY();
+        arrow.shoot(dx, dy + Math.sqrt(dx * dx + dz * dz) * 0.2, dz, 1.6F, 6.0F);
+        level().addFreshEntity(arrow);
     }
 
     /** 빈손이나 막대기로 체력 25% 밑이면 세 번, 그물에 묶였으면 두 번 맞아야 쓰러진다. 빈손과 막대기는 체력을 1 밑으로 내리지 못한다. */

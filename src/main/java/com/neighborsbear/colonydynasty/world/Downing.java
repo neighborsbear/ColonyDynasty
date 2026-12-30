@@ -181,7 +181,7 @@ public final class Downing {
         // 가장 가까운 서 있는 병사가 일으키러 간다. 둘레에 적이 있고 서 있는 병사가 없으면 붙잡힌다
         List<Trooper> troops = List.copyOf(player.serverLevel().getEntities(ModEntities.TROOPER.get(),
                 troop -> player.getUUID().equals(troop.lord) && troop.isAlive() && troop.down == 0 && troop.battle != null));
-        Trooper nearest = troops.stream().min(Comparator.comparingDouble(troop -> troop.distanceToSqr(player))).orElse(null);
+        Trooper nearest = troops.stream().min(Comparator.comparing((Trooper troop) -> !troop.medic()).thenComparingDouble(troop -> troop.distanceToSqr(player))).orElse(null);
         for (Trooper troop : troops) {
             troop.aidFor = troop == nearest ? player : null;
         }
@@ -190,7 +190,7 @@ public final class Downing {
                 soldier -> soldier.isAlive() && player.getUUID().equals(soldier.enemy) && soldier.distanceTo(player) <= NEAR).isEmpty();
         jail.threat = nearest == null && foe ? jail.threat + 10 : 0;
         data.setDirty();
-        if (jail.aid >= HOLD) {
+        if (jail.aid >= (nearest != null && nearest.medic() ? Downed.MEDIC_HELP : HOLD)) {
             data.jailed.remove(player.getUUID());
             player.setHealth(6);
             stand(player);

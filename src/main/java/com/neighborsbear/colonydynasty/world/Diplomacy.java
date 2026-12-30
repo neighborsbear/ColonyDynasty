@@ -86,6 +86,7 @@ public final class Diplomacy {
             for (Battle.Kind kind : List.of(Battle.Kind.FIELD, Battle.Kind.SIEGE, Battle.Kind.PLUNDER)) {
                 acts.add(Act.of("battle_" + kind.key(), Battles.why(player, land, kind)));
             }
+            acts.add(Act.of("roster_squad", null));
             acts.add(Act.of("peace", war.score <= -70 ? Act.why("no_peace") : CourtService.gold(player) < Wars.ransom(war) ? Act.why("gold", Money.gold(Wars.ransom(war))) : null, Money.gold(Wars.ransom(war))));
             return acts;
         }
@@ -170,15 +171,6 @@ public final class Diplomacy {
             }
             case "peace" -> {
                 return Wars.peace(player, land);
-            }
-            case "battle_field" -> {
-                return Battles.begin(player, land, Battle.Kind.FIELD);
-            }
-            case "battle_siege" -> {
-                return Battles.begin(player, land, Battle.Kind.SIEGE);
-            }
-            case "battle_plunder" -> {
-                return Battles.begin(player, land, Battle.Kind.PLUNDER);
             }
             case "order_yield" -> {
                 return Battles.yield(player, land);

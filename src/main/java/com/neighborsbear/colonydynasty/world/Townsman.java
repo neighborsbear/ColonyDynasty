@@ -81,6 +81,11 @@ public class Townsman extends PathfinderMob {
     /** 쓰러진 같은 편에게 가는 병사. 없으면 null. */
     public Townsman helpTo;
 
+    /** 의무병인지. 쓰러진 병사를 더 빨리 일으킨다. 의무병이 아니면 거짓이다. */
+    public boolean medic() {
+        return false;
+    }
+
     @Override
     public boolean isBaby() {
         return this.entityData.get(LODGER_CHILD);

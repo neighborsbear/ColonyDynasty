@@ -203,7 +203,7 @@ public final class Trade {
     /** 팀 줄의 번호표. 원정 탭에서 여럿을 한꺼번에 보낸다. */
     public static final String TEAM = "team";
     /** 플레이어마다 꾸리고 있는 팀의 시민 id. 보내고 나면 비운다. */
-    static final Map<UUID, Set<UUID>> TEAMS = new HashMap<>();
+    public static final Map<UUID, Set<UUID>> TEAMS = new HashMap<>();
 
     /** 세계를 비울 때 꾸리던 팀도 비운다. */
     public static void clear() {
@@ -228,7 +228,7 @@ public final class Trade {
     }
 
     /** 원정에서 사람의 능력: 지혜와 힘(바다는 솜씨)의 평균. */
-    private static double skill(Person person, Voyage.Kind kind) {
+    static double skill(Person person, Voyage.Kind kind) {
         return (person.effective(Aptitude.WIT) + person.effective(kind == Voyage.Kind.SAIL ? Aptitude.FINESSE : Aptitude.MIGHT)) / 2.0;
     }
 
@@ -286,8 +286,7 @@ public final class Trade {
         if (throne != null && person.id.equals(throne.ruler)) {
             return acts;
         }
-        boolean in = TEAMS.getOrDefault(player.getUUID(), Set.of()).contains(person.id);
-        acts.add(Act.of(in ? "team_leave" : "team_join", null));
+        // 팀은 원정 탭의 "원정대 꾸리기" 화면에서 고른다
         return acts;
     }
 
@@ -295,9 +294,19 @@ public final class Trade {
     static List<Act> teamActs(ServerPlayer player, IColony colony) {
         WorldData data = WorldData.get(player.server);
         List<Act> acts = voyageActs(player, colony, limit(data, colony), new ArrayList<>());
-        acts.add(Act.of("team_all", null));
-        acts.add(Act.of("team_clear", team(player, colony).isEmpty() ? Act.why("no_team") : null));
+        acts.add(Act.of("roster_voyage", null));
+        acts.add(Act.of("roster_squad", null));
         return acts;
+    }
+
+    /** 꾸린 팀을 보낸다. 게시판을 거치지 않으니 비용과 제한을 여기서 확인한다. */
+    static Result sendChecked(ServerPlayer player, IColony colony, String act) {
+        Act offered = voyageActs(player, colony, limit(WorldData.get(player.server), colony), new ArrayList<>()).stream()
+                .filter(a -> a.key().equals(act)).findFirst().orElse(null);
+        if (offered == null) {
+            return Result.fail("not_now");
+        }
+        return offered.why() != null ? new Result(false, Component.empty().append(offered.why()).withStyle(ChatFormatting.RED)) : sendTeam(player, colony, act);
     }
 
     /** 팀 줄의 글: 구성원과 거리마다의 확률, 사람이 많을수록의 이야기. */
@@ -319,39 +328,6 @@ public final class Trade {
             }
         }
         return lines;
-    }
-
-    /** 팀 버튼: 시민 줄의 team_join과 team_leave, 팀 줄의 team_all과 team_clear. */
-    public static Result teamAct(ServerPlayer player, IColony colony, ICitizenData citizen, String act) {
-        DynastyData dynasty = DynastyData.get(player.server);
-        Set<UUID> team = TEAMS.computeIfAbsent(player.getUUID(), id -> new LinkedHashSet<>());
-        switch (act) {
-            case "team_join" -> {
-                if (citizen == null || !eligible(dynasty, colony, citizen)) {
-                    return Result.fail("not_now");
-                }
-                team.add(Citizens.person(dynasty, citizen).id);
-                return Result.ok("team_joined", citizen.getName());
-            }
-            case "team_leave" -> {
-                if (citizen == null) {
-                    return Result.fail("not_now");
-                }
-                team.remove(Citizens.person(dynasty, citizen).id);
-                return Result.ok("team_left", citizen.getName());
-            }
-            case "team_all" -> {
-                colony.getCitizenManager().getCitizens().stream().filter(c -> eligible(dynasty, colony, c)).forEach(c -> team.add(Citizens.person(dynasty, c).id));
-                return Result.ok("team_filled");
-            }
-            case "team_clear" -> {
-                team.clear();
-                return Result.ok("team_cleared");
-            }
-            default -> {
-                return Result.fail("not_now");
-            }
-        }
     }
 
     /** 아이를 맡길 만큼 사이가 좋은 이웃. */
@@ -380,7 +356,7 @@ public final class Trade {
     }
 
     /** 팀 전원을 한 원정이나 항해로 보낸다. 보낸 뒤 팀을 비운다. */
-    private static Result sendTeam(ServerPlayer player, IColony colony, String act) {
+    static Result sendTeam(ServerPlayer player, IColony colony, String act) {
         List<ICitizenData> party = team(player, colony);
         if (party.isEmpty()) {
             return Result.fail("no_team");
@@ -394,6 +370,7 @@ public final class Trade {
         List<UUID> people = party.stream().map(c -> Citizens.person(dynasty, c).id).toList();
         Voyage voyage = new Voyage(UUID.randomUUID(), player.getUUID(), Citizens.key(colony), kind, reach, people, now, now + Voyage.days(reach) * Life.DAY, RANDOM.nextLong());
         data.voyages.add(voyage);
+        Rosters.remember(data, player, people, act, Stories.day(player.server));
         data.setDirty();
         for (ICitizenData citizen : party) {
             away(colony, citizen, (int) (voyage.end() - now));
