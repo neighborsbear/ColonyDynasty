@@ -57,6 +57,10 @@ public final class FamilyTreeScreen extends BaseScreen {
     private double atX;
     private double atY;
     private boolean dragged;
+    /** 누른 뒤 끌고 간 거리. 손이 조금 떨린 것은 끈 것으로 보지 않는다. */
+    private double pulled;
+    /** 눌러서 정보를 띄운 사람의 차례. 없으면 -1. */
+    private int shown = -1;
     private Component header = Component.empty();
     private Component status = Component.empty();
 
@@ -317,7 +321,10 @@ public final class FamilyTreeScreen extends BaseScreen {
     protected void drawFront(GuiGraphics g, int mouseX, int mouseY) {
         SealBadge.draw(g, font, SealBadge.of(view), width - 8, 20, mouseX, mouseY);
         int over = hovered(mouseX, mouseY);
-        if (over >= 0) {
+        if (over != shown) {
+            shown = -1; // 마우스가 벗어나면 정보도 사라진다
+        }
+        if (shown >= 0) {
             Face face = faces.get(people.get(over).getUUID("id"));
             g.renderComponentTooltip(font, face == null ? List.of(Component.literal(people.get(over).getString("name"))) : face.lines, mouseX, mouseY);
         }
@@ -342,20 +349,26 @@ public final class FamilyTreeScreen extends BaseScreen {
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
         atX -= dragX / scale();
         atY -= dragY / scale();
-        dragged = true;
+        pulled += Math.abs(dragX) + Math.abs(dragY);
+        dragged = pulled > 3;
         return true;
     }
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         dragged = false;
+        pulled = 0;
         return super.mouseClicked(mouseX, mouseY, button);
     }
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
         int over = dragged ? -1 : hovered(mouseX, mouseY);
-        if (over >= 0 && !people.get(over).getUUID("id").equals(center)) {
+        if (over >= 0 && button == 0) {
+            shown = shown == over ? -1 : over;
+            return true;
+        }
+        if (over >= 0 && button == 1 && !people.get(over).getUUID("id").equals(center)) {
             ClientViews.askTree(people.get(over).getUUID("id"));
             return true;
         }
