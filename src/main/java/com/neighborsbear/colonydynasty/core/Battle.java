@@ -35,9 +35,9 @@ public final class Battle {
         MUSTER, FIGHT, WON, LOST
     }
 
-    /** 우리 병사에게 내린 명령. MOVE는 정해 둔 자리로 가는 명령이다. */
+    /** 우리 병사에게 내린 명령. MOVE는 정해 둔 자리로 가는 명령이다. ESCORT는 플레이어 곁에서 따라다니며 가까운 적을 친다. */
     public enum Order {
-        ATTACK, DEFEND, RETREAT, MOVE;
+        ATTACK, DEFEND, RETREAT, MOVE, ESCORT;
 
         public String key() {
             return name().toLowerCase(Locale.ROOT);
@@ -85,6 +85,10 @@ public final class Battle {
         public Role role = Role.MELEE;
         /** 속한 분대의 id. 없으면 0이다. */
         public long squad;
+        /** 이 병사에게만 따로 내린 명령. 없으면 null이고 분대나 전체 명령을 따른다. */
+        public Order order;
+        /** 정해 둔 자리(x, y, z). MOVE는 가고, DEFEND는 지킬 자리다. 없으면 null이다. */
+        public int[] spot;
 
         public Troop(String colony, int citizen, UUID person, String name, int might, int wit) {
             this.colony = colony;
@@ -150,8 +154,6 @@ public final class Battle {
     public boolean heirUsed;
     /** 분대마다 내린 명령. 여기 없는 분대는 전체 명령을 따른다. */
     public final Map<Long, Order> orders = new HashMap<>();
-    /** 분대마다 정해 둔 자리(x, y, z). MOVE 명령이 가는 곳이다. */
-    public final Map<Long, int[]> spots = new HashMap<>();
     /** 방어전에서 마을에 있던 자리에서 싸우는 전투원 수. 싸움 밖에서 세지 않고 막대의 우리 수에만 더한다. */
     public int garrison;
     /** 다음에 나오는 적을 우두머리로 세워야 하는지. */

@@ -316,6 +316,7 @@ public final class PlayerService {
         if (server.getTickCount() % Battles.STEP == 0) {
             Battles.tick(server);
             Downing.tick(server);
+            Commands.tick(server);
         }
         if (server.getTickCount() % INTERVAL == 0) {
             tick(server);
@@ -324,6 +325,7 @@ public final class PlayerService {
 
     /** 서버가 꺼졌다. 싱글플레이에서는 다음에 다른 월드를 열 수 있다. */
     public static void clear() {
+        Commands.clear();
         Battles.clear();
         Downing.clear();
         Trade.clear();

@@ -4,7 +4,9 @@ import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
 import com.neighborsbear.colonydynasty.core.Battle;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
@@ -30,9 +32,15 @@ public class Trooper extends Townsman implements RangedAttackMob {
     BlockPos home;
     /** 치르는 싸움과 이 병사의 칸. 저장하지 않는다. */
     Battle battle;
-    Battle.Troop troop;
+    public Battle.Troop troop;
     /** 쓰러진 플레이어를 일으키러 가는 플레이어. 없으면 null. 저장하지 않는다. */
     ServerPlayer aidFor;
+    /** 지휘 화면에서 찍은 적의 id. 공격 명령을 받았을 때만 노린다. 저장하지 않는다. */
+    public UUID focus;
+    /** 지금 가고 있는 자리와, 거기 닿았는지, 멈춰 선 걸음 수. 저장하지 않는다. */
+    private int[] going;
+    private boolean reached;
+    private int stuck;
     /** 의무병이 일하던 병원의 등급. 높을수록 자주 고친다. */
     int care;
     /** 다음에 고칠 틱. */
@@ -131,19 +139,25 @@ public class Trooper extends Townsman implements RangedAttackMob {
         if (down > 0 || battle.phase != Battle.Phase.FIGHT && battle.phase != Battle.Phase.MUSTER) {
             return;
         }
-        if (battle.phase == Battle.Phase.MUSTER) {
+        // 병사에게 따로 내린 명령이 분대 명령과 전체 명령보다 먼저다
+        Battle.Order order = troop.order != null ? troop.order : battle.orderOf(troop.squad);
+        // 준비 시간에도 이동은 한다(미리 자리 잡기). 그 밖의 명령은 준비가 끝날 때까지 몸 곁에 선다
+        if (battle.phase == Battle.Phase.MUSTER && order != Battle.Order.MOVE) {
             aim(null);
             follow(player, 6);
             return;
         }
-        if (role() == Battle.Role.HEALER) {
+        // 의무병은 이동과 호위, 후퇴만 따르고, 그 밖에는 늘 하던 대로 고친다
+        if (role() == Battle.Role.HEALER && order != Battle.Order.MOVE && order != Battle.Order.ESCORT && order != Battle.Order.RETREAT) {
             heal(player);
             return;
         }
-        // 분대 명령이 있으면 그것을 먼저 따른다
-        switch (battle.orderOf(troop.squad)) {
+        switch (order) {
             case ATTACK -> {
-                Soldier foe = foe(blockPosition(), 48);
+                Soldier foe = focused();
+                if (foe == null) {
+                    foe = foe(blockPosition(), 48);
+                }
                 aim(foe);
                 if (foe == null) {
                     rescue(player, 6);
@@ -152,24 +166,79 @@ public class Trooper extends Townsman implements RangedAttackMob {
                 }
             }
             case DEFEND -> {
-                Soldier foe = foe(player == null ? home : player.blockPosition(), 16);
+                // 받은 자리가 없으면 플레이어 곁을, 플레이어도 없으면 모인 자리나 서 있는 자리를 지킨다
+                BlockPos center = troop.spot != null ? new BlockPos(troop.spot[0], troop.spot[1], troop.spot[2])
+                        : player != null ? player.blockPosition() : home != null ? home : blockPosition();
+                Soldier foe = foe(center, 16);
                 aim(foe);
                 if (foe == null) {
-                    rescue(player, 12);
+                    if (Downing.downed(aidFor)) {
+                        getNavigation().moveTo(aidFor, 1.0);
+                    } else if (center != null && distanceToSqr(center.getX() + 0.5, center.getY(), center.getZ() + 0.5) > 9) {
+                        getNavigation().moveTo(center.getX() + 0.5, center.getY(), center.getZ() + 0.5, 1.0);
+                    }
                 }
             }
             case RETREAT -> {
                 aim(null);
                 follow(player, 3);
             }
+            case ESCORT -> {
+                // 플레이어 곁 열두 칸 안의 적을 치고, 없으면 여섯 칸 안에서 따라다닌다
+                if (role() == Battle.Role.HEALER) {
+                    heal(player);
+                    return;
+                }
+                Soldier foe = player == null ? null : foe(player.blockPosition(), 12);
+                aim(foe);
+                if (foe == null) {
+                    follow(player, 6);
+                }
+            }
             case MOVE -> {
                 aim(null);
-                int[] spot = battle.spots.get(troop.squad);
-                if (spot != null) {
-                    getNavigation().moveTo(spot[0] + 0.5, spot[1], spot[2] + 0.5, 1.0);
+                if (troop.spot != null) {
+                    double sx = troop.spot[0] + 0.5;
+                    double sy = troop.spot[1];
+                    double sz = troop.spot[2] + 0.5;
+                    if (going != troop.spot) {
+                        going = troop.spot;
+                        stuck = 0;
+                        reached = false;
+                    }
+                    // 길이 막혀 더 갈 수 없으면 선 곳을 자리로 본다
+                    stuck = getNavigation().isDone() ? stuck + 1 : 0;
+                    double far = distanceToSqr(sx, sy, sz);
+                    reached |= far <= 4 || stuck > 4;
+                    if (!reached) {
+                        // 가는 동안은 싸우지 않는다
+                        getNavigation().moveTo(sx, sy, sz, 1.0);
+                    } else if (role() == Battle.Role.HEALER) {
+                        heal(null);
+                    } else {
+                        // 자리에 닿았으면 둘레 열 칸 안의 적과 싸우며 지키고, 없으면 자리로 돌아간다
+                        Soldier foe = foe(new BlockPos(troop.spot[0], troop.spot[1], troop.spot[2]), 10);
+                        aim(foe);
+                        if (foe == null && far > 4) {
+                            getNavigation().moveTo(sx, sy, sz, 1.0);
+                        }
+                    }
                 }
             }
         }
+    }
+
+    /** 지휘 화면에서 찍은 적. 쓰러졌거나 이 싸움에 없으면 잊고 null이다. */
+    private Soldier focused() {
+        if (focus == null || !(level() instanceof ServerLevel server)) {
+            return null;
+        }
+        Entity entity = server.getEntity(focus);
+        if (entity instanceof Soldier soldier && soldier.battle == battle && soldier.isAlive() && soldier.down == 0 && !soldier.bound) {
+            return soldier;
+        }
+        focus = null;
+        return null;
     }
 
     /** 의무병: 싸우지 않는다. 가까이 적이 오면 뒤로 물러나고, 3초마다(병원 등급이 높으면 더 자주) 둘레의 다친 같은 편(체력이 반보다 적은 병사)을 4씩 고친다. */
@@ -242,5 +311,11 @@ public class Trooper extends Townsman implements RangedAttackMob {
         if (player != null && distanceToSqr(player) > radius * radius) {
             getNavigation().moveTo(player, 1.0);
         }
+    }
+
+    /** 지휘 화면에서는 높은 곳에서 본다. 멀어도 그린다. */
+    @Override
+    public boolean shouldRenderAtSqrDistance(double distance) {
+        return distance < 160 * 160;
     }
 }

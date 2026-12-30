@@ -124,6 +124,9 @@ public final class Views {
             case "mortal" -> player.sendSystemMessage(PlayerService.setMortal(player, tag.getBoolean("mortal")).message());
             case "settings" -> Settings.send(player);
             case "settings_save" -> Settings.save(player, tag);
+            case "command_open" -> Commands.open(player);
+            case "command_close" -> Commands.close(player);
+            case "command_order" -> Commands.order(player, tag);
             case "seal_save" -> Signets.save(player, tag);
             default -> {
             }

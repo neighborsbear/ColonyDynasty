@@ -7,6 +7,7 @@ import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.neighborsbear.colonydynasty.client.ClientViews;
+import com.neighborsbear.colonydynasty.client.CommandScreen;
 import com.neighborsbear.colonydynasty.client.FolkRenderer;
 import com.neighborsbear.colonydynasty.client.SettingsScreen;
 import com.neighborsbear.colonydynasty.client.SignetTip;
@@ -27,6 +28,9 @@ import net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsE
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
+import net.neoforged.neoforge.client.event.RenderHandEvent;
+import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
@@ -49,7 +53,10 @@ final class ClientEvents {
                 return CrownModel.get();
             }
         }, ModItems.CROWN.get()));
-        modBus.addListener((RegisterKeyMappingsEvent event) -> event.register(BOARD));
+        modBus.addListener((RegisterKeyMappingsEvent event) -> {
+            event.register(BOARD);
+            event.register(CommandScreen.KEY);
+        });
         // 인장은 바탕 색과 맨 위 문양 색으로 칠한다
         modBus.addListener((RegisterColorHandlersEvent.Item event) -> event.register((stack, layer) -> SignetItem.tint(stack, layer), ModItems.signet()));
         modBus.addListener((RegisterClientTooltipComponentFactoriesEvent event) -> event.register(SignetItem.Tip.class, SignetTip::new));
@@ -73,6 +80,23 @@ final class ClientEvents {
                 if (Minecraft.getInstance().player != null) {
                     ClientViews.askBoard("realm");
                 }
+            }
+            while (CommandScreen.KEY.consumeClick()) {
+                if (Minecraft.getInstance().player != null) {
+                    ClientViews.askCommand();
+                }
+            }
+        });
+        // 지휘 화면에서는 단추를 가리는 체력, 물건 칸, 조준점을 그리지 않는다. 싸움 막대와 채팅은 남긴다
+        NeoForge.EVENT_BUS.addListener((RenderGuiLayerEvent.Pre event) -> {
+            if (Minecraft.getInstance().screen instanceof CommandScreen && !event.getName().equals(VanillaGuiLayers.BOSS_OVERLAY) && !event.getName().equals(VanillaGuiLayers.CHAT)) {
+                event.setCanceled(true);
+            }
+        });
+        // 지휘 화면에서는 손을 그리지 않는다
+        NeoForge.EVENT_BUS.addListener((RenderHandEvent event) -> {
+            if (Minecraft.getInstance().screen instanceof CommandScreen) {
+                event.setCanceled(true);
             }
         });
     }

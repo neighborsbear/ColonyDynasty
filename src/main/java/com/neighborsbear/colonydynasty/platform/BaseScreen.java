@@ -19,6 +19,11 @@ public abstract class BaseScreen extends Screen {
     protected void drawFront(GuiGraphics graphics, int mouseX, int mouseY) {
     }
 
+    /** 참이면 바탕을 어둡게 하거나 흐리게 하지 않는다. 지휘 화면은 세계가 그대로 보여야 한다. */
+    protected boolean clear() {
+        return false;
+    }
+
     @Override
     public final void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         super.render(graphics, mouseX, mouseY, partialTick);
@@ -37,7 +42,9 @@ public abstract class BaseScreen extends Screen {
 
     @Override
     public final void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        super.renderBackground(graphics, mouseX, mouseY, partialTick);
+        if (!clear()) {
+            super.renderBackground(graphics, mouseX, mouseY, partialTick);
+        }
         drawBack(graphics, mouseX, mouseY);
     }
 

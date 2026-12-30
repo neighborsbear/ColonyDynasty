@@ -30,6 +30,7 @@
     "client.AbstractWindowCitizenMixin",
     "client.EntityAccessor",
     "client.LivingEntityAccessor",
+    "client.LocalPlayerMixin",
     "client.RenderBipedCitizenMixin",
     "client.GridLayoutTabAccessor",
     "client.WorldTabMixin",
