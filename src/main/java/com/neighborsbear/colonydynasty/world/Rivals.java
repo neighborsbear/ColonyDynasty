@@ -375,6 +375,7 @@ public final class Rivals {
             Nations.lands(data, loser).stream().max(Comparator.comparingInt((Land l) -> l.scale.ordinal()).thenComparingDouble(l -> l.people)).ifPresent(land -> {
                 land.owner = winner;
                 land.taxed = Stories.day(server);
+                Wars.unhomage(land);
                 Stories.tell(server, "land_won", land.name, won, lost);
             });
         }

@@ -9,7 +9,7 @@ public final class War {
 
     /** 전쟁을 일으킨 까닭. 명분이 없으면 다른 나라의 마음을 잃는다. */
     public enum Cause {
-        NONE, INSULT, BORDER, BLOOD, REVENGE;
+        NONE, INSULT, BORDER, BLOOD, REVENGE, LAND;
 
         public String key() {
             return name().toLowerCase(Locale.ROOT);

@@ -330,6 +330,9 @@ public class WorldData extends SavedData {
         land.taxed = t.getLong("taxed");
         land.tributary = t.getBoolean("tributary");
         land.liege = t.hasUUID("liege") ? t.getUUID("liege") : null;
+        land.vassal = t.getBoolean("vassal");
+        land.loyalty = t.contains("loyalty") ? t.getInt("loyalty") : 50;
+        land.former = t.hasUUID("former") ? t.getUUID("former") : null;
         land.ruined = t.getBoolean("ruined");
         land.razed = t.getBoolean("razed");
         land.known = t.getBoolean("known");
@@ -358,6 +361,8 @@ public class WorldData extends SavedData {
             Relation relation = new Relation(r.getInt("opinion"));
             relation.allied = r.getBoolean("allied");
             relation.kin = r.getBoolean("kin");
+            relation.homage = r.getBoolean("homage");
+            relation.homageDay = r.getLong("homageDay");
             relation.truce = r.getLong("truce");
             relation.envoy = r.getLong("envoy");
             each(r, "favors", f -> readFavor(relation.favor(relation.favors.size()), f));
@@ -658,6 +663,11 @@ public class WorldData extends SavedData {
         if (land.liege != null) {
             t.putUUID("liege", land.liege);
         }
+        t.putBoolean("vassal", land.vassal);
+        t.putInt("loyalty", land.loyalty);
+        if (land.former != null) {
+            t.putUUID("former", land.former);
+        }
         t.putBoolean("ruined", land.ruined);
         t.putBoolean("razed", land.razed);
         t.putBoolean("known", land.known);
@@ -699,6 +709,8 @@ public class WorldData extends SavedData {
             r.putInt("opinion", relation.opinion);
             r.putBoolean("allied", relation.allied);
             r.putBoolean("kin", relation.kin);
+            r.putBoolean("homage", relation.homage);
+            r.putLong("homageDay", relation.homageDay);
             r.putLong("truce", relation.truce);
             r.putLong("envoy", relation.envoy);
             r.put("favors", list(relation.favors, (favor, f) -> {

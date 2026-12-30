@@ -76,6 +76,10 @@ public final class Relation {
     public long truce;
     /** 마지막으로 사절을 보낸 날. */
     public long envoy = -1;
+    /** 참이면 플레이어가 이 이웃을 섬긴다. 열흘마다 금을 내고, 이웃의 병사가 플레이어의 힘에 든다. */
+    public boolean homage;
+    /** 마지막으로 섬기는 금을 낸 날. */
+    public long homageDay;
     /** 이 이웃이 바라는 것마다의 약속. 뒤에서부터는 favor로 불러야 생긴다. */
     public final List<Favor> favors = new ArrayList<>();
     /** 지금까지 들어준 부탁의 수. */

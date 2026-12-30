@@ -57,6 +57,12 @@ public final class ClientViews {
             }
             case "tree" -> mc.setScreen(new FamilyTreeScreen(tag, mc.screen));
             case "roster" -> mc.setScreen(new RosterScreen(tag, mc.screen));
+            case "peace" -> mc.setScreen(new PeaceScreen(tag, mc.screen));
+            case "peace_note" -> {
+                if (mc.screen instanceof PeaceScreen peace) {
+                    peace.answer(Net.read(tag.getString("text")), tag.getBoolean("close"));
+                }
+            }
             case "roster_note" -> {
                 if (mc.screen instanceof RosterScreen roster) {
                     roster.answer(Net.read(tag.getString("text")), tag.getBoolean("close"));
