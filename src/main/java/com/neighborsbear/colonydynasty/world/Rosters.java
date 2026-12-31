@@ -10,6 +10,7 @@ import com.neighborsbear.colonydynasty.core.Land;
 import com.neighborsbear.colonydynasty.core.Party;
 import com.neighborsbear.colonydynasty.core.Person;
 import com.neighborsbear.colonydynasty.core.Squad;
+import net.minecraft.server.MinecraftServer;
 import com.neighborsbear.colonydynasty.platform.Net;
 import com.neighborsbear.colonydynasty.world.DynastyService.Result;
 import net.minecraft.nbt.CompoundTag;
@@ -46,9 +47,12 @@ public final class Rosters {
         return VOYAGE.equals(purpose) ? all.subList(0, Math.min(1, all.size())) : all;
     }
 
-    /** 고를 수 있는 사람인지 자리의 종류로 본다. 원정은 어른 시민, 전투와 분대는 싸울 수 있는 사람이다. */
-    private static boolean inPool(String purpose, ICitizenData citizen) {
-        return VOYAGE.equals(purpose) ? !citizen.isChild() : Battles.fighter(citizen);
+    /** 고를 수 있는 사람인지 자리의 종류로 본다. 원정은 어른 시민, 분대는 지금 제도로 부를 수 있는 어른, 전투는 오늘 부를 사람이다. */
+    private static boolean inPool(MinecraftServer server, UUID player, String purpose, ICitizenData citizen, Person person) {
+        if (VOYAGE.equals(purpose)) {
+            return !citizen.isChild();
+        }
+        return BATTLE.equals(purpose) ? Battles.enlisted(server, player, citizen, person) != null : Battles.drillable(server, player, citizen, person);
     }
 
     /** 지금 갈 수 있는지: 아이, NPC 왕, 여행 중, 부상이 아니어야 한다. */
@@ -87,15 +91,18 @@ public final class Rosters {
         outer:
         for (IColony colony : colonies(player, purpose)) {
             for (ICitizenData citizen : colony.getCitizenManager().getCitizens()) {
-                if (!inPool(purpose, citizen)) {
+                Person person = Citizens.person(dynasty, citizen);
+                if (!inPool(player.server, player.getUUID(), purpose, citizen, person)) {
                     continue;
                 }
-                Person person = Citizens.person(dynasty, citizen);
                 CompoundTag t = new CompoundTag();
                 t.putUUID("id", person.id);
                 t.putString("name", Squad.clip(person.name));
                 t.putString("colony", Squad.clip(colony.getName()));
-                t.putString("role", Battles.fighter(citizen) ? Battles.role(citizen).name() : "CIVIL");
+                // 제도로 부를 사람은 징집이나 지원을 적고, 병종은 가진 무기로 정한다
+                Battle.Origin origin = VOYAGE.equals(purpose) ? null : Battles.enlisted(player.server, player.getUUID(), citizen, person);
+                t.putString("role", !VOYAGE.equals(purpose) || Battles.fighter(citizen) ? Battles.role(citizen).name() : "CIVIL");
+                t.putString("draft", origin == Battle.Origin.LEVY || origin == Battle.Origin.VOLUNTEER ? origin.name() : "");
                 t.putInt("might", person.effective(Aptitude.MIGHT));
                 t.putInt("wit", person.effective(Aptitude.WIT));
                 t.putInt("finesse", person.effective(Aptitude.FINESSE));
@@ -153,8 +160,9 @@ public final class Rosters {
             // 처음에는 모두 데려간다. 남김으로 기억한 사람만 뺀다
             for (IColony colony : colonies(player, purpose)) {
                 for (ICitizenData citizen : colony.getCitizenManager().getCitizens()) {
-                    if (inPool(purpose, citizen)) {
-                        chosen.add(Citizens.person(DynastyData.get(player.server), citizen).id);
+                    Person person = Citizens.person(DynastyData.get(player.server), citizen);
+                    if (inPool(player.server, player.getUUID(), purpose, citizen, person)) {
+                        chosen.add(person.id);
                     }
                 }
             }
@@ -186,10 +194,10 @@ public final class Rosters {
         Map<UUID, IColony> home = new HashMap<>();
         for (IColony colony : colonies(player, purpose)) {
             for (ICitizenData citizen : colony.getCitizenManager().getCitizens()) {
-                if (!inPool(purpose, citizen)) {
+                Person person = Citizens.person(dynasty, citizen);
+                if (!inPool(player.server, player.getUUID(), purpose, citizen, person)) {
                     continue;
                 }
-                Person person = Citizens.person(dynasty, citizen);
                 pool.put(person.id, citizen);
                 home.put(person.id, colony);
             }

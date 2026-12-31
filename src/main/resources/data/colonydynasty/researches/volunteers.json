@@ -1,0 +1,32 @@
+{
+  "branch": "minecolonies:combat",
+  "costs": [
+    {
+      "type": "minecolonies:item_simple",
+      "item": "minecraft:emerald",
+      "quantity": 16
+    },
+    {
+      "type": "minecolonies:item_simple",
+      "item": "minecraft:iron_block",
+      "quantity": 4
+    }
+  ],
+  "effects": [
+    {
+      "id": "colonydynasty:effects/volunteers",
+      "level": 1
+    }
+  ],
+  "icon": "minecraft:bow",
+  "parentResearch": "minecolonies:combat/tactictraining",
+  "requirements": [
+    {
+      "type": "minecolonies:building",
+      "building": "minecolonies:barracks",
+      "level": 2
+    }
+  ],
+  "researchLevel": 2,
+  "subtitle": "com.colonydynasty.research.volunteers.subtitle"
+}

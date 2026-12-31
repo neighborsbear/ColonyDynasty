@@ -12,6 +12,7 @@ import com.neighborsbear.colonydynasty.core.Names;
 import com.neighborsbear.colonydynasty.core.Person;
 import com.neighborsbear.colonydynasty.core.Relation;
 import com.neighborsbear.colonydynasty.core.Route;
+import com.neighborsbear.colonydynasty.core.Service;
 import com.neighborsbear.colonydynasty.core.War;
 import com.neighborsbear.colonydynasty.platform.ModConfig;
 import com.neighborsbear.colonydynasty.world.DynastyService.Result;
@@ -66,7 +67,7 @@ public final class Diplomacy {
         }
         if (id.equals(land.owner)) {
             Colonize.acts(player, land, acts);
-            int due = due(land, today);
+            int due = due(player, land, today);
             acts.add(Act.of("tax", Act.need(due > 0, "no_tax"), Money.gold(due)));
             acts.add(Act.grave("free", null));
             if (!land.tributary) {
@@ -85,8 +86,11 @@ public final class Diplomacy {
             return acts;
         }
         if (war != null) {
+            // 단추의 설명에 부르게 될 사람 수와 지원병에게 줄 돈을 적는다
+            int[] men = Battles.muster(player.server, player.getUUID());
+            int total = men[0] + men[1] + men[2] + men[3];
             for (Battle.Kind kind : List.of(Battle.Kind.FIELD, Battle.Kind.SIEGE, Battle.Kind.PLUNDER)) {
-                acts.add(Act.of("battle_" + kind.key(), Battles.why(player, land, kind)));
+                acts.add(Act.of("battle_" + kind.key(), Battles.why(player, land, kind), total, Money.gold(Service.levyGold(men[2]))));
             }
             acts.add(Act.of("roster_squad", null));
             acts.add(Act.of("peace", null));
@@ -159,7 +163,7 @@ public final class Diplomacy {
                 return Captives.free(player, land);
             }
             case "tax" -> {
-                int gold = due(land, today);
+                int gold = due(player, land, today);
                 land.taxed = today;
                 // 세금은 그 땅의 돈으로 걷힌다
                 Money.Tender tender = Money.at(player.server, land);
@@ -260,6 +264,11 @@ public final class Diplomacy {
 
     static int due(Land land, long today) {
         return (int) (land.tax() * Math.min(TAX_DAYS, today - land.taxed));
+    }
+
+    /** 플레이어의 세금 제도를 곱한 하루 세금. 가벼우면 줄고 무거우면 는다. */
+    static int due(ServerPlayer player, Land land, long today) {
+        return Service.tax(due(land, today), WorldData.get(player.server).policy(player.getUUID()).tax());
     }
 
     // ---- 혼인 동맹 ----

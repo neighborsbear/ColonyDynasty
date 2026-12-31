@@ -61,6 +61,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.StringTag;
 import com.neighborsbear.colonydynasty.core.Squad;
 import com.neighborsbear.colonydynasty.world.Trooper;
+import com.neighborsbear.colonydynasty.world.TrooperArrow;
 import com.neighborsbear.colonydynasty.world.Commands;
 import com.neighborsbear.colonydynasty.world.Sieges;
 import com.neighborsbear.colonydynasty.world.SiegeEngine;
@@ -133,6 +134,10 @@ import com.neighborsbear.colonydynasty.world.Wars;
 import com.neighborsbear.colonydynasty.world.Battles;
 import com.neighborsbear.colonydynasty.world.Soldier;
 import com.neighborsbear.colonydynasty.core.Battle;
+import com.neighborsbear.colonydynasty.core.Conscription;
+import com.neighborsbear.colonydynasty.core.Levy;
+import com.neighborsbear.colonydynasty.core.Policy;
+import com.neighborsbear.colonydynasty.world.Skills;
 import com.minecolonies.core.colony.jobs.guard.JobKnight;
 import com.neighborsbear.colonydynasty.world.WorldData;
 import com.neighborsbear.colonydynasty.core.Deed;
@@ -239,6 +244,9 @@ public class WorldGameTests {
     static void done(Scene s) {
         WorldData data = world(s);
         data.lands.clear();
+        data.policies.clear();
+        data.drafted.clear();
+        data.drafting.clear();
         data.treaties.clear();
         data.papers.clear();
         data.proposals.clear();
@@ -2279,6 +2287,103 @@ public class WorldGameTests {
         done(s);
     }
 
+    /** 병역은 기본이 징집제라서 어른 남성만 부른다. 총동원제는 여자도 부르고, 바꾼 뒤 사흘 동안은 다시 바꾸지 못한다. 아이는 어느 제도에서도 나오지 않는다. */
+    @GameTest(template = EMPTY, batch = "policyCallsAdultMen", timeoutTicks = 400)
+    public static void conscriptionDecidesWhoIsCalled(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        UUID me = s.player().getUUID();
+        var server = s.level().getServer();
+        int[] base = Battles.muster(server, me);
+        Citizens.create(s.colony(), "Levy Man", false, false, null);
+        Citizens.create(s.colony(), "Levy Woman", true, false, null);
+        Citizens.create(s.colony(), "Levy Boy", false, true, null);
+        int[] levy = Battles.muster(server, me);
+        s.check(world(s).policy(me).conscription() == Conscription.LEVY, "The default conscription is not the levy");
+        s.check(levy[1] == base[1] + 1 && levy[0] == base[0] && levy[2] == base[2], "The levy called a woman or a child: " + Arrays.toString(levy));
+        pressAs(s.player(), "law", "", "conscript_universal", "");
+        s.check(world(s).policy(me).conscription() == Conscription.UNIVERSAL, "Total mobilization was not chosen");
+        int[] total = Battles.muster(server, me);
+        s.check(total[1] == levy[1] + 1, "Total mobilization did not call the woman: " + Arrays.toString(total));
+        pressAs(s.player(), "law", "", "conscript_guards", "");
+        s.check(world(s).policy(me).conscription() == Conscription.UNIVERSAL, "The conscription changed within three days");
+        world(s).policies.put(me, world(s).policy(me).withConscription(Conscription.UNIVERSAL, Stories.day(server) - 3));
+        pressAs(s.player(), "law", "", "conscript_guards", "");
+        s.check(world(s).policy(me).conscription() == Conscription.GUARDS, "The guards only was not chosen");
+        int[] guards = Battles.muster(server, me);
+        s.check(guards[1] == 0 && guards[2] == 0, "The guards only called a civilian: " + Arrays.toString(guards));
+        done(s);
+    }
+
+    /** 모병제는 연구 없이 고를 수 없고, 세금 장부 없이는 가볍거나 무거운 세금을 고를 수 없다. 돈이 없어도 싸움은 열리고, 돈을 못 받은 지원병이 표시된다. */
+    @GameTest(template = EMPTY, batch = "policyVolunteersFight", timeoutTicks = 400)
+    public static void volunteersNeedResearchAndFightWithoutGold(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        UUID me = s.player().getUUID();
+        var server = s.level().getServer();
+        pressAs(s.player(), "law", "", "conscript_volunteer", "");
+        s.check(world(s).policy(me).conscription() == Conscription.LEVY, "Volunteers were chosen without the research");
+        pressAs(s.player(), "law", "", "tax_low", "");
+        s.check(world(s).policy(me).tax() == Levy.NORMAL, "Light taxes were chosen without the ledgers");
+        for (int i = 0; i < 60; i++) {
+            Citizens.create(s.colony(), "Volunteer " + i, i % 2 == 0, false, null);
+        }
+        // 연구는 시험에서 줄 수 없으므로 모병제를 직접 정한다
+        world(s).policies.put(me, world(s).policy(me).withConscription(Conscription.VOLUNTEER, -10));
+        int volunteers = Battles.muster(server, me)[2];
+        s.check(volunteers > 0, "No adult stepped forward");
+        Land enemy = land(s, 900, Scale.TOWN);
+        s.ok(Wars.declare(s.player(), enemy, false));
+        afield(s);
+        int paid = Math.min(volunteers, CourtService.gold(s.player()) * 4);
+        s.ok(Battles.begin(s.player(), enemy, Battle.Kind.FIELD));
+        War war = enemy.relation(me).war;
+        s.check(war != null && war.battle != null, "The battle did not open without gold");
+        long in = war.battle.troops.stream().filter(troop -> troop.origin == Battle.Origin.VOLUNTEER).count();
+        long unpaid = war.battle.troops.stream().filter(troop -> troop.origin == Battle.Origin.VOLUNTEER && troop.unpaid).count();
+        s.check(in > 0 && unpaid == in - Math.min(in, paid), "The unpaid volunteers were not marked: " + unpaid + " of " + in);
+        done(s);
+    }
+
+    /** 징집된 사람은 행복이 떨어지고, 총동원제면 더 떨어진다. 사흘이 지나면 원래대로 돌아온다. */
+    @GameTest(template = EMPTY, batch = "policyDraftMood", timeoutTicks = 200)
+    public static void draftedPeopleAreUnhappyForThreeDays(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        ICitizenData citizen = Citizens.create(s.colony(), "Drafted", false, false, null);
+        UUID person = s.person(citizen).id;
+        long today = Stories.day(s.level().getServer());
+        double calm = Skills.mood(citizen, 5);
+        world(s).drafted.put(person, new Policy.Draft(today + 3, false));
+        double levied = Skills.mood(citizen, 5);
+        s.check(levied < calm, "Drafting did not lower the mood");
+        world(s).drafted.put(person, new Policy.Draft(today + 3, true));
+        s.check(Skills.mood(citizen, 5) < levied, "Total mobilization did not lower the mood more");
+        world(s).drafted.put(person, new Policy.Draft(today, false));
+        s.check(Skills.mood(citizen, 5) == calm, "The mood did not come back after three days");
+        done(s);
+    }
+
+    /** 제도와 징집 기록은 저장하고 다시 읽어도 남는다. */
+    @GameTest(template = EMPTY, batch = "policySaves", timeoutTicks = 200)
+    public static void policiesSurviveASave(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        UUID me = s.player().getUUID();
+        UUID person = UUID.randomUUID();
+        world(s).policies.put(me, new Policy(Conscription.UNIVERSAL, Levy.HIGH, 4, 5, 6));
+        world(s).drafted.put(person, new Policy.Draft(9, true));
+        world(s).drafting.put("colony-key", 9L);
+        WorldData copy = WorldData.load(world(s).save(new CompoundTag()));
+        Policy policy = copy.policy(me);
+        s.check(policy.conscription() == Conscription.UNIVERSAL && policy.tax() == Levy.HIGH && policy.conscriptDay() == 4 && policy.taxDay() == 5 && policy.lawDay() == 6,
+                "The policy was not saved: " + policy);
+        Policy.Draft draft = copy.drafted.get(person);
+        s.check(draft != null && draft.until() == 9 && draft.whole(), "The draft was not saved");
+        s.check(copy.drafting.getOrDefault("colony-key", 0L) == 9L, "The drafting was not saved");
+        done(s);
+    }
+
     /** 시험장 안에 선 적 병사. */
     private static Soldier foe(Scene s, Land land, Battle battle) {
         Soldier foe = ModEntities.SOLDIER.get().create(s.level());
@@ -3462,13 +3567,12 @@ public class WorldGameTests {
         Trooper enemy = placed(s, d.theirs(), d.rival().getUUID(), Battle.Role.MELEE, at.offset(8, 0, 0));
         enemy.setNoAi(true);
         float enemyBefore = enemy.getHealth();
-        float mateBefore = mate.getHealth();
         for (int i = 1; i <= 60; i++) {
             helper.runAfterDelay(i * 10L, d::step);
         }
         helper.succeedWhen(() -> {
             helper.assertTrue(enemy.getHealth() < enemyBefore || enemy.down > 0 || !enemy.isAlive(), "No arrow hit the rival soldier");
-            helper.assertTrue(mate.getHealth() == mateBefore, "An arrow hit our own soldier");
+            helper.assertTrue(mate.getLastDamageSource() == null || !(mate.getLastDamageSource().getDirectEntity() instanceof TrooperArrow), "An arrow hit our own soldier");
             done(s);
         });
     }

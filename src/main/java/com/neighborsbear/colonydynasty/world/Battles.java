@@ -12,7 +12,10 @@ import com.neighborsbear.colonydynasty.core.Engine;
 import com.neighborsbear.colonydynasty.core.Land;
 import com.neighborsbear.colonydynasty.core.Life;
 import com.neighborsbear.colonydynasty.core.Person;
+import com.neighborsbear.colonydynasty.core.Conscription;
+import com.neighborsbear.colonydynasty.core.Policy;
 import com.neighborsbear.colonydynasty.core.Relation;
+import com.neighborsbear.colonydynasty.core.Service;
 import com.neighborsbear.colonydynasty.core.Rivalry;
 import com.neighborsbear.colonydynasty.core.War;
 import com.neighborsbear.colonydynasty.platform.ModConfig;
@@ -160,7 +163,9 @@ public final class Battles {
         Battle battle = new Battle(kind, dimension, center.getX(), center.getY(), center.getZ(), Battle.foes(kind, land.army, ModConfig.maxFoes()));
         battle.front = ModConfig.battleFront();
         battle.troops.addAll(recruit(server, player.getUUID(), data, garrison));
-        battle.garrison = garrison == null ? 0 : (int) candidates(server, player.getUUID(), data, garrison).stream().filter(troop -> troop.role != Battle.Role.HEALER).count();
+        // 마을에 남아 지키는 수. 치료사도 남지만 싸우지 않아 세지 않는다
+        battle.garrison = garrison == null ? 0 : (int) candidates(server, player.getUUID(), data, garrison).stream().filter(troop -> troop.origin == Battle.Origin.GUARD && troop.role != Battle.Role.HEALER).count();
+        pay(player, battle);
         // 이번에 데려간 구성을 "지난 구성"으로 남긴다
         data.lastBattle.put(player.getUUID(), battle.troops.stream().filter(troop -> troop.person != null).map(troop -> troop.person).toList());
         for (Battle.Troop troop : battle.troops) {
@@ -180,6 +185,25 @@ public final class Battles {
         return Result.ok("battle_begun", land.name);
     }
 
+    /** 모병제의 지원병에게 싸움을 열 때 돈을 준다. 넷마다 금 1이고 올림이다. 모자라면 있는 만큼 주고, 못 받은 지원병은 체력과 피해가 0.85배다. */
+    private static void pay(ServerPlayer player, Battle battle) {
+        int volunteers = (int) battle.troops.stream().filter(troop -> troop.origin == Battle.Origin.VOLUNTEER).count();
+        int gold = Math.min(Service.levyGold(volunteers), CourtService.gold(player));
+        if (gold > 0) {
+            CourtService.pay(player, gold);
+        }
+        int paid = Service.paidVolunteers(gold, volunteers);
+        int seen = 0;
+        for (Battle.Troop troop : battle.troops) {
+            if (troop.origin == Battle.Origin.VOLUNTEER) {
+                troop.unpaid = seen++ >= paid;
+            }
+        }
+        if (paid < volunteers) {
+            player.sendSystemMessage(Component.translatable("message.colonydynasty.volunteer_unpaid", volunteers - paid).withStyle(ChatFormatting.RED));
+        }
+    }
+
     /** 이웃이 쳐들어올 곳. 플레이어가 지금 다스리는 정착지 안에 있을 때만 온다. */
     private static IColony home(ServerPlayer player) {
         IColony colony = Citizens.at(player.serverLevel(), player.blockPosition());
@@ -191,6 +215,23 @@ public final class Battles {
         return data.lands.values().stream().map(land -> land.relations.get(player))
                 .anyMatch(relation -> relation != null && relation.war != null && relation.war.battle != null)
                 || data.rivalries.stream().anyMatch(rivalry -> rivalry.has(player) && rivalry.battleOf(player) != null);
+    }
+
+    /** 분대에 넣어 둘 수 있는 사람. 지금 제도로 부를 수 있는 어른이면 된다. 모병제는 날마다 나서는 사람이 달라 어른이면 모두 넣을 수 있다. */
+    static boolean drillable(MinecraftServer server, UUID player, ICitizenData citizen, Person person) {
+        if (citizen.isChild()) {
+            return false;
+        }
+        return fighter(citizen) || switch (WorldData.get(server).policy(player).conscription()) {
+            case LEVY -> !person.female;
+            case UNIVERSAL, VOLUNTEER -> true;
+            case GUARDS -> false;
+        };
+    }
+
+    /** 제도로 싸움에 나갈 사람의 출처. 고르기 목록이 쓴다. 없으면 null. */
+    static Battle.Origin enlisted(MinecraftServer server, UUID player, ICitizenData citizen, Person person) {
+        return origin(WorldData.get(server).policy(player), citizen, person, Stories.day(server));
     }
 
     /** 전투원이 될 수 있는 사람인지: 경비병이나 치료사 직업이고, 어른이다. */
@@ -217,21 +258,59 @@ public final class Battles {
         return Battle.Role.MELEE;
     }
 
-    /** 한 정착지에서 싸울 수 있는 사람 모두. 다친 사람과 여행 중인 사람은 뺀다. 남김으로 기억한 사람도 포함한다. */
+    /** 이 사람이 제도로 싸움에 나가는 출처. 경비병과 치료사는 GUARD다. 제도가 부르면 징집은 LEVY, 지원은 VOLUNTEER다. 그 밖은 null이다. 아이는 어떤 길로도 나오지 않는다. */
+    static Battle.Origin origin(Policy policy, ICitizenData citizen, Person person, long today) {
+        if (citizen.isChild()) {
+            return null;
+        }
+        if (fighter(citizen)) {
+            return Battle.Origin.GUARD;
+        }
+        return switch (policy.conscription()) {
+            case LEVY -> person.female ? null : Battle.Origin.LEVY;
+            case UNIVERSAL -> Battle.Origin.LEVY;
+            case VOLUNTEER -> Service.volunteers(person.id, today, happiness(citizen)) ? Battle.Origin.VOLUNTEER : null;
+            case GUARDS -> null;
+        };
+    }
+
+    /** 시민의 행복(0~10). 제도가 준 몫까지 더해진 값이다. */
+    static double happiness(ICitizenData citizen) {
+        return citizen.getCitizenHappinessHandler().getHappiness(citizen.getColony(), citizen);
+    }
+
+    /** 지금 이 플레이어가 싸움을 열면 모일 사람 수: 경비병, 징집, 지원, 의무병 순. 남김과 최대 인원을 따른다. */
+    public static int[] muster(MinecraftServer server, UUID player) {
+        int[] men = new int[4];
+        for (Battle.Troop troop : recruit(server, player, WorldData.get(server), null)) {
+            int at = switch (troop.origin) {
+                case GUARD -> troop.role == Battle.Role.HEALER ? 3 : 0;
+                case LEVY -> 1;
+                case VOLUNTEER -> 2;
+            };
+            men[at]++;
+        }
+        return men;
+    }
+
+    /** 한 정착지에서 싸울 수 있는 사람 모두. 다친 사람과 여행 중인 사람은 뺀다. 남김으로 기억한 사람도 포함한다. 제도로 부르는 사람도 든다. */
     static List<Battle.Troop> candidates(MinecraftServer server, UUID player, WorldData data, IColony colony) {
         DynastyData dynasty = DynastyData.get(server);
         long today = Stories.day(server);
+        Policy policy = data.policy(player);
         List<Battle.Troop> list = new ArrayList<>();
         for (ICitizenData citizen : colony.getCitizenManager().getCitizens()) {
-            if (!fighter(citizen) || !Trade.eligible(dynasty, colony, citizen)) {
+            if (!Trade.eligible(dynasty, colony, citizen)) {
                 continue;
             }
             Person person = Citizens.person(dynasty, citizen);
-            if (data.wounded.getOrDefault(person.id, 0L) > today) {
+            Battle.Origin origin = origin(policy, citizen, person, today);
+            if (origin == null || data.wounded.getOrDefault(person.id, 0L) > today) {
                 continue;
             }
             Battle.Troop troop = new Battle.Troop(Citizens.key(colony), citizen.getId(), person.id, citizen.getName(),
                     person.effective(Aptitude.MIGHT), person.effective(Aptitude.WIT));
+            troop.origin = origin;
             troop.role = role(citizen);
             troop.squad = data.squadOf(player, person.id);
             list.add(troop);
@@ -244,13 +323,13 @@ public final class Battles {
         Set<UUID> stay = data.stays.getOrDefault(player, Set.of());
         List<Battle.Troop> all = new ArrayList<>();
         for (IColony colony : Nations.colonies(server, player)) {
-            if (garrison != null && colony.getID() == garrison.getID()) {
-                continue;
-            }
+            boolean home = garrison != null && colony.getID() == garrison.getID();
             for (Battle.Troop troop : candidates(server, player, data, colony)) {
-                if (!stay.contains(troop.person)) {
-                    all.add(troop);
+                // 마을을 지키는 경비병과 치료사는 남고, 징집되거나 지원한 사람은 그 마을에서도 나온다
+                if (home && troop.origin == Battle.Origin.GUARD || stay.contains(troop.person)) {
+                    continue;
                 }
+                all.add(troop);
             }
         }
         all.sort(Comparator.comparingInt((Battle.Troop troop) -> troop.might).reversed());
@@ -469,6 +548,7 @@ public final class Battles {
             r.putString("state", troop.state.name());
             r.putString("origin", troop.origin.name());
             r.putString("role", troop.role.name());
+            r.putBoolean("unpaid", troop.unpaid);
             r.putLong("squad", troop.squad);
             if (troop.order != null) {
                 r.putString("order", troop.order.key());
@@ -524,6 +604,7 @@ public final class Battles {
                     r.getString("name"), r.getInt("might"), r.getInt("wit"));
             troop.state = Battle.State.byKey(r.getString("state"));
             troop.origin = Battle.Origin.byKey(r.getString("origin"));
+            troop.unpaid = r.getBoolean("unpaid");
             troop.role = Battle.Role.byKey(r.getString("role"));
             troop.squad = r.getLong("squad");
             if (r.contains("order")) {
@@ -732,17 +813,20 @@ public final class Battles {
         trooper.prepare(troop.role);
         trooper.care = troop.role == Battle.Role.HEALER ? hospitalLevel(Citizens.byKey(troop.colony)) : 0;
         trooper.setCustomName(Component.literal(troop.name));
-        trooper.getAttribute(Attributes.MAX_HEALTH).setBaseValue(20 + troop.might / 5);
-        trooper.setHealth(20 + troop.might / 5);
+        // 징집병은 피해만 0.7배이고, 지원병은 행복에 따라 체력과 피해가 달라진다. 돈을 못 받은 지원병은 0.85배다
+        double happy = happiness(citizen);
+        double health = Service.healthScale(troop.origin, happy, !troop.unpaid);
+        trooper.getAttribute(Attributes.MAX_HEALTH).setBaseValue((20 + troop.might / 5) * health);
+        trooper.setHealth((float) ((20 + troop.might / 5) * health));
         trooper.getAttribute(Attributes.FOLLOW_RANGE).setBaseValue(48);
-        trooper.getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue(3 + troop.might / 25.0);
-        equip(trooper, citizen, troop.role);
+        trooper.getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue((3 + troop.might / 25.0) * Service.damageScale(troop.origin, happy, !troop.unpaid));
+        equip(trooper, citizen, troop.role, troop.origin);
         level.addFreshEntity(trooper);
         return trooper;
     }
 
-    /** 시민의 무기와 갑옷을 복사해 든다. 없으면 병종에 맞는 무기다(궁수는 활, 근접은 돌 검, 치료사는 맨손). 떨어뜨리지 않는다. */
-    private static void equip(Trooper trooper, ICitizenData citizen, Battle.Role role) {
+    /** 시민의 무기와 갑옷을 복사해 든다. 없으면 병종에 맞는 무기다(궁수는 활, 근접은 돌 검, 치료사는 맨손). 징집병은 나무 도끼나 돌 괭이, 있는 갑옷만 입는다. 떨어뜨리지 않는다. */
+    private static void equip(Trooper trooper, ICitizenData citizen, Battle.Role role, Battle.Origin origin) {
         var inventory = citizen.getInventory();
         ItemStack weapon = ItemStack.EMPTY;
         for (int i = 0; i < inventory.getSlots() && weapon.isEmpty(); i++) {
@@ -756,7 +840,7 @@ public final class Battles {
         ItemStack fallback = switch (role) {
             case ARCHER -> new ItemStack(Items.BOW);
             case HEALER -> ItemStack.EMPTY;
-            case MELEE -> new ItemStack(Items.STONE_SWORD);
+            case MELEE -> origin == Battle.Origin.LEVY ? new ItemStack(citizen.getId() % 2 == 0 ? Items.WOODEN_AXE : Items.STONE_HOE) : new ItemStack(Items.STONE_SWORD);
         };
         trooper.setItemSlot(EquipmentSlot.MAINHAND, weapon.isEmpty() ? fallback : weapon);
         trooper.setDropChance(EquipmentSlot.MAINHAND, 0);
@@ -764,6 +848,9 @@ public final class Battles {
         Item[] leather = {Items.LEATHER_HELMET, Items.LEATHER_CHESTPLATE, Items.LEATHER_LEGGINGS, Items.LEATHER_BOOTS};
         for (int i = 0; i < slots.length; i++) {
             ItemStack armor = inventory.getArmorInSlot(slots[i]);
+            if (armor.isEmpty() && origin == Battle.Origin.LEVY) {
+                continue;
+            }
             trooper.setItemSlot(slots[i], armor.isEmpty() ? new ItemStack(leather[i]) : armor.copy());
             trooper.setDropChance(slots[i], 0);
         }
@@ -1039,6 +1126,22 @@ public final class Battles {
         }
     }
 
+    /** 징집병은 싸움이 끝나고 사흘 동안 행복이 떨어진다. 총동원제면 그 정착지의 나머지 어른도 조금 떨어진다. 제도는 싸움 중에 바꿀 수 없어 지금 제도가 곧 싸움 때의 제도다. */
+    private static void draft(MinecraftServer server, UUID player, Battle battle) {
+        WorldData data = WorldData.get(server);
+        long until = Stories.day(server) + Policy.WAIT;
+        boolean whole = data.policy(player).conscription() == Conscription.UNIVERSAL;
+        for (Battle.Troop troop : battle.troops) {
+            if (troop.origin == Battle.Origin.LEVY && troop.person != null) {
+                data.drafted.put(troop.person, new Policy.Draft(until, whole));
+                if (whole) {
+                    data.drafting.put(troop.colony, until);
+                }
+            }
+        }
+        data.setDirty();
+    }
+
     /** 가장 높은 병원의 등급. 없으면 0이다. */
     private static int hospitalLevel(IColony colony) {
         return colony == null ? 0 : colony.getServerBuildingManager().getBuildings().values().stream()
@@ -1065,6 +1168,7 @@ public final class Battles {
             }
         }
         int[] counts = settle(server, player, battle, won);
+        draft(server, player.getUUID(), battle);
         int dead = counts[0];
         int hurt = counts[1];
         war.score = Math.max(-War.END, Math.min(War.END, war.score + Battle.score(battle.kind, won, retreat)));
@@ -1226,6 +1330,12 @@ public final class Battles {
                 }
             }
         }
+        for (UUID side : List.of(rivalry.attacker, rivalry.defender)) {
+            ServerPlayer player = side.equals(acceptor.getUUID()) ? acceptor : Realm.online(server, side);
+            if (player != null) {
+                pay(player, rivalry.battleOf(side));
+            }
+        }
         data.lastBattle.put(rivalry.attacker, attackerTroops.stream().filter(troop -> troop.person != null).map(troop -> troop.person).toList());
         data.lastBattle.put(rivalry.defender, defenderTroops.stream().filter(troop -> troop.person != null).map(troop -> troop.person).toList());
         rivalry.home = null;
@@ -1296,6 +1406,7 @@ public final class Battles {
         boolean won = winner != null && winner.equals(owner);
         battle.phase = won ? Battle.Phase.WON : Battle.Phase.LOST;
         int[] counts = settle(server, player, battle, won);
+        draft(server, owner, battle);
         if (player != null) {
             player.sendSystemMessage(Component.translatable("message.colonydynasty.battle_report", counts[0], counts[1], battle.start)
                     .withStyle(won ? ChatFormatting.GOLD : ChatFormatting.RED));

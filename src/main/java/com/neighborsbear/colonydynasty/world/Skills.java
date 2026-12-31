@@ -11,7 +11,10 @@ import com.neighborsbear.colonydynasty.platform.ModConfig;
 import com.neighborsbear.colonydynasty.compat.Citizens;
 import com.neighborsbear.colonydynasty.core.Aptitude;
 import com.neighborsbear.colonydynasty.core.Person;
+import com.neighborsbear.colonydynasty.core.Policy;
+import com.neighborsbear.colonydynasty.core.Service;
 import com.neighborsbear.colonydynasty.core.Trait;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.Arrays;
@@ -174,7 +177,26 @@ public final class Skills {
             mood += person.has(Trait.RAIN_LOVER) && citizen.getColony().getWorld() != null && citizen.getColony().getWorld().isRaining() ? 1.5 : 0;
             mood += person.has(Trait.STEADFAST) && mood < 6 ? (6 - mood) * 0.6 : 0;
         }
+        mood += policy(citizen);
         return Math.max(0, Math.min(10, mood));
+    }
+
+    /** 제도가 행복에 주는 몫. 정착지 왕의 세금이 모든 시민에게 주고, 징집과 총동원제는 징집된 사람과 그 정착지의 나머지 어른에게 준다. 화면을 그릴 때마다 불리므로 가볍게 센다. */
+    private static double policy(ICitizenData citizen) {
+        IColony colony = citizen.getColony();
+        ServerLevel level = colony == null ? null : DynastyService.level(colony);
+        if (level == null) {
+            return 0;
+        }
+        WorldData data = WorldData.get(level.getServer());
+        UUID king = Realm.king(colony);
+        double tax = king == null ? 0 : data.policy(king).tax().mood;
+        Person person = person(citizen);
+        long today = Stories.day(level.getServer());
+        Policy.Draft draft = person == null ? null : data.drafted.get(person.id);
+        boolean drafted = draft != null && draft.until() > today;
+        boolean settlement = !citizen.isChild() && data.drafting.getOrDefault(Citizens.key(colony), 0L) > today;
+        return tax + Service.draftMood(drafted, drafted && draft.whole(), settlement);
     }
 
     private static Person person(ICitizenData citizen) {

@@ -8,6 +8,10 @@ import com.neighborsbear.colonydynasty.core.Spot;
 import com.neighborsbear.colonydynasty.core.Trait;
 import com.neighborsbear.colonydynasty.core.CourtEvent;
 import com.neighborsbear.colonydynasty.core.Court;
+import com.neighborsbear.colonydynasty.core.Conscription;
+import com.neighborsbear.colonydynasty.core.Law;
+import com.neighborsbear.colonydynasty.core.Levy;
+import com.neighborsbear.colonydynasty.core.Policy;
 import com.neighborsbear.colonydynasty.core.Youth;
 import net.minecraft.core.BlockPos;
 import com.minecolonies.api.colony.ICitizenData;
@@ -62,7 +66,7 @@ import java.util.UUID;
 /** 왕국 화면의 내용. 탭마다 왼쪽 목록과, 고른 줄의 글과 버튼을 만들어 보낸다. */
 public final class Board {
     public enum Tab {
-        FOLK, GUILD, REALM, COURT, YOUTH, WORLD, NATION, VOYAGE, LIFE, STORY, COMMAND;
+        FOLK, GUILD, REALM, COURT, YOUTH, WORLD, NATION, LAW, VOYAGE, LIFE, STORY, COMMAND;
 
         public String key() {
             return name().toLowerCase(Locale.ROOT);
@@ -246,7 +250,9 @@ public final class Board {
         tag.put("acts", page.acts);
         ListTag tabs = new ListTag();
         for (Tab each : Tab.values()) {
-            if (each == Tab.COMMAND ? Commands.current(player) != null : each == Tab.FOLK ? townsman != null : each != Tab.GUILD || tab == Tab.GUILD || Guilds.at(player) != null) {
+            // 제도 탭은 정착지나 이웃을 다스리는 사람에게만 보인다
+            if (each == Tab.COMMAND ? Commands.current(player) != null : each == Tab.FOLK ? townsman != null : each == Tab.LAW ? Nations.king(player.server, player.getUUID())
+                    : each != Tab.GUILD || tab == Tab.GUILD || Guilds.at(player) != null) {
                 tabs.add(StringTag.valueOf(each.key()));
             }
         }
@@ -359,6 +365,7 @@ public final class Board {
             case YOUTH -> youth(player, page);
             case WORLD -> world(player, page);
             case NATION -> nation(player, page);
+            case LAW -> law(player, page);
             case VOYAGE -> voyage(player, page);
             case LIFE -> life(player, page);
             case STORY -> story(player, page);
@@ -460,6 +467,7 @@ public final class Board {
             case WORLD -> id.startsWith(Rivals.ROW) ? answer(Rivals.act(player, UUID.fromString(id.substring(Rivals.ROW.length())), act))
                     : land(player, data.lands.get(UUID.fromString(id)), act);
             case NATION -> answer(nationAct(player, id, act, text));
+            case LAW -> answer(Policies.act(player, act));
             case VOYAGE -> {
                 if (act.equals("route_drop")) {
                     data.routes.removeIf(route -> route.id.toString().equals(id) && route.player.equals(player.getUUID()));
@@ -982,7 +990,7 @@ public final class Board {
     /** 플레이어의 답이나 손길을 기다리는 곳인지. */
     private static boolean alert(ServerPlayer player, Land land) {
         Relation relation = land.relation(player.getUUID());
-        return relation.war != null && relation.war.fallen || player.getUUID().equals(land.owner) && Diplomacy.due(land, Stories.day(player.server)) >= 10;
+        return relation.war != null && relation.war.fallen || player.getUUID().equals(land.owner) && Diplomacy.due(player, land, Stories.day(player.server)) >= 10;
     }
 
     private static void world(ServerPlayer player, Page page) {
@@ -1142,6 +1150,44 @@ public final class Board {
     }
 
     // ---- 국가 ----
+
+    /** 제도 탭. 병역, 세금, 계승법의 지금 것과 바꿀 수 있는 단추를 보인다. 다스리는 사람만 바꾼다. */
+    private static void law(ServerPlayer player, Page page) {
+        MinecraftServer server = player.server;
+        UUID me = player.getUUID();
+        if (!Nations.king(server, me)) {
+            page.header.add(text("law_king"));
+            return;
+        }
+        Policy policy = WorldData.get(server).policy(me);
+        String service = Policies.NAME + policy.conscription().key();
+        String tax = "levy.colonydynasty." + policy.tax().key();
+        House house = Policies.house(player);
+        page.header.add(text("law_how", Policy.WAIT));
+        if (page.row("service", text("law_service"), Component.translatable(service), GOLD, false)) {
+            page.lines.add(Component.translatable(service).withStyle(ChatFormatting.BOLD));
+            page.lines.add(Component.translatable(service + ".tip"));
+            int[] men = Battles.muster(server, me);
+            page.line("law_muster", men[0], men[1], men[2], men[3]);
+            for (Conscription next : Conscription.values()) {
+                page.act(Act.of("conscript_" + next.key(), Policies.conscriptWhy(player, next)));
+            }
+        }
+        if (page.row("tax", text("law_taxes"), Component.translatable(tax), GOLD, false)) {
+            page.lines.add(Component.translatable(tax).withStyle(ChatFormatting.BOLD));
+            page.lines.add(Component.translatable(tax + ".tip"));
+            for (Levy next : Levy.values()) {
+                page.act(Act.of("tax_" + next.key(), Policies.taxWhy(player, next)));
+            }
+        }
+        if (house != null && page.row("inherit", text("law_heirs"), Component.translatable("law.colonydynasty." + house.law.key()), GOLD, false)) {
+            page.lines.add(Component.translatable("law.colonydynasty." + house.law.key()).withStyle(ChatFormatting.BOLD));
+            page.line("law_inherit", house.name);
+            for (Law next : Law.values()) {
+                page.act(Act.of("inherit_" + next.key(), Policies.lawWhy(player, house, next)));
+            }
+        }
+    }
 
     private static void nation(ServerPlayer player, Page page) {
         WorldData data = WorldData.get(player.server);
