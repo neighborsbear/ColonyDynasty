@@ -8,6 +8,9 @@ import com.neighborsbear.colonydynasty.core.Lodger;
 import com.neighborsbear.colonydynasty.core.Spot;
 import com.neighborsbear.colonydynasty.core.Nation;
 import com.neighborsbear.colonydynasty.core.Party;
+import com.neighborsbear.colonydynasty.core.Conscription;
+import com.neighborsbear.colonydynasty.core.Levy;
+import com.neighborsbear.colonydynasty.core.Policy;
 import com.neighborsbear.colonydynasty.core.Squad;
 import com.neighborsbear.colonydynasty.core.Reform;
 import com.neighborsbear.colonydynasty.core.Omen;
@@ -123,6 +126,17 @@ public class WorldData extends SavedData {
     public final Map<UUID, List<Party>> parties = new HashMap<>();
     /** 플레이어마다 지난 전투에 데려갔던 사람("지난 구성"). */
     public final Map<UUID, List<UUID>> lastBattle = new HashMap<>();
+    /** 플레이어마다의 제도(병역, 세금, 계승법을 바꾼 날). 없으면 Policy.DEFAULT다. */
+    public final Map<UUID, Policy> policies = new HashMap<>();
+    /** 싸움에 나가 징집되었거나 지원한 사람과, 행복이 떨어지는 날. 지난 것은 지운다. */
+    public final Map<UUID, Policy.Draft> drafted = new HashMap<>();
+    /** 총동원제로 싸움에 나갔을 때, 그 정착지의 나머지 어른에게 행복이 떨어지는 날. 집단 열쇠마다 하나다. */
+    public final Map<String, Long> drafting = new HashMap<>();
+
+    /** 이 플레이어의 제도. 저장하지 않았으면 기본값이다. */
+    public Policy policy(UUID player) {
+        return policies.getOrDefault(player, Policy.DEFAULT);
+    }
     /** 분대와 팀에 붙일 다음 번호. */
     public long memoryId = 1;
 
@@ -270,6 +284,10 @@ public class WorldData extends SavedData {
             data.parties.computeIfAbsent(t.getUUID("owner"), key -> new ArrayList<>()).add(party);
         });
         each(tag, "lastBattle", t -> data.lastBattle.put(t.getUUID("owner"), readUuids(t.getList("people", Tag.TAG_STRING))));
+        each(tag, "policies", t -> data.policies.put(t.getUUID("owner"), new Policy(Conscription.byKey(t.getString("conscription")), Levy.byKey(t.getString("tax")),
+                t.getLong("conscriptDay"), t.getLong("taxDay"), t.getLong("lawDay"))));
+        each(tag, "drafted", t -> data.drafted.put(t.getUUID("person"), new Policy.Draft(t.getLong("until"), t.getBoolean("whole"))));
+        each(tag, "drafting", t -> data.drafting.put(t.getString("colony"), t.getLong("until")));
         data.memoryId = Math.max(1, tag.getLong("memoryId"));
         each(tag, "captives", t -> data.captives.add(new Captive(t.getUUID("land"), t.getString("name"), t.hasUUID("person") ? t.getUUID("person") : null,
                 t.getBoolean("female"), t.getUUID("captor"), t.getLong("day"), t.getBoolean("ruler"))));
@@ -602,6 +620,27 @@ public class WorldData extends SavedData {
             t.putLong("day", party.day);
             t.putString("to", party.to);
             t.put("people", uuids(party.people));
+            return t;
+        }));
+        tag.put("policies", list(policies.entrySet(), (entry, t) -> {
+            Policy policy = entry.getValue();
+            t.putUUID("owner", entry.getKey());
+            t.putString("conscription", policy.conscription().key());
+            t.putString("tax", policy.tax().key());
+            t.putLong("conscriptDay", policy.conscriptDay());
+            t.putLong("taxDay", policy.taxDay());
+            t.putLong("lawDay", policy.lawDay());
+            return t;
+        }));
+        tag.put("drafted", list(drafted.entrySet(), (entry, t) -> {
+            t.putUUID("person", entry.getKey());
+            t.putLong("until", entry.getValue().until());
+            t.putBoolean("whole", entry.getValue().whole());
+            return t;
+        }));
+        tag.put("drafting", list(drafting.entrySet(), (entry, t) -> {
+            t.putString("colony", entry.getKey());
+            t.putLong("until", entry.getValue());
             return t;
         }));
         tag.put("lastBattle", list(lastBattle.entrySet(), (entry, t) -> {

@@ -68,6 +68,8 @@ public final class Stories {
         icon("colonydynasty:elixir_herb", "elixir");
         icon("minecraft:oak_door", "exiled", "secret_heir");
         icon("minecraft:gold_ingot", "grateful");
+        // 병역 제도를 바꾼 날
+        icon("minecraft:iron_helmet", "conscription");
         // secret_rival은 아무 아이콘도 두지 않는다
     }
 
@@ -106,7 +108,7 @@ public final class Stories {
         for (int i = 1; i < args.length; i++) {
             String word = story.args().get(i - 1);
             // 화폐의 이름과 별명은 보는 사람의 언어로 나온다
-            args[i] = word.startsWith(EPITHET) ? Component.translatable(word) : word.startsWith(Reforms.CURRENCY) ? Component.translatableWithFallback(word, word.substring(Reforms.CURRENCY.length())) : word;
+            args[i] = word.startsWith(EPITHET) || word.startsWith(Policies.NAME) ? Component.translatable(word) : word.startsWith(Reforms.CURRENCY) ? Component.translatableWithFallback(word, word.substring(Reforms.CURRENCY.length())) : word;
         }
         return Component.translatable("story.colonydynasty." + story.key(), args);
     }

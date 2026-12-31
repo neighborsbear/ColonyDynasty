@@ -305,7 +305,19 @@ public final class Lands {
         if (today % Land.STEP == 0 && ModConfig.landWars()) {
             conquest(server, data, new Random(server.overworld().getSeed() + today));
         }
+        loyalty(data, today);
         data.setDirty();
+    }
+
+    /** 하루마다 다스리는 영지의 충성도가 주인의 세금에 따라 바뀐다. 지난 징집과 총동원 기록은 지운다. */
+    private static void loyalty(WorldData data, long today) {
+        for (Land land : data.lands.values()) {
+            if (land.owner != null && !land.ruined) {
+                land.loyalty = Math.max(0, Math.min(100, land.loyalty + data.policy(land.owner).tax().loyalty(today)));
+            }
+        }
+        data.drafted.values().removeIf(draft -> draft.until() <= today);
+        data.drafting.values().removeIf(until -> until <= today);
     }
 
     /** 이웃을 오늘까지 키우고, 만났던 사람들의 세월도 흐르게 한다. */

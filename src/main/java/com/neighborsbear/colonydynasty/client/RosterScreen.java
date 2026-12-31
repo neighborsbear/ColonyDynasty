@@ -54,7 +54,7 @@ public final class RosterScreen extends BaseScreen {
     private final Set<UUID> asked = new HashSet<>();
 
     /** 목록의 한 사람. */
-    private record Entry(UUID id, String name, String colony, String role, int might, int wit, int finesse, double trek, double sail, String status, long squad) {
+    private record Entry(UUID id, String name, String colony, String role, int might, int wit, int finesse, double trek, double sail, String status, long squad, String draft) {
         boolean ok() {
             return status.equals("ok");
         }
@@ -132,7 +132,7 @@ public final class RosterScreen extends BaseScreen {
         for (Tag each : tag.getList("people", Tag.TAG_COMPOUND)) {
             CompoundTag t = (CompoundTag) each;
             Entry entry = new Entry(t.getUUID("id"), t.getString("name"), t.getString("colony"), t.getString("role").toLowerCase(Locale.ROOT), t.getInt("might"),
-                    t.getInt("wit"), t.getInt("finesse"), t.getDouble("trek"), t.getDouble("sail"), t.getString("status"), t.getLong("squad"));
+                    t.getInt("wit"), t.getInt("finesse"), t.getDouble("trek"), t.getDouble("sail"), t.getString("status"), t.getLong("squad"), t.getString("draft"));
             people.add(entry);
             byId.put(entry.id(), entry);
             if (t.getBoolean("chosen") && can(entry)) {
@@ -628,7 +628,12 @@ public final class RosterScreen extends BaseScreen {
         int ink = can ? Paper.INK : Paper.SOFT_INK;
         int room = CELL_W - FACE - 12;
         g.drawString(font, font.plainSubstrByWidth(entry.name(), room), x + FACE + 5, y + 3, ink, false);
-        g.drawString(font, font.plainSubstrByWidth(Component.translatable("role.colonydynasty." + entry.role()).getString(), room), x + FACE + 5, y + 12, Paper.SOFT_INK, false);
+        // 제도로 부를 사람은 징집이나 지원을 병종 앞에 적는다
+        String role = Component.translatable("role.colonydynasty." + entry.role()).getString();
+        if (!entry.draft().isEmpty()) {
+            role = Component.translatable("draft.colonydynasty." + entry.draft().toLowerCase(Locale.ROOT)).getString() + " " + role;
+        }
+        g.drawString(font, font.plainSubstrByWidth(role, room), x + FACE + 5, y + 12, Paper.SOFT_INK, false);
         String line = Component.translatable(entry.ok() ? "text.colonydynasty.roster_strength" : "status.colonydynasty." + entry.status(), Math.round(is("voyage") ? strength(entry) / 2 : strength(entry))).getString();
         g.drawString(font, font.plainSubstrByWidth(line, room), x + FACE + 5, y + 21, entry.ok() ? Paper.SOFT_INK : 0xFF8A2A2A, false);
     }

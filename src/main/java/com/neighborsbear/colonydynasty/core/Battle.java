@@ -95,6 +95,8 @@ public final class Battle {
         public Order order;
         /** 정해 둔 자리(x, y, z). MOVE는 가고, DEFEND는 지킬 자리다. 없으면 null이다. */
         public int[] spot;
+        /** 모병제에서 싸움을 열 때 돈을 받지 못한 지원병. 체력과 피해가 0.85배다. */
+        public boolean unpaid;
 
         public Troop(String colony, int citizen, UUID person, String name, int might, int wit) {
             this.colony = colony;
@@ -108,9 +110,9 @@ public final class Battle {
 
     /** 준비 시간. 60초다. */
     public static final int MUSTER_TICKS = 1200;
-    /** 우리 병사의 출처. GUARD는 경비병과 치료사, LEVY는 징집된 어른 시민이다. */
+    /** 우리 병사의 출처. GUARD는 경비병과 치료사, LEVY는 징집된 어른 시민, VOLUNTEER는 스스로 나선 어른 시민이다. */
     public enum Origin {
-        GUARD, LEVY;
+        GUARD, LEVY, VOLUNTEER;
 
         public static Origin byKey(String key) {
             for (Origin origin : values()) {

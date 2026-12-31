@@ -162,6 +162,8 @@ public final class ClientTour {
                     CommandTour.script();
                 } else if ("siege".equals(System.getProperty("colonydynasty.tour"))) {
                     SiegeTour.script();
+                } else if ("law".equals(System.getProperty("colonydynasty.tour"))) {
+                    LawTour.script();
                 } else if (WORLD) {
                     WorldTour.script();
                 } else {
