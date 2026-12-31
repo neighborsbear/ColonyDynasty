@@ -18,6 +18,9 @@ public final class TrooperArrow extends Arrow {
         if (getOwner() instanceof Soldier) {
             return !(target instanceof Soldier) && super.canHitEntity(target);
         }
-        return target instanceof Soldier foe && foe.down == 0 && !foe.bound && super.canHitEntity(target);
+        // 우리 병사의 화살은 서 있는 적 병사를 맞히고, 플레이어끼리의 싸움에서는 상대 병사와 상대 플레이어도 맞힌다
+        boolean foe = target instanceof Soldier soldier && soldier.down == 0 && !soldier.bound
+                || getOwner() instanceof Trooper shooter && Battles.hostile(shooter.battle, shooter.lord, target);
+        return foe && super.canHitEntity(target);
     }
 }

@@ -13,6 +13,7 @@ import com.neighborsbear.colonydynasty.core.Land;
 import com.neighborsbear.colonydynasty.core.Life;
 import com.neighborsbear.colonydynasty.core.Person;
 import com.neighborsbear.colonydynasty.core.Relation;
+import com.neighborsbear.colonydynasty.core.Rivalry;
 import com.neighborsbear.colonydynasty.core.War;
 import com.neighborsbear.colonydynasty.platform.ModConfig;
 import com.neighborsbear.colonydynasty.platform.ModEntities;
@@ -31,6 +32,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.BossEvent;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.Level;
@@ -63,6 +65,8 @@ public final class Battles {
     static final double REACH = 160;
     /** 전장을 떠난 채 이 틱이 지나면 후퇴로 본다. 60초다. */
     private static final long AWAY = 1200;
+    /** 플레이어끼리의 싸움에서 한쪽이 접속을 끊은 채 이 틱이 지나면 물러난 것으로 본다. 서버 틱으로 3분이다. */
+    private static final long ABSENT = 3600;
     /** 다친 병사를 다시 부를 수 없는 날수. */
     private static final int WOUND_DAYS = 3;
     /** 적 병사는 전투가 끝날 때까지 물러나지 않는다. */
@@ -76,9 +80,9 @@ public final class Battles {
     /** 적 한 명에게 붙는 우리 병사의 수. 이보다 많으면 다른 적을 먼저 고른다. */
     private static final int PER_FOE = 3;
     /** 싸움마다 이번 걸음의 적 목록. 우리 병사가 가장 가까운 적을 고를 때 쓴다. 저장하지 않는다. */
-    private static final Map<Battle, List<Soldier>> FOES = new HashMap<>();
+    private static final Map<Battle, List<LivingEntity>> FOES = new HashMap<>();
     /** 이번 걸음에 적마다 붙은 우리 병사 수. 걸음이 바뀔 때 비운다. */
-    private static final Map<Soldier, Integer> LOAD = new IdentityHashMap<>();
+    private static final Map<LivingEntity, Integer> LOAD = new IdentityHashMap<>();
 
     /** 집에 돌아왔지만 몸이 아직 나타나지 않은 부상자. 나타나면 체력을 깎는다. */
     private static final List<Battle.Troop> HURTING = new ArrayList<>();
@@ -182,10 +186,11 @@ public final class Battles {
         return colony != null && Realm.isKing(player, colony) ? colony : null;
     }
 
-    /** 이 플레이어가 치르고 있는 싸움이 있는지. 한 번에 하나만 치른다. */
-    private static boolean busy(WorldData data, UUID player) {
+    /** 이 플레이어가 치르고 있는 싸움이 있는지. 이웃과의 싸움이든 플레이어끼리의 싸움이든 한 번에 하나만 치른다. */
+    static boolean busy(WorldData data, UUID player) {
         return data.lands.values().stream().map(land -> land.relations.get(player))
-                .anyMatch(relation -> relation != null && relation.war != null && relation.war.battle != null);
+                .anyMatch(relation -> relation != null && relation.war != null && relation.war.battle != null)
+                || data.rivalries.stream().anyMatch(rivalry -> rivalry.has(player) && rivalry.battleOf(player) != null);
     }
 
     /** 전투원이 될 수 있는 사람인지: 경비병이나 치료사 직업이고, 어른이다. */
@@ -310,11 +315,11 @@ public final class Battles {
                 bodies.add(trooper);
             }
         }
-        Soldier target = null;
+        LivingEntity target = null;
         if (foe >= 0) {
             Entity entity = level.getEntity(foe);
-            if (entity instanceof Soldier soldier && soldier.battle == battle && soldier.isAlive()) {
-                target = soldier;
+            if (entity instanceof LivingEntity living && (hostile(battle, player.getUUID(), living) || entity instanceof Soldier soldier && soldier.battle == battle && soldier.isAlive())) {
+                target = living;
             } else if (entity != null) {
                 return false;
             }
@@ -591,11 +596,23 @@ public final class Battles {
                 step(player, land, war);
             }
         }
+        fightRivals(server, data);
     }
 
     /** 싸움을 한 걸음 옮긴다. 시험도 이 함수를 부른다. */
     public static void step(ServerPlayer player, Land land, War war) {
         Battle battle = war.battle;
+        if (advance(player, land, battle)) {
+            finish(player, land, war, battle, false);
+        } else if (battle.won()) {
+            finish(player, land, war, battle, true);
+        } else {
+            bar(player, land.name, battle);
+        }
+    }
+
+    /** 싸움을 한 걸음 옮긴다. land가 null이면 플레이어끼리의 싸움이라 이웃과 관련된 일(적 내보내기)은 하지 않는다. 옮긴 뒤 졌으면 true다. */
+    private static boolean advance(ServerPlayer player, Land land, Battle battle) {
         MinecraftServer server = player.server;
         long now = server.getTickCount();
         boolean near = player.level().dimension().location().toString().equals(battle.dimension)
@@ -620,17 +637,12 @@ public final class Battles {
             count(player, land, battle);
             deploy(player, battle);
             Sieges.step(player, battle);
-            if (battle.phase == Battle.Phase.FIGHT) {
+            if (battle.phase == Battle.Phase.FIGHT && land != null) {
                 summon(player, land, battle);
             }
         }
-        if (battle.lost(player.isAlive())) {
-            finish(player, land, war, battle, false);
-        } else if (battle.won()) {
-            finish(player, land, war, battle, true);
-        } else {
-            bar(player, land, battle);
-        }
+        // 플레이어끼리의 싸움에서는 일으켜 줄 병사 없이 쓰러지면 바로 진다
+        return battle.lost(player.isAlive() && (land != null || !Downing.out(player)));
     }
 
     /** 몸이 정말 있는지 센다. 청크가 사라져 없어진 병사와 적은 다시 나오게 하고, 적은 플레이어에게 다가가게 한다. */
@@ -642,6 +654,11 @@ public final class Battles {
             if (troop.state == Battle.State.OUT && !bodies.contains(troop)) {
                 troop.state = Battle.State.READY;
             }
+        }
+        if (battle.kind == Battle.Kind.RIVAL) {
+            // 플레이어끼리의 싸움의 적은 상대 병사와 상대 플레이어다. 적의 수는 걸음마다 상대에게서 옮긴다
+            remember(battle, rivalFoes(level, player, battle));
+            return;
         }
         List<? extends Soldier> foes = level.getEntities(ModEntities.SOLDIER.get(), soldier -> soldier.battle == battle && soldier.isAlive());
         // 포박된 적이 전장을 48칸 넘게 벗어나면 그 자리에서 포로가 된다
@@ -788,18 +805,54 @@ public final class Battles {
     }
 
     /** 이번 걸음의 적 목록을 싸움마다 남긴다. 우리 병사는 이 목록에서 가장 가까운 적을 고른다. */
-    private static void remember(Battle battle, List<? extends Soldier> foes) {
+    private static void remember(Battle battle, List<? extends LivingEntity> foes) {
         FOES.put(battle, new ArrayList<>(foes));
         LOAD.clear();
     }
 
+    /** 이 싸움에서 entity가 적인지. 이웃과의 싸움은 같은 싸움의 Soldier다. 플레이어끼리의 싸움은 상대 싸움의 Trooper와 상대 플레이어(크리에이티브, 관전, 쓰러짐이 아닌 사람)다. 쓰러지거나 포박된 병사는 아니다. */
+    static boolean hostile(Battle battle, UUID lord, Entity entity) {
+        if (battle == null || entity == null || !entity.isAlive()) {
+            return false;
+        }
+        if (entity instanceof Townsman body && (body.down > 0 || body.bound)) {
+            return false;
+        }
+        if (entity instanceof Soldier soldier) {
+            return soldier.battle == battle;
+        }
+        if (battle.rival == null) {
+            return false;
+        }
+        if (entity instanceof Trooper trooper) {
+            return trooper.battle == battle.rival && (lord == null || !lord.equals(trooper.lord));
+        }
+        return entity instanceof ServerPlayer player && player.getUUID().equals(battle.lord) && !player.isCreative() && !player.isSpectator() && !Downing.out(player);
+    }
+
+    /** 쓰러졌거나 붙잡혀 칠 수 없는 적인지. */
+    private static boolean downed(LivingEntity foe) {
+        return foe instanceof Townsman body ? body.down > 0 || body.bound : Downing.out(foe);
+    }
+
+    /** 플레이어끼리의 싸움에서 우리 병사가 칠 수 있는 적: 상대 싸움의 병사와 상대 플레이어. */
+    private static List<LivingEntity> rivalFoes(ServerLevel level, ServerPlayer player, Battle battle) {
+        List<LivingEntity> foes = new ArrayList<>();
+        level.getEntities(ModEntities.TROOPER.get(), trooper -> hostile(battle, player.getUUID(), trooper)).forEach(foes::add);
+        ServerPlayer rival = battle.lord == null ? null : Realm.online(level.getServer(), battle.lord);
+        if (rival != null && hostile(battle, player.getUUID(), rival)) {
+            foes.add(rival);
+        }
+        return foes;
+    }
+
     /** 우리 병사가 칠 가장 가까운 적. around 둘레 radius칸 안에서만 고른다. 한 적에게 PER_FOE명을 넘기지 않게 먼저 고르고, 다 찼으면 가장 가까운 적을 고른다. 없으면 null. */
-    static Soldier nearestFoe(Battle battle, BlockPos around, double radius, Trooper self) {
+    static LivingEntity nearestFoe(Battle battle, BlockPos around, double radius, Trooper self) {
         Vec3 center = Vec3.atCenterOf(around);
-        Soldier best = null;
+        LivingEntity best = null;
         double bestScore = Double.MAX_VALUE;
-        for (Soldier foe : FOES.getOrDefault(battle, List.of())) {
-            if (!foe.isAlive() || foe.down > 0 || foe.bound || foe.position().distanceTo(center) > radius) {
+        for (LivingEntity foe : FOES.getOrDefault(battle, List.of())) {
+            if (!foe.isAlive() || downed(foe) || foe.position().distanceTo(center) > radius) {
                 continue;
             }
             // 이미 치고 있던 적은 자리가 찼어도 그대로 친다
@@ -880,6 +933,8 @@ public final class Battles {
                     yield ground(level, battle.x + dx / length * distance + RANDOM.nextInt(9) - 4, battle.z + dz / length * distance + RANDOM.nextInt(9) - 4);
                 }
                 case SIEGE, PLUNDER -> Villages.spot(level, land, 24, RANDOM);
+                // 플레이어끼리의 싸움은 적을 이 함수로 내보내지 않는다
+                case RIVAL -> null;
                 case DEFEND -> {
                     double angle = Math.atan2(land.z - battle.z, land.x - battle.x);
                     double distance = 24 + RANDOM.nextInt(49);
@@ -1009,7 +1064,35 @@ public final class Battles {
                 Captives.seize(server, land, player.getUUID(), foe);
             }
         }
-        // 끝날 때 쓰러져 있던 우리 병사: 이겼으면 부상으로 거두고, 졌으면 살아남는지 정한다
+        int[] counts = settle(server, player, battle, won);
+        int dead = counts[0];
+        int hurt = counts[1];
+        war.score = Math.max(-War.END, Math.min(War.END, war.score + Battle.score(battle.kind, won, retreat)));
+        String name = PlayerService.nameOf(player);
+        if (won && battle.kind == Battle.Kind.PLUNDER) {
+            loot(player, land);
+            Stories.tell(server, "battle_won_plunder", land.name, name);
+        } else if (won && battle.kind == Battle.Kind.FIELD) {
+            Stories.tell(server, "battle_won_field", land.name, name);
+        } else if (won && battle.kind == Battle.Kind.DEFEND) {
+            Stories.tell(server, "battle_won_defend", land.name, name);
+        } else if (!won && battle.kind == Battle.Kind.FIELD) {
+            Stories.tell(server, "battle_lost_field", land.name, name);
+        }
+        Wars.everyone(player, Component.translatable("message.colonydynasty.battle_report", dead, hurt, battle.start).withStyle(won ? ChatFormatting.GOLD : ChatFormatting.RED));
+        war.battle = null;
+        war.ticks = Life.DAY;
+        ServerBossEvent bar = BARS.remove(player.getUUID());
+        if (bar != null) {
+            bar.removeAllPlayers();
+        }
+        data.setDirty();
+        Wars.settle(player, land, war);
+    }
+
+    /** 싸움이 끝날 때 병사를 정산한다. 끝날 때 쓰러져 있던 병사는 이겼으면 부상으로 거두고, 졌으면 살아남는지 정한다. 전장을 치우고 시민을 집으로 돌려보낸다. 죽은 수와 다친 수를 돌려준다. 이웃과의 싸움과 플레이어끼리의 싸움이 함께 쓴다. */
+    private static int[] settle(MinecraftServer server, ServerPlayer player, Battle battle, boolean won) {
+        WorldData data = WorldData.get(server);
         for (ServerLevel level : server.getAllLevels()) {
             for (Trooper trooper : level.getEntities(ModEntities.TROOPER.get(), trooper -> trooper.battle == battle && trooper.down > 0)) {
                 if (won) {
@@ -1034,27 +1117,7 @@ public final class Battles {
             }
         }
         release(server, battle);
-        war.score = Math.max(-War.END, Math.min(War.END, war.score + Battle.score(battle.kind, won, retreat)));
-        String name = PlayerService.nameOf(player);
-        if (won && battle.kind == Battle.Kind.PLUNDER) {
-            loot(player, land);
-            Stories.tell(server, "battle_won_plunder", land.name, name);
-        } else if (won && battle.kind == Battle.Kind.FIELD) {
-            Stories.tell(server, "battle_won_field", land.name, name);
-        } else if (won && battle.kind == Battle.Kind.DEFEND) {
-            Stories.tell(server, "battle_won_defend", land.name, name);
-        } else if (!won && battle.kind == Battle.Kind.FIELD) {
-            Stories.tell(server, "battle_lost_field", land.name, name);
-        }
-        Wars.everyone(player, Component.translatable("message.colonydynasty.battle_report", dead, hurt, battle.start).withStyle(won ? ChatFormatting.GOLD : ChatFormatting.RED));
-        war.battle = null;
-        war.ticks = Life.DAY;
-        ServerBossEvent bar = BARS.remove(player.getUUID());
-        if (bar != null) {
-            bar.removeAllPlayers();
-        }
-        data.setDirty();
-        Wars.settle(player, land, war);
+        return new int[]{dead, hurt};
     }
 
     /** 이긴 싸움이 끝났음을 알린다. 지는 쪽의 끝도 여기로 온다. Downing이 플레이어가 붙잡힐 때 부른다. */
@@ -1118,13 +1181,231 @@ public final class Battles {
         land.wealth *= 0.6;
     }
 
-    private static void bar(ServerPlayer player, Land land, Battle battle) {
+    private static void bar(ServerPlayer player, String name, Battle battle) {
         ServerBossEvent bar = BARS.computeIfAbsent(player.getUUID(), id -> new ServerBossEvent(Component.empty(), BossEvent.BossBarColor.RED, BossEvent.BossBarOverlay.PROGRESS));
         int ours = (int) battle.troops.stream().filter(troop -> troop.state == Battle.State.READY || troop.state == Battle.State.OUT).count() + battle.garrison;
         int foes = battle.reserve + battle.out;
-        bar.setName(Component.translatable("battle.colonydynasty.bar", land.name, ours, foes));
+        bar.setName(Component.translatable("battle.colonydynasty.bar", name, ours, foes));
         bar.setProgress(battle.start == 0 ? 0 : Math.min(1, (float) foes / battle.start));
         bar.addPlayer(player);
+    }
+
+    // ---- 플레이어끼리의 싸움 ----
+
+    /** 전장에 나와 있는 병사 수. READY나 OUT인 병사를 센다. */
+    private static int countState(Battle battle, Battle.State state) {
+        return (int) battle.troops.stream().filter(troop -> troop.state == state).count();
+    }
+
+    /** 플레이어끼리의 싸움을 연다. 두 쪽의 병사를 모아 서로 짝 짓는다. 자리는 부른 사람이 선 곳이다. 응한 사람이 64칸보다 멀거나 다른 차원이면 있던 곳을 적고 옮긴다. */
+    public static void beginRival(MinecraftServer server, Rivalry rivalry, ServerPlayer acceptor) {
+        Rivalry.Call call = rivalry.call;
+        rivalry.call = null;
+        WorldData data = WorldData.get(server);
+        List<Battle.Troop> attackerTroops = recruit(server, rivalry.attacker, data, null);
+        List<Battle.Troop> defenderTroops = recruit(server, rivalry.defender, data, null);
+        Battle attacker = new Battle(Battle.Kind.RIVAL, call.dimension(), call.x(), call.y(), call.z(), defenderTroops.size());
+        Battle defender = new Battle(Battle.Kind.RIVAL, call.dimension(), call.x(), call.y(), call.z(), attackerTroops.size());
+        attacker.troops.addAll(attackerTroops);
+        defender.troops.addAll(defenderTroops);
+        attacker.front = ModConfig.battleFront();
+        defender.front = ModConfig.battleFront();
+        attacker.rival = defender;
+        defender.rival = attacker;
+        attacker.lord = rivalry.defender;
+        defender.lord = rivalry.attacker;
+        defender.asked = true;
+        rivalry.attackerBattle = attacker;
+        rivalry.defenderBattle = defender;
+        for (Battle battle : List.of(attacker, defender)) {
+            for (Battle.Troop troop : battle.troops) {
+                IColony colony = Citizens.byKey(troop.colony);
+                ICitizenData citizen = colony == null ? null : colony.getCitizenManager().getCivilian(troop.citizen);
+                if (citizen != null) {
+                    away(colony, citizen);
+                }
+            }
+        }
+        data.lastBattle.put(rivalry.attacker, attackerTroops.stream().filter(troop -> troop.person != null).map(troop -> troop.person).toList());
+        data.lastBattle.put(rivalry.defender, defenderTroops.stream().filter(troop -> troop.person != null).map(troop -> troop.person).toList());
+        rivalry.home = null;
+        String here = acceptor.level().dimension().location().toString();
+        if (!here.equals(call.dimension()) || Math.hypot(acceptor.getX() - call.x(), acceptor.getZ() - call.z()) > 64) {
+            Rivalry.Home home = new Rivalry.Home(acceptor.getUUID(), here, acceptor.getBlockX(), acceptor.getBlockY(), acceptor.getBlockZ());
+            if (stepAside(server, acceptor, call)) {
+                rivalry.home = home;
+            }
+        }
+        data.setDirty();
+        Stories.tell(server, "rival_fight", Realm.nameOfPlayer(server, rivalry.attacker), Realm.nameOfPlayer(server, rivalry.defender));
+        for (UUID side : List.of(rivalry.attacker, rivalry.defender)) {
+            ServerPlayer player = Realm.online(server, side);
+            if (player != null) {
+                player.sendSystemMessage(Component.translatable("message.colonydynasty.rival_fight", Realm.nameOfPlayer(server, rivalry.other(side))).withStyle(ChatFormatting.GOLD));
+            }
+        }
+    }
+
+    /** 응한 사람을 싸움터에서 40칸 떨어진 열린 땅으로 옮긴다. 자기 정착지 쪽을 향한다. 옮겼으면 참이다. */
+    private static boolean stepAside(MinecraftServer server, ServerPlayer player, Rivalry.Call call) {
+        ServerLevel level = Downing.level(server, call.dimension());
+        if (level == null) {
+            return false;
+        }
+        IColony colony = Nations.colonies(server, player.getUUID()).stream().findFirst().orElse(null);
+        double dx = colony == null ? player.getX() - call.x() : colony.getCenter().getX() - call.x();
+        double dz = colony == null ? player.getZ() - call.z() : colony.getCenter().getZ() - call.z();
+        double angle = dx == 0 && dz == 0 ? 0 : Math.atan2(dz, dx);
+        for (int turn = 0; turn < 12; turn++) {
+            double at = angle + (turn % 2 == 0 ? 1 : -1) * (turn / 2) * 0.26;
+            BlockPos ground = ground(level, call.x() + 0.5 + Math.cos(at) * 40, call.z() + 0.5 + Math.sin(at) * 40);
+            if (ground != null) {
+                player.teleportTo(level, ground.getX() + 0.5, ground.getY(), ground.getZ() + 0.5, player.getYRot(), player.getXRot());
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 플레이어끼리의 싸움을 그냥 치운다. 화평이나 항복으로 전쟁이 끝나거나 싸움의 짝이 없을 때 부른다. 병사는 집으로 돌아간다. */
+    static void dropRival(MinecraftServer server, Rivalry rivalry) {
+        for (Battle battle : new Battle[]{rivalry.attackerBattle, rivalry.defenderBattle}) {
+            if (battle != null) {
+                clearField(server, battle);
+                release(server, battle);
+            }
+        }
+        for (UUID side : List.of(rivalry.attacker, rivalry.defender)) {
+            ServerBossEvent bar = BARS.remove(side);
+            if (bar != null) {
+                bar.removeAllPlayers();
+            }
+        }
+        rivalry.attackerBattle = null;
+        rivalry.defenderBattle = null;
+        rivalry.absentAt = Rivalry.PRESENT;
+        WorldData.get(server).setDirty();
+    }
+
+    /** 한쪽의 병사를 정산하고 보고를 보낸다. 싸움이 없으면 아무것도 하지 않는다. */
+    private static void settleSide(MinecraftServer server, Rivalry rivalry, Battle battle, UUID owner, UUID winner) {
+        if (battle == null) {
+            return;
+        }
+        ServerPlayer player = Realm.online(server, owner);
+        boolean won = winner != null && winner.equals(owner);
+        battle.phase = won ? Battle.Phase.WON : Battle.Phase.LOST;
+        int[] counts = settle(server, player, battle, won);
+        if (player != null) {
+            player.sendSystemMessage(Component.translatable("message.colonydynasty.battle_report", counts[0], counts[1], battle.start)
+                    .withStyle(won ? ChatFormatting.GOLD : ChatFormatting.RED));
+        }
+    }
+
+    /** 플레이어끼리의 싸움이 끝난다. winner가 null이면 비긴 것이다. 두 쪽 병사를 이웃 싸움과 같게 정산하고, 이긴 쪽에 점수를 준다. 후퇴나 접속을 끊은 것이면 17, 졌으면 35다. */
+    private static void endRival(MinecraftServer server, Rivalry rivalry, UUID winner, boolean retreat) {
+        WorldData data = WorldData.get(server);
+        Battle attacker = rivalry.attackerBattle;
+        Battle defender = rivalry.defenderBattle;
+        rivalry.attackerBattle = null;
+        rivalry.defenderBattle = null;
+        rivalry.absentAt = Rivalry.PRESENT;
+        settleSide(server, rivalry, attacker, rivalry.attacker, winner);
+        settleSide(server, rivalry, defender, rivalry.defender, winner);
+        for (UUID side : List.of(rivalry.attacker, rivalry.defender)) {
+            ServerBossEvent bar = BARS.remove(side);
+            if (bar != null) {
+                bar.removeAllPlayers();
+            }
+        }
+        if (winner != null) {
+            rivalry.tilt(winner, retreat ? 17 : 35);
+            rivalry.war.battles++;
+            rivalry.war.ticks = Life.DAY;
+            Stories.tell(server, "rival_fight_won", Realm.nameOfPlayer(server, winner), Realm.nameOfPlayer(server, rivalry.other(winner)));
+        } else {
+            Stories.tell(server, "rival_fight_draw", Realm.nameOfPlayer(server, rivalry.attacker), Realm.nameOfPlayer(server, rivalry.defender));
+        }
+        Rivals.homeLink(server, rivalry);
+        data.setDirty();
+        if (winner != null) {
+            Rivals.settle(server, rivalry);
+        }
+    }
+
+    /** 플레이어끼리의 싸움을 접속한 사람들에 맞춰 한 걸음 옮긴다. */
+    private static void fightRivals(MinecraftServer server, WorldData data) {
+        for (Rivalry rivalry : List.copyOf(data.rivalries)) {
+            if (rivalry.attackerBattle != null || rivalry.defenderBattle != null) {
+                fightRival(server, rivalry, Realm.online(server, rivalry.attacker), Realm.online(server, rivalry.defender));
+            }
+        }
+    }
+
+    /**
+     * 플레이어끼리의 싸움을 한 걸음 옮긴다. a와 d는 공격한 쪽과 방어한 쪽의 접속해 있는 플레이어이고, 없으면 null이다.
+     * 둘 다 있어야 싸우고, 한쪽이 없으면 두 쪽 몸을 거둬 멈춘다. 끊긴 쪽이 3600틱 넘게 오지 않으면 물러난 것이다. 둘 다 없으면 세지 않는다. 시험도 이 함수를 부른다.
+     */
+    public static void fightRival(MinecraftServer server, Rivalry rivalry, ServerPlayer a, ServerPlayer d) {
+        Battle attacker = rivalry.attackerBattle;
+        Battle defender = rivalry.defenderBattle;
+        if (attacker == null && defender == null) {
+            return;
+        }
+        if (attacker == null || defender == null || rivalry.state != Rivalry.State.WAR) {
+            // 짝이 없는 싸움은 버리고 병사를 돌려보낸다
+            dropRival(server, rivalry);
+            Rivals.homeLink(server, rivalry);
+            return;
+        }
+        if (a == null && d == null) {
+            withdraw(server, attacker);
+            withdraw(server, defender);
+            rivalry.absentAt = Rivalry.PRESENT;
+            return;
+        }
+        if (a == null || d == null) {
+            withdraw(server, attacker);
+            withdraw(server, defender);
+            long now = server.getTickCount();
+            if (rivalry.absentAt == Rivalry.PRESENT) {
+                rivalry.absentAt = now;
+            }
+            if (now - rivalry.absentAt >= ABSENT) {
+                endRival(server, rivalry, a != null ? rivalry.attacker : rivalry.defender, true);
+            }
+            return;
+        }
+        rivalry.absentAt = Rivalry.PRESENT;
+        boolean lostA = advance(a, null, attacker);
+        boolean lostD = advance(d, null, defender);
+        // 적의 수는 상대 쪽의 병사로 맞춘다
+        attacker.reserve = countState(defender, Battle.State.READY);
+        attacker.out = countState(defender, Battle.State.OUT);
+        defender.reserve = countState(attacker, Battle.State.READY);
+        defender.out = countState(attacker, Battle.State.OUT);
+        boolean drawn = attacker.standing() == 0 && defender.standing() == 0 && !server.isPvpAllowed();
+        WorldData.get(server).setDirty();
+        // 물러난 쪽은 진 것이므로 무승부보다 먼저 본다
+        if (lostA && lostD) {
+            endRival(server, rivalry, null, false);
+        } else if (lostA) {
+            endRival(server, rivalry, rivalry.defender, attacker.order == Battle.Order.RETREAT);
+        } else if (lostD) {
+            endRival(server, rivalry, rivalry.attacker, defender.order == Battle.Order.RETREAT);
+        } else if (drawn) {
+            endRival(server, rivalry, null, false);
+        } else {
+            bar(a, Realm.nameOfPlayer(server, rivalry.defender), attacker);
+            bar(d, Realm.nameOfPlayer(server, rivalry.attacker), defender);
+        }
+    }
+
+    /** 플레이어끼리의 싸움에서 한쪽이 붙잡혔거나 쓰러져 일어나지 못했다. 그 쪽이 진다. Downing이 부른다. */
+    static void defeatRival(MinecraftServer server, Rivalry rivalry, UUID loser) {
+        if (rivalry.battleOf(loser) != null) {
+            endRival(server, rivalry, rivalry.other(loser), false);
+        }
     }
 
     // ---- 진행자 명령 ----

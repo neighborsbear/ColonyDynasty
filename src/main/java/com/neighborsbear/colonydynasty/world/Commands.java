@@ -14,7 +14,9 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -48,7 +50,8 @@ public final class Commands {
                 return relation.war.battle;
             }
         }
-        return null;
+        // 플레이어끼리의 싸움도 지휘 화면에서 연다
+        return Rivals.fightOf(WorldData.get(player.server), player.getUUID());
     }
 
     /** 지휘 화면을 연다. 싸움이 없거나 쓰러졌으면 까닭을 글로 알린다. */
@@ -187,12 +190,21 @@ public final class Commands {
         }
         tag.put("troops", troops);
         ListTag foes = new ListTag();
-        level.getEntities(ModEntities.SOLDIER.get(), soldier -> soldier.battle == battle && soldier.isAlive()).stream().limit(MAX_FOES).forEach(soldier -> {
+        // 플레이어끼리의 싸움에서는 상대 병사와 상대 플레이어(우두머리)가 적이다
+        List<LivingEntity> enemies = new ArrayList<>(level.getEntities(ModEntities.SOLDIER.get(), soldier -> soldier.battle == battle && soldier.isAlive()));
+        if (battle.rival != null) {
+            enemies.addAll(level.getEntities(ModEntities.TROOPER.get(), trooper -> trooper.battle == battle.rival && trooper.isAlive()));
+            ServerPlayer rival = battle.lord == null ? null : Realm.online(player.server, battle.lord);
+            if (rival != null && Battles.hostile(battle, player.getUUID(), rival)) {
+                enemies.add(rival);
+            }
+        }
+        enemies.stream().limit(MAX_FOES).forEach(body -> {
             CompoundTag row = new CompoundTag();
-            row.putInt("entity", soldier.getId());
-            row.putInt("percent", percent(soldier));
-            row.putBoolean("boss", soldier.boss);
-            row.putBoolean("down", soldier.down > 0);
+            row.putInt("entity", body.getId());
+            row.putInt("percent", percent(body));
+            row.putBoolean("boss", body instanceof Soldier soldier ? soldier.boss : body instanceof ServerPlayer);
+            row.putBoolean("down", body instanceof Townsman townsman && townsman.down > 0);
             foes.add(row);
         });
         tag.put("foes", foes);

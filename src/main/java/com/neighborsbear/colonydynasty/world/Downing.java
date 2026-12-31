@@ -10,6 +10,7 @@ import com.neighborsbear.colonydynasty.core.Land;
 import com.neighborsbear.colonydynasty.core.Life;
 import com.neighborsbear.colonydynasty.core.Person;
 import com.neighborsbear.colonydynasty.core.Relation;
+import com.neighborsbear.colonydynasty.core.Rivalry;
 import com.neighborsbear.colonydynasty.core.War;
 import com.neighborsbear.colonydynasty.platform.ModConfig;
 import com.neighborsbear.colonydynasty.platform.ModEntities;
@@ -131,6 +132,19 @@ public final class Downing {
                 return true;
             }
         }
+        // 플레이어끼리의 싸움에서 쓰러지는 것도 같다. 기록에 rival을 두고 이웃의 땅은 쓰지 않는다
+        Battle fight = Rivals.fightOf(data, player.getUUID());
+        if (fight != null && fight.phase == Battle.Phase.FIGHT && player.level().dimension().location().toString().equals(fight.dimension)
+                && Math.hypot(player.getX() - fight.x, player.getZ() - fight.z) <= REACH) {
+            Jail jail = new Jail(null, now(player.server));
+            jail.rival = true;
+            data.jailed.put(player.getUUID(), jail);
+            data.setDirty();
+            player.setHealth(1);
+            player.invulnerableTime = 40;
+            player.serverLevel().getEntitiesOfClass(Mob.class, player.getBoundingBox().inflate(32), mob -> mob.getTarget() == player).forEach(mob -> mob.setTarget(null));
+            return true;
+        }
         return false;
     }
 
@@ -172,6 +186,12 @@ public final class Downing {
     }
 
     private static void downed(MinecraftServer server, WorldData data, ServerPlayer player, Jail jail, long now) {
+        // 플레이어끼리의 싸움이 없으면 기록만 남은 것이니 그냥 일으킨다
+        Battle fight = jail.rival ? Rivals.fightOf(data, player.getUUID()) : null;
+        if (jail.rival && fight == null) {
+            getUp(player, data);
+            return;
+        }
         player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 40, 5, false, false));
         player.setForcedPose(Pose.SWIMMING);
         if (now - jail.since >= Downed.FALL) {
@@ -186,7 +206,10 @@ public final class Downing {
             troop.aidFor = troop == nearest ? player : null;
         }
         jail.aid = nearest != null && nearest.distanceTo(player) <= NEAR ? jail.aid + 10 : 0;
-        boolean foe = !player.serverLevel().getEntities(ModEntities.SOLDIER.get(),
+        Battle enemy = fight == null ? null : fight.rival;
+        boolean foe = jail.rival ? enemy != null && !player.serverLevel().getEntities(ModEntities.TROOPER.get(),
+                troop -> troop.battle == enemy && troop.isAlive() && troop.distanceTo(player) <= NEAR).isEmpty()
+                : !player.serverLevel().getEntities(ModEntities.SOLDIER.get(),
                 soldier -> soldier.isAlive() && player.getUUID().equals(soldier.enemy) && soldier.distanceTo(player) <= NEAR).isEmpty();
         jail.threat = nearest == null && foe ? jail.threat + 10 : 0;
         data.setDirty();
@@ -207,6 +230,16 @@ public final class Downing {
 
     /** 붙잡혔다. 전투는 진 것이고, 가둔 자리로 옮긴다. 붙잡힌 날과 몸값을 기록한다. */
     private static void capture(MinecraftServer server, WorldData data, ServerPlayer player, Jail jail, long now) {
+        if (jail.rival) {
+            // 플레이어끼리의 싸움에서는 가두지 않는다. 기록을 지우고 일으킨 뒤 그 싸움을 진다
+            Rivalry rivalry = Rivals.fighting(data, player.getUUID());
+            data.jailed.remove(player.getUUID());
+            getUp(player, data);
+            if (rivalry != null) {
+                Battles.defeatRival(server, rivalry, player.getUUID());
+            }
+            return;
+        }
         Land land = data.lands.get(jail.land);
         War war = land == null ? null : land.relation(player.getUUID()).war;
         jail.guards = player.serverLevel().getEntities(ModEntities.TROOPER.get(),
@@ -226,6 +259,15 @@ public final class Downing {
         jailSpot(server, data, player, jail);
         ways(player, jail);
         Stories.tell(server, "player_captured", land == null ? "" : land.name, PlayerService.nameOf(player));
+    }
+
+    /** 기록을 지우고 체력 6으로 일으킨다. */
+    private static void getUp(ServerPlayer player, WorldData data) {
+        data.jailed.remove(player.getUUID());
+        player.setHealth(6);
+        stand(player);
+        player.displayClientMessage(Component.translatable("status.colonydynasty.rescued"), true);
+        data.setDirty();
     }
 
     /** 풀려나는 길을 누를 수 있는 글자로 알린다. */
@@ -343,7 +385,7 @@ public final class Downing {
         player.teleportTo(level, x, y, z, player.getYRot(), player.getXRot());
     }
 
-    private static ServerLevel level(MinecraftServer server, String dimension) {
+    static ServerLevel level(MinecraftServer server, String dimension) {
         ResourceLocation id = ResourceLocation.tryParse(dimension);
         return id == null ? null : server.getLevel(ResourceKey.create(Registries.DIMENSION, id));
     }

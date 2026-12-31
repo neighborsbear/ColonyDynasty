@@ -8,6 +8,7 @@ import com.neighborsbear.colonydynasty.core.House;
 import com.neighborsbear.colonydynasty.core.Land;
 import com.neighborsbear.colonydynasty.core.Life;
 import com.neighborsbear.colonydynasty.core.Nation;
+import com.neighborsbear.colonydynasty.core.Battle;
 import com.neighborsbear.colonydynasty.core.Rivalry;
 import com.neighborsbear.colonydynasty.core.War;
 import com.neighborsbear.colonydynasty.platform.Body;
@@ -18,6 +19,7 @@ import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.ArrayList;
@@ -35,6 +37,8 @@ public final class Rivals {
     private static final int TRUCE = 20;
     /** 같은 전쟁에서 직접 쓰러뜨린 것을 다시 셀 때까지의 틱. */
     private static final long DUEL_WAIT = 6000;
+    /** 싸움을 걸고 답을 기다리는 틱. 3분이다. */
+    private static final long CALL_TICKS = 3600;
     private static final Random RANDOM = new Random();
 
     private Rivals() {
@@ -104,11 +108,33 @@ public final class Rivals {
                 acts.add(Act.of("challenge_refuse", null));
             }
         } else {
+            rallyActs(player, other, rivalry, data, acts);
             boolean asked = rivalry.peace != null && !rivalry.peace.equals(me);
             acts.add(asked ? Act.of("truce_accept", away) : Act.of("truce_offer", rivalry.peace != null ? Act.why("truce_asked") : null));
             acts.add(Act.grave("surrender", away));
         }
         return acts;
+    }
+
+    /** 싸움 걸기와 그 답. 전쟁 중이고 싸움이 없을 때만 있다. 건 사람은 거두고, 받은 사람은 받거나 거절한다. 못 거는 까닭은 상대가 없음, 다른 싸움 중, 벌써 불렀음이다. */
+    private static void rallyActs(ServerPlayer player, UUID other, Rivalry rivalry, WorldData data, List<Act> acts) {
+        UUID me = player.getUUID();
+        if (rivalry.battleOf(me) != null || rivalry.battleOf(other) != null) {
+            return;
+        }
+        Rivalry.Call call = rivalry.call;
+        if (call != null && call.caller().equals(me)) {
+            acts.add(Act.of("rally_withdraw", null));
+            return;
+        }
+        Component away = Act.need(Realm.online(player.server, other) != null, "away");
+        Component busy = Battles.busy(data, me) || Battles.busy(data, other) ? Act.why("battle_busy") : null;
+        if (call != null) {
+            acts.add(Act.of("rally_accept", away != null ? away : busy));
+            acts.add(Act.of("rally_refuse", null));
+        } else {
+            acts.add(Act.of("rally", away != null ? away : busy));
+        }
     }
 
     /** 둘 가운데 하나가 벌써 다른 플레이어와 싸우고 있는지. */
@@ -154,6 +180,25 @@ public final class Rivals {
                 return Result.ok("challenged");
             }
             case "challenge_withdraw" -> data.rivalries.remove(rivalry);
+            case "rally" -> {
+                return rally(player, other, rivalry);
+            }
+            case "rally_withdraw" -> {
+                if (rivalry != null) {
+                    rivalry.call = null;
+                }
+            }
+            case "rally_refuse" -> {
+                // 거절에는 벌이 없다. 건 사람에게만 알린다
+                if (rivalry == null || rivalry.call == null || !rivalry.call.caller().equals(other)) {
+                    return Result.fail("not_now");
+                }
+                rivalry.call = null;
+                tell(player.server, other, Component.translatable("message.colonydynasty.rally_refused", name).withStyle(ChatFormatting.GRAY));
+            }
+            case "rally_accept" -> {
+                return accept(player, other, rivalry);
+            }
             case "challenge_refuse" -> {
                 // 바로 다시 신청하지 못하게 하루를 둔다
                 rest(player.server, rivalry, 1);
@@ -270,6 +315,11 @@ public final class Rivals {
                 }
                 continue;
             }
+            if (rivalry.call != null && server.overworld().getGameTime() >= rivalry.call.until()) {
+                // 답이 없이 시간이 지나면 걸린 싸움은 없던 일이다. 벌은 없다
+                rivalry.call = null;
+                data.setDirty();
+            }
             if (Realm.online(server, rivalry.attacker) == null || Realm.online(server, rivalry.defender) == null) {
                 continue;
             }
@@ -277,6 +327,10 @@ public final class Rivals {
             if (!attacker || !defender) {
                 // 다스리는 곳을 모두 잃은 쪽이 진다
                 conclude(server, rivalry, attacker ? rivalry.attacker : rivalry.defender);
+                continue;
+            }
+            // 싸움이 있는 동안에는 하루 한 번의 숫자 싸움을 쉰다
+            if (rivalry.attackerBattle != null || rivalry.defenderBattle != null) {
                 continue;
             }
             rivalry.war.ticks -= PlayerService.INTERVAL;
@@ -299,7 +353,7 @@ public final class Rivals {
         settle(server, rivalry);
     }
 
-    private static void settle(MinecraftServer server, Rivalry rivalry) {
+    static void settle(MinecraftServer server, Rivalry rivalry) {
         if (rivalry.winner() != null) {
             conclude(server, rivalry, rivalry.winner());
         }
@@ -335,9 +389,117 @@ public final class Rivals {
         settle(killer.server, rivalry);
     }
 
+    // ---- 싸움 걸기 ----
+
+    /** 플레이어끼리의 싸움이 있으면 그 싸움. 없으면 null. */
+    static Battle fightOf(WorldData data, UUID player) {
+        Rivalry rivalry = fighting(data, player);
+        return rivalry == null ? null : rivalry.battleOf(player);
+    }
+
+    /** 이 플레이어가 싸움을 치르고 있는 전쟁. 없으면 null. */
+    static Rivalry fighting(WorldData data, UUID player) {
+        return data.rivalries.stream().filter(r -> r.battleOf(player) != null).findFirst().orElse(null);
+    }
+
+    /** 저장에서 읽은 뒤 두 쪽의 싸움을 서로 잇는다. 짝이 없으면 그대로 두고, 싸움을 처리할 때 치운다. */
+    static void link(Rivalry rivalry) {
+        Battle attacker = rivalry.attackerBattle;
+        Battle defender = rivalry.defenderBattle;
+        if (attacker == null || defender == null) {
+            return;
+        }
+        attacker.rival = defender;
+        defender.rival = attacker;
+        attacker.lord = rivalry.defender;
+        defender.lord = rivalry.attacker;
+        defender.asked = true;
+    }
+
+    /** 응한 사람이 옮겨졌다면 싸움이 끝났을 때 있던 곳으로 돌아가는 글을 준다. */
+    static void homeLink(MinecraftServer server, Rivalry rivalry) {
+        if (rivalry.home != null) {
+            tell(server, rivalry.home.player(), Component.translatable("message.colonydynasty.battle_home").withStyle(style -> style.withColor(ChatFormatting.AQUA)
+                    .withUnderlined(true).withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/dynasty battle home"))));
+        }
+    }
+
+    /** 싸움을 건다. 누른 사람이 선 곳이 전장의 중심이 된다. 저장하지 않는 Call에 적고 상대에게 알린다. */
+    private static Result rally(ServerPlayer player, UUID other, Rivalry rivalry) {
+        MinecraftServer server = player.server;
+        WorldData data = WorldData.get(server);
+        UUID me = player.getUUID();
+        if (rivalry == null || rivalry.state != Rivalry.State.WAR || rivalry.call != null || rivalry.battleOf(me) != null || rivalry.battleOf(other) != null) {
+            return Result.fail("not_now");
+        }
+        if (Realm.online(server, other) == null) {
+            return Result.fail("away");
+        }
+        if (Battles.busy(data, me) || Battles.busy(data, other)) {
+            return Result.fail("battle_busy");
+        }
+        rivalry.call = new Rivalry.Call(me, player.level().dimension().location().toString(), player.getBlockX(), player.getBlockY(), player.getBlockZ(),
+                server.overworld().getGameTime() + CALL_TICKS);
+        data.setDirty();
+        String name = PlayerService.nameOf(player);
+        tell(server, other, link(Component.translatable("message.colonydynasty.rally", name)));
+        return Result.ok("rallied");
+    }
+
+    /** 걸린 싸움에 응한다. 둘 다 접속해 있고, 답하는 사람이 받은 사람이고, 시간이 지나지 않았고, 둘 다 다른 싸움이 없어야 한다. */
+    private static Result accept(ServerPlayer player, UUID other, Rivalry rivalry) {
+        MinecraftServer server = player.server;
+        WorldData data = WorldData.get(server);
+        UUID me = player.getUUID();
+        Rivalry.Call call = rivalry == null ? null : rivalry.call;
+        if (rivalry == null || rivalry.state != Rivalry.State.WAR || call == null || !call.caller().equals(other)
+                || server.overworld().getGameTime() >= call.until() || rivalry.battleOf(me) != null) {
+            return Result.fail("not_now");
+        }
+        if (Realm.online(server, other) == null) {
+            return Result.fail("away");
+        }
+        if (Battles.busy(data, me) || Battles.busy(data, other)) {
+            return Result.fail("battle_busy");
+        }
+        Battles.beginRival(server, rivalry, player);
+        data.setDirty();
+        return Result.ok("rally_accepted");
+    }
+
+    /** /dynasty battle home: 응하러 옮겨졌던 사람이 있던 곳으로 돌아간다. 한 번 쓰면 지운다. 싸움 중이면 쓸 수 없다. */
+    public static Result home(ServerPlayer player) {
+        MinecraftServer server = player.server;
+        WorldData data = WorldData.get(server);
+        for (Rivalry rivalry : data.rivalries) {
+            if (rivalry.home == null || !rivalry.home.player().equals(player.getUUID())) {
+                continue;
+            }
+            if (fightOf(data, player.getUUID()) != null) {
+                return Result.fail("battle_busy");
+            }
+            ServerLevel level = Downing.level(server, rivalry.home.dimension());
+            if (level == null) {
+                return Result.fail("not_now");
+            }
+            Rivalry.Home home = rivalry.home;
+            rivalry.home = null;
+            data.setDirty();
+            player.teleportTo(level, home.x() + 0.5, home.y(), home.z() + 0.5, player.getYRot(), player.getXRot());
+            return Result.ok("battle_home_back");
+        }
+        return Result.fail("not_now");
+    }
+
     // ---- 끝 ----
 
     private static void rest(MinecraftServer server, Rivalry rivalry, int days) {
+        // 전투가 있으면 치우고 병사를 돌려보내며, 있던 곳으로 돌아가는 글을 준다
+        if (rivalry.attackerBattle != null || rivalry.defenderBattle != null) {
+            Battles.dropRival(server, rivalry);
+            homeLink(server, rivalry);
+        }
+        rivalry.call = null;
         rivalry.state = Rivalry.State.TRUCE;
         rivalry.peace = null;
         rivalry.until = Stories.day(server) + days;
