@@ -2,9 +2,12 @@ package com.neighborsbear.colonydynasty.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.neighborsbear.colonydynasty.core.Battle;
+import com.neighborsbear.colonydynasty.core.Engine;
 import com.neighborsbear.colonydynasty.core.Picking;
+import com.neighborsbear.colonydynasty.core.Site;
 import com.neighborsbear.colonydynasty.core.View;
 import com.neighborsbear.colonydynasty.platform.BaseScreen;
+import com.neighborsbear.colonydynasty.world.Sieges;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -27,8 +30,11 @@ import net.minecraft.world.phys.Vec3;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -66,6 +72,12 @@ public final class CommandScreen extends BaseScreen {
     private static final int BOSS = 0xFFFF5050;
     private static final int INK = 0xFFEEEEEE;
     private static final int SOFT = 0xFFB8B8B8;
+    /** 배치가 안 될 때의 빨강, 예약 상자의 옅은 선. */
+    private static final int BAD = 0xFFE05A5A;
+    private static final int FAINT = 0x88FFFFFF;
+    /** 아래 줄의 단추 순서. 위는 병사 명령, 아래는 공성 무기 줄이다. */
+    private static final String[] MAIN = {"attack", "defend", "escort", "retreat", "siege"};
+    private static final String[] WEAPON = {"ram", "catapult", "tower", "ladder", "back"};
 
     /** 서버가 보낸 병사 한 명. entity가 -1이면 몸이 없다. */
     private record Man(int entity, long squad, String name, String role, int percent, String state, String order) {
@@ -77,6 +89,10 @@ public final class CommandScreen extends BaseScreen {
 
     /** 분대 한 줄. */
     private record Band(long id, String name, int color) {
+    }
+
+    /** 서버가 보낸 공성 무기 한 대. entity가 -1이면 몸이 없다. */
+    private record Machine(int id, Engine kind, String state, int percent, int[] spot, int facing, boolean foe, int entity, int pushers) {
     }
 
     private final Level level;
@@ -110,6 +126,28 @@ public final class CommandScreen extends BaseScreen {
     private Component tip = Component.empty();
     private int bottom;
     private int left;
+    /** 공성 무기 목록, 가진 통나무와 끈과 철괴, 전투 중심. */
+    private final List<Machine> machines = new ArrayList<>();
+    private int[] stock = {0, 0, 0};
+    private int battleX;
+    private int battleZ;
+    /** 고른 공성 무기의 번호. 병사를 고르면 null이다. */
+    private Integer chosenEngine;
+    /** 공성 줄을 펼쳤는지, 배치 중인 무기와 방향. */
+    private boolean siegeRow;
+    private Engine placing;
+    private int placeFacing;
+    /** 배치 판정: 마지막으로 본 자리와 종류, 판정한 클라이언트 틱, 결과와 까닭. */
+    private int[] placeChecked;
+    private Engine placeChecksKind;
+    private int placeTick = -100;
+    private Site.Reason placeReason = Site.Reason.OK;
+    private boolean placeAfford = true;
+    private Component placeWhy = Component.empty();
+    private int clientTicks;
+    /** 단추와 단추마다 마지막으로 건 설명 글. 같은 글이면 다시 걸지 않는다. */
+    private final Map<String, Button> buttons = new HashMap<>();
+    private final Map<String, String> tips = new HashMap<>();
 
     public CommandScreen(CompoundTag tag) {
         super(Component.translatable("gui.colonydynasty.command.title"));
@@ -155,6 +193,31 @@ public final class CommandScreen extends BaseScreen {
             }
         }
         chosen.retainAll(alive);
+        // 공성 무기와 가진 재료, 전투 중심
+        machines.clear();
+        ListTag machineRows = tag.getList("engines", net.minecraft.nbt.Tag.TAG_COMPOUND);
+        for (int i = 0; i < machineRows.size(); i++) {
+            CompoundTag row = machineRows.getCompound(i);
+            Engine kind = Engine.byKey(row.getString("kind"));
+            String state = row.getString("state");
+            // 부서진 것과 끝난 것은 보이지 않는다
+            if (kind == null || state.equals("DONE") || state.equals("LOST")) {
+                continue;
+            }
+            machines.add(new Machine(row.getInt("id"), kind, state, row.getInt("percent"), row.getIntArray("spot"), row.getInt("facing"),
+                    row.getBoolean("foe"), row.getInt("entity"), row.getInt("pushers")));
+        }
+        stock = tag.getIntArray("stock");
+        if (stock.length < 3) {
+            stock = new int[]{0, 0, 0};
+        }
+        battleX = tag.getInt("x");
+        battleZ = tag.getInt("z");
+        // 사라진 무기는 고른 것에서 뺀다
+        if (chosenEngine != null && selectedMachine() == null) {
+            chosenEngine = null;
+        }
+        refresh();
     }
 
     @Override
@@ -164,20 +227,33 @@ public final class CommandScreen extends BaseScreen {
             camera = new CommandCamera(minecraft, minecraft.player);
         }
         bottom = height - 22;
-        left = (width - (4 * BUTTON + 3 * GAP)) / 2;
+        // 단추 다섯이 겹치지 않도록 너비를 화면에 맞춘다
+        int bw = Math.min(BUTTON, (width - 8 - 4 * GAP) / 5);
+        left = (width - (5 * bw + 4 * GAP)) / 2;
+        buttons.clear();
+        tips.clear();
         int x = left;
-        addRenderableWidget(button("attack", x, bottom, "gui.colonydynasty.command.attack.tip"));
-        x += BUTTON + GAP;
-        addRenderableWidget(button("defend", x, bottom, "gui.colonydynasty.command.defend.tip"));
-        x += BUTTON + GAP;
-        addRenderableWidget(button("escort", x, bottom, "gui.colonydynasty.command.escort.tip"));
-        x += BUTTON + GAP;
-        addRenderableWidget(button("retreat", x, bottom, "gui.colonydynasty.command.retreat.tip"));
+        for (String key : MAIN) {
+            button(key, x, bottom, bw, "gui.colonydynasty.command." + key + ".tip");
+            x += bw + GAP;
+        }
+        x = left;
+        for (String key : WEAPON) {
+            button(key, x, bottom, bw, key.equals("back") ? "gui.colonydynasty.command.back.tip" : null);
+            x += bw + GAP;
+        }
+        refresh();
     }
 
-    private Button button(String key, int x, int y, String tipKey) {
-        return Button.builder(Component.translatable("gui.colonydynasty.command." + key), clicked -> press(key))
-                .bounds(x, y, BUTTON, 18).tooltip(Tooltip.create(Component.translatable(tipKey))).build();
+    /** 단추 하나를 만들어 둔다. 무기 단추의 설명은 refresh가 채운다. */
+    private void button(String key, int x, int y, int bw, String tipKey) {
+        Button.Builder builder = Button.builder(Component.translatable("gui.colonydynasty.command." + key), clicked -> press(key)).bounds(x, y, bw, 18);
+        if (tipKey != null) {
+            builder.tooltip(Tooltip.create(Component.translatable(tipKey)));
+        }
+        Button b = builder.build();
+        buttons.put(key, b);
+        addRenderableWidget(b);
     }
 
     /** 아래 줄의 단추. 고른 병사가 없으면 전체 명령이다. 후퇴는 전체일 때 두 번 눌러야 한다. */
@@ -197,18 +273,33 @@ public final class CommandScreen extends BaseScreen {
                     say("gui.colonydynasty.command.retreat.confirm");
                 }
             }
+            case "siege" -> {
+                siegeRow = true;
+                refresh();
+            }
+            case "back" -> {
+                siegeRow = false;
+                placing = null;
+                refresh();
+            }
+            case "ram", "catapult", "tower", "ladder" -> startPlacing(Engine.byKey(key));
             default -> {
             }
         }
     }
 
     private void say(String key) {
-        tip = Component.translatable(key);
+        say(Component.translatable(key));
+    }
+
+    private void say(Component text) {
+        tip = text;
         tipUntil = System.currentTimeMillis() + 2500;
     }
 
     @Override
     public void tick() {
+        clientTicks++;
         Player self = minecraft.player;
         if (self == null || minecraft.level != level) {
             onClose();
@@ -253,6 +344,7 @@ public final class CommandScreen extends BaseScreen {
             }
             bar(graphics, body, partial, man.percent());
         }
+        drawMachines(graphics, partial);
         Player self = minecraft.player;
         if (self != null) {
             ring(graphics, self, partial, SELF, 0.7, 2);
@@ -267,6 +359,7 @@ public final class CommandScreen extends BaseScreen {
                 graphics.fill(x, y - 4, x + 1, y + 5, WHITE);
             }
         }
+        drawPlacing(graphics);
         if (dragging) {
             int x0 = (int) Math.min(pressX, mouseX);
             int y0 = (int) Math.min(pressY, mouseY);
@@ -322,8 +415,12 @@ public final class CommandScreen extends BaseScreen {
             graphics.drawString(f, health, width - 4 - f.width(health), 14, INK, true);
         }
         // 단추 바로 위 한 줄: 알림이 있으면 알림, 없으면 조작 설명. 그 위는 채팅 자리다
+        // 알림 > 고른 무기의 조작 > 배치 중이면 배치 조작 > 평소 조작 설명 순서
         boolean telling = System.currentTimeMillis() < tipUntil;
-        String line = f.plainSubstrByWidth((telling ? tip : Component.translatable("gui.colonydynasty.command.hint")).getString(), width - 8);
+        Machine picked = selectedMachine();
+        String text = telling ? tip.getString() : picked != null ? machineLine(picked)
+                : Component.translatable(placing != null ? "gui.colonydynasty.command.place_hint" : "gui.colonydynasty.command.hint").getString();
+        String line = f.plainSubstrByWidth(text, width - 8);
         graphics.fill(0, bottom - 13, width, bottom - 2, 0x66000000);
         graphics.drawString(f, line, (width - f.width(line)) / 2, bottom - 11, telling ? INK : SOFT, true);
     }
@@ -339,6 +436,17 @@ public final class CommandScreen extends BaseScreen {
             // 단추와 글 위의 클릭은 세계로 새지 않는다
             super.mouseClicked(mx, my, button);
             return true;
+        }
+        // 배치 중: 왼쪽은 예약, 오른쪽은 배치만 그만둔다. 화면은 닫지 않는다
+        if (placing != null) {
+            if (button == 0) {
+                place(mx, my);
+                return true;
+            }
+            if (button == 1) {
+                placing = null;
+                return true;
+            }
         }
         if (button == 0) {
             pressed = true;
@@ -374,6 +482,9 @@ public final class CommandScreen extends BaseScreen {
                 dragging = false;
                 Set<Long> hit = Picking.inBox(cells(), (int) pressX, (int) pressY, (int) mx, (int) my);
                 chosen = new HashSet<>(Picking.apply(chosen, hit, mode));
+                if (!hit.isEmpty()) {
+                    chosenEngine = null;
+                }
             } else {
                 click(mx, my, mode);
             }
@@ -386,11 +497,21 @@ public final class CommandScreen extends BaseScreen {
     private void click(double mx, double my, Picking.Mode mode) {
         Man man = manAt(mx, my);
         if (man == null) {
+            // 병사가 없으면 우리 공성 무기를 고른다. 병사는 풀린다
+            Machine machine = machineAt(mx, my);
+            if (machine != null) {
+                chosenEngine = machine.id();
+                chosen = new HashSet<>();
+                return;
+            }
             if (mode == Picking.Mode.REPLACE) {
                 chosen = new HashSet<>();
+                chosenEngine = null;
             }
             return;
         }
+        // 병사가 겹쳐 있으면 병사가 먼저다. 병사를 고르면 공성 무기는 풀린다
+        chosenEngine = null;
         long id = man.entity();
         long now = System.currentTimeMillis();
         Set<Long> hit = new HashSet<>();
@@ -411,6 +532,10 @@ public final class CommandScreen extends BaseScreen {
 
     /** 오른쪽 누름: 땅이면 이동, 적이면 공격, 우리 몸이면 호위. 고른 병사가 없으면 땅에서만 아무것도 하지 않는다. */
     private void order(double mx, double my) {
+        if (selectedMachine() != null) {
+            orderMachine(mx, my);
+            return;
+        }
         Foe foe = foeAt(mx, my);
         if (foe != null) {
             send(Battle.Order.ATTACK, null, foe.entity());
@@ -491,6 +616,7 @@ public final class CommandScreen extends BaseScreen {
     }
 
     private void selectBand(long id, boolean add, boolean remove) {
+        chosenEngine = null;
         Set<Long> hit = new HashSet<>();
         for (Man man : men) {
             if (man.squad() == id && man.entity() >= 0) {
@@ -507,12 +633,30 @@ public final class CommandScreen extends BaseScreen {
             onClose();
             return true;
         }
+        // 배치 중: ESC는 배치만 그만두고, R은 45도 돌린다
+        if (placing != null) {
+            if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+                placing = null;
+                return true;
+            }
+            if (keyCode == GLFW.GLFW_KEY_R) {
+                turn(1);
+                return true;
+            }
+        }
+        // 고른 공성 무기를 거둔다
+        if (keyCode == GLFW.GLFW_KEY_DELETE && chosenEngine != null) {
+            ClientViews.engineCancel(chosenEngine);
+            chosenEngine = null;
+            return true;
+        }
         if (keyCode == GLFW.GLFW_KEY_SPACE && camera != null) {
             camera.toBody();
             return true;
         }
         if (keyCode == GLFW.GLFW_KEY_A && Screen.hasControlDown()) {
             chosen = new HashSet<>();
+            chosenEngine = null;
             for (Man man : men) {
                 if (man.entity() >= 0) {
                     chosen.add((long) man.entity());
@@ -557,6 +701,11 @@ public final class CommandScreen extends BaseScreen {
 
     @Override
     public boolean scrolled(double amount) {
+        // 배치 중 Shift와 휠은 돌리기만 하고 카메라는 움직이지 않는다
+        if (placing != null && Screen.hasShiftDown()) {
+            turn(amount > 0 ? 1 : -1);
+            return true;
+        }
         if (camera != null) {
             camera.zoom(amount);
         }
@@ -576,6 +725,334 @@ public final class CommandScreen extends BaseScreen {
     @Override
     public boolean isPauseScreen() {
         return false;
+    }
+
+    // ---- 공성 무기 ----
+
+    /** 모자란 재료 수: 통나무, 끈, 철괴 순. 크리에이티브는 모자람이 없다. */
+    private int[] shortage(Engine kind) {
+        int[] lack = new int[3];
+        Player self = Minecraft.getInstance().player;
+        if (self == null || self.isCreative()) {
+            return lack;
+        }
+        lack[0] = Math.max(0, kind.logs - stock[0]);
+        lack[1] = Math.max(0, kind.string - stock[1]);
+        lack[2] = Math.max(0, kind.iron - stock[2]);
+        return lack;
+    }
+
+    private boolean affordable(Engine kind) {
+        for (int n : shortage(kind)) {
+            if (n > 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** 재료 수를 글로 적는다. 0인 것은 뺀다. */
+    private static String parts(int logs, int string, int iron) {
+        List<String> out = new ArrayList<>();
+        if (logs > 0) {
+            out.add(Component.translatable("gui.colonydynasty.command.engine.part.logs", logs).getString());
+        }
+        if (string > 0) {
+            out.add(Component.translatable("gui.colonydynasty.command.engine.part.string", string).getString());
+        }
+        if (iron > 0) {
+            out.add(Component.translatable("gui.colonydynasty.command.engine.part.iron", iron).getString());
+        }
+        return String.join(", ", out);
+    }
+
+    /** 단추 줄을 맞춘다: 공성 줄을 펼칠지, 무기 단추의 켜짐과 설명. 단추는 새로 만들지 않고, 설명은 바뀔 때만 다시 건다. */
+    private void refresh() {
+        if (buttons.isEmpty()) {
+            return;
+        }
+        for (String key : MAIN) {
+            buttons.get(key).visible = !siegeRow;
+        }
+        for (String key : WEAPON) {
+            buttons.get(key).visible = siegeRow;
+        }
+        for (Engine kind : Engine.values()) {
+            Button b = buttons.get(kind.key());
+            int[] lack = shortage(kind);
+            b.active = affordable(kind);
+            String text = Component.translatable("gui.colonydynasty.command.engine.tip",
+                    Component.translatable("gui.colonydynasty.command.engine.cost", parts(kind.logs, kind.string, kind.iron)).getString(),
+                    kind.pushers,
+                    Component.translatable("gui.colonydynasty.command." + kind.key() + ".what").getString()).getString();
+            if (!b.active) {
+                text += "\n" + Component.translatable("gui.colonydynasty.command.engine.short", parts(lack[0], lack[1], lack[2])).getString();
+            }
+            setTip(b, kind.key(), text);
+        }
+    }
+
+    private void setTip(Button b, String key, String text) {
+        if (!text.equals(tips.get(key))) {
+            tips.put(key, text);
+            b.setTooltip(Tooltip.create(Component.literal(text)));
+        }
+    }
+
+    /** 배치를 시작한다. 처음 방향은 카메라가 보는 쪽에 가장 가까운 것이다. */
+    private void startPlacing(Engine kind) {
+        if (kind == null || !affordable(kind)) {
+            return;
+        }
+        placing = kind;
+        placeFacing = facingToward();
+        placeChecked = null;
+    }
+
+    /** 카메라가 보는 쪽에 가장 가까운 여덟 방향. 0은 +Z이고 앞은 (-sin(45f), cos(45f))다. */
+    private int facingToward() {
+        if (camera == null) {
+            return 0;
+        }
+        return Math.floorMod((int) Math.round(camera.marker().getYRot() / 45.0), 8);
+    }
+
+    private void turn(int step) {
+        if (placing != null) {
+            placeFacing = Math.floorMod(placeFacing + step, 8);
+        }
+    }
+
+    /** 배치 판정. 자리나 종류가 바뀌었거나, 강제이거나, 10틱이 지났을 때만 다시 한다. */
+    private void judge(int[] spot, boolean force) {
+        if (level == null || placing == null || spot == null) {
+            return;
+        }
+        boolean changed = placeChecked == null || !Arrays.equals(spot, placeChecked) || placeChecksKind != placing;
+        if (!force && !changed && clientTicks - placeTick < 10) {
+            return;
+        }
+        placeChecked = spot.clone();
+        placeChecksKind = placing;
+        placeTick = clientTicks;
+        placeReason = Sieges.check(level, battleX, battleZ, placing, spot[0], spot[1], spot[2]);
+        placeAfford = affordable(placing);
+        if (placeReason != Site.Reason.OK) {
+            placeWhy = Sieges.why(placeReason);
+        } else if (!placeAfford) {
+            placeWhy = Component.translatable("message.colonydynasty.engine_cost");
+        } else {
+            placeWhy = Component.translatable("gui.colonydynasty.command.place_ok");
+        }
+    }
+
+    /** 배치 중 왼쪽 누름: 설 수 있으면 예약한다. Shift를 누르고 있으면 배치를 이어간다. */
+    private void place(double mx, double my) {
+        int[] spot = ground(mx, my);
+        if (spot == null) {
+            say("gui.colonydynasty.command.place_none");
+            return;
+        }
+        judge(spot, true);
+        if (placeReason != Site.Reason.OK || !placeAfford) {
+            say(placeWhy);
+            return;
+        }
+        ClientViews.enginePlace(placing, spot, placeFacing);
+        if (!Screen.hasShiftDown()) {
+            placing = null;
+        }
+    }
+
+    /** 고른 공성 무기. 사라졌으면 null이다. */
+    private Machine selectedMachine() {
+        if (chosenEngine == null) {
+            return null;
+        }
+        for (Machine m : machines) {
+            if (m.id() == chosenEngine) {
+                return m;
+            }
+        }
+        return null;
+    }
+
+    /** 우리 공성 무기의 몸이나 보이는 예약 상자 위에 있는 무기. 병사는 따로 본다. */
+    private Machine machineAt(double mx, double my) {
+        for (Machine m : machines) {
+            if (m.foe()) {
+                continue;
+            }
+            Entity body = body(m.entity());
+            if (body != null && hit(body, mx, my)) {
+                return m;
+            }
+            if (boxShown(m, body) && boxHit(m, mx, my)) {
+                return m;
+            }
+        }
+        return null;
+    }
+
+    /** 예약 상자를 그리는가: 아직 기다리는 중이거나 몸이 아직 자리에 닿지 않았으면 그린다. 적의 무기는 그리지 않는다. */
+    private boolean boxShown(Machine m, Entity body) {
+        if (m.foe()) {
+            return false;
+        }
+        if (m.state().equals("WAITING") || body == null) {
+            return true;
+        }
+        return Math.hypot(body.getX() - (m.spot()[0] + 0.5), body.getZ() - (m.spot()[2] + 0.5)) > 0.5;
+    }
+
+    /** 예약 상자의 화면 네모 안에 점이 있는가. 꼭짓점이 카메라 뒤에 있으면 없다고 본다. */
+    private boolean boxHit(Machine m, double mx, double my) {
+        if (view == null) {
+            return false;
+        }
+        double[][] c = corners(m.spot()[0] + 0.5, m.spot()[1], m.spot()[2] + 0.5, m.kind().width, m.kind().height);
+        double x0 = Double.MAX_VALUE;
+        double y0 = Double.MAX_VALUE;
+        double x1 = -Double.MAX_VALUE;
+        double y1 = -Double.MAX_VALUE;
+        for (double[] p : c) {
+            if (p == null) {
+                return false;
+            }
+            x0 = Math.min(x0, p[0]);
+            y0 = Math.min(y0, p[1]);
+            x1 = Math.max(x1, p[0]);
+            y1 = Math.max(y1, p[1]);
+        }
+        return mx >= x0 - SLOP && mx < x1 + SLOP && my >= y0 - SLOP && my < y1 + SLOP;
+    }
+
+    /** 고른 공성 무기에 오른쪽 누름. 투석기는 적이나 땅을 목표로 하고, Shift를 누르면 옮긴다. 다른 무기는 땅으로 옮긴다. */
+    private void orderMachine(double mx, double my) {
+        Machine m = selectedMachine();
+        if (m == null) {
+            return;
+        }
+        if (m.kind() == Engine.CATAPULT) {
+            Foe foe = foeAt(mx, my);
+            if (foe != null) {
+                ClientViews.engineAim(m.id(), null, foe.entity());
+                return;
+            }
+        }
+        if (m.kind() == Engine.CATAPULT && !Screen.hasShiftDown()) {
+            int[] spot = ground(mx, my);
+            if (spot != null) {
+                marks.add(new double[]{spot[0] + 0.5, spot[1], spot[2] + 0.5, System.currentTimeMillis()});
+                ClientViews.engineAim(m.id(), spot, -1);
+            }
+            return;
+        }
+        int[] spot = ground(mx, my);
+        if (spot != null) {
+            marks.add(new double[]{spot[0] + 0.5, spot[1], spot[2] + 0.5, System.currentTimeMillis()});
+            ClientViews.engineMove(m.id(), spot, m.facing());
+        }
+    }
+
+    /** 고른 공성 무기의 한 줄: 이름, 상태, 내구도, 미는 수, 할 수 있는 조작. */
+    private String machineLine(Machine m) {
+        String name = Component.translatable("gui.colonydynasty.command." + m.kind().key()).getString();
+        String status = Component.translatable(m.state().equals("WAITING") ? "gui.colonydynasty.command.engine.waiting" : "gui.colonydynasty.command.engine.out").getString();
+        String aim = m.kind() == Engine.CATAPULT ? "gui.colonydynasty.command.engine.op.aim" : "gui.colonydynasty.command.engine.op.move";
+        String ops = Component.translatable("gui.colonydynasty.command.engine.op.cancel").getString() + ", " + Component.translatable(aim).getString();
+        return Component.translatable("gui.colonydynasty.command.engine.info", name, status, m.percent(), m.pushers(), m.kind().pushers, ops).getString();
+    }
+
+    /** 공성 무기 그림. 나와 있으면 고리와 내구도 막대(적은 붉게), 예약된 자리는 옅은 상자. 고른 것은 흰색이다. */
+    private void drawMachines(GuiGraphics graphics, float partial) {
+        for (Machine m : machines) {
+            Entity body = body(m.entity());
+            boolean picked = chosenEngine != null && chosenEngine == m.id();
+            if (boxShown(m, body)) {
+                int color = picked ? WHITE : FAINT;
+                box(graphics, m.spot()[0] + 0.5, m.spot()[1], m.spot()[2] + 0.5, m.kind().width, m.kind().height, color, 1);
+                frontLine(graphics, m.spot()[0] + 0.5, m.spot()[1], m.spot()[2] + 0.5, m.kind().width, m.facing(), color, 1);
+            }
+            if (body != null) {
+                ring(graphics, body, partial, picked ? WHITE : m.foe() ? FOE : SELF, Math.max(0.6, m.kind().width / 2 + 0.3), picked ? 2 : 1);
+                bar(graphics, body, partial, m.percent());
+            }
+        }
+    }
+
+    /** 배치 중: 마우스가 가리키는 땅에 상자와 앞 표시를 그린다. 설 수 있으면 초록, 없으면 빨강과 까닭 한 줄. */
+    private void drawPlacing(GuiGraphics graphics) {
+        if (placing == null || view == null || inPanel(mouseX, mouseY)) {
+            return;
+        }
+        int[] spot = ground(mouseX, mouseY);
+        if (spot == null) {
+            graphics.drawString(font, Component.translatable("gui.colonydynasty.command.place_none").getString(), mouseX + 12, mouseY + 8, SOFT, true);
+            return;
+        }
+        judge(spot, false);
+        boolean ok = placeReason == Site.Reason.OK && placeAfford;
+        int color = ok ? SELF : BAD;
+        box(graphics, spot[0] + 0.5, spot[1], spot[2] + 0.5, placing.width, placing.height, color, 2);
+        frontLine(graphics, spot[0] + 0.5, spot[1], spot[2] + 0.5, placing.width, placeFacing, color, 2);
+        graphics.drawString(font, placeWhy.getString(), mouseX + 12, mouseY + 8, color, true);
+    }
+
+    /** 상자의 여덟 꼭짓점을 화면에 비춘다. 밑면은 y, 높이는 h, 가로세로는 w다. 카메라 뒤는 null이다. */
+    private double[][] corners(double x, double y, double z, double w, double h) {
+        double half = w / 2;
+        double[][] out = new double[8][];
+        for (int i = 0; i < 8; i++) {
+            out[i] = view.project(x + ((i & 1) == 0 ? -half : half), y + ((i & 4) == 0 ? 0 : h), z + ((i & 2) == 0 ? -half : half));
+        }
+        return out;
+    }
+
+    /** 상자의 모서리 열두 개를 선으로 그린다. 모서리는 꼭짓점 둘이 한 축만 다를 때다. */
+    private void box(GuiGraphics graphics, double x, double y, double z, double w, double h, int color, int size) {
+        if (view == null) {
+            return;
+        }
+        double[][] c = corners(x, y, z, w, h);
+        for (int i = 0; i < 8; i++) {
+            for (int j = i + 1; j < 8; j++) {
+                if (Integer.bitCount(i ^ j) == 1) {
+                    line(graphics, c[i], c[j], color, size);
+                }
+            }
+        }
+    }
+
+    /** 앞을 가리키는 선: 중심에서 앞 가장자리를 조금 넘어간다. 방향은 0이 +Z다. */
+    private void frontLine(GuiGraphics graphics, double x, double y, double z, double w, int facing, int color, int size) {
+        if (view == null) {
+            return;
+        }
+        double a = Math.toRadians(45.0 * facing);
+        double reach = w / 2 + 0.6;
+        line(graphics, view.project(x, y + 0.05, z), view.project(x - Math.sin(a) * reach, y + 0.05, z + Math.cos(a) * reach), color, size);
+    }
+
+    /** 두 화면 점을 잇는 선. 한 점이라도 카메라 뒤면 그리지 않는다. 비스듬해도 끊기지 않도록 한 칸씩 찍는다. */
+    private void line(GuiGraphics graphics, double[] a, double[] b, int color, int size) {
+        if (a == null || b == null) {
+            return;
+        }
+        double dx = b[0] - a[0];
+        double dy = b[1] - a[1];
+        int steps = (int) Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)));
+        // 카메라 가까이에서 튀는 점은 그리지 않는다
+        if (steps > 4000) {
+            return;
+        }
+        int n = Math.max(1, steps);
+        for (int i = 0; i <= n; i++) {
+            double t = i / (double) n;
+            int px = (int) Math.round(a[0] + dx * t);
+            int py = (int) Math.round(a[1] + dy * t);
+            graphics.fill(px, py, px + size, py + size, color);
+        }
     }
 
     // ---- 그림과 찾기 ----

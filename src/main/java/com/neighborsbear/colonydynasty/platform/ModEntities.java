@@ -4,8 +4,11 @@ import com.neighborsbear.colonydynasty.ColonyDynasty;
 import com.neighborsbear.colonydynasty.world.Hurl;
 import com.neighborsbear.colonydynasty.world.PackLlama;
 import com.neighborsbear.colonydynasty.world.Soldier;
+import com.neighborsbear.colonydynasty.world.SiegeEngine;
+import com.neighborsbear.colonydynasty.world.SiegeStone;
 import com.neighborsbear.colonydynasty.world.ThroneSeat;
 import com.neighborsbear.colonydynasty.world.Trooper;
+import com.neighborsbear.colonydynasty.core.Engine;
 import com.neighborsbear.colonydynasty.world.Townsman;
 import com.neighborsbear.colonydynasty.world.TradeShip;
 import net.minecraft.world.entity.EntityType;
@@ -41,6 +44,20 @@ public final class ModEntities {
     /** 바다를 건너는 배. */
     public static final RegistryObject<EntityType<TradeShip>> TRADE_SHIP = ENTITIES.register("trade_ship",
             () -> EntityType.Builder.<TradeShip>of(TradeShip::new, MobCategory.MISC).sized(1.375F, 0.5625F).noSave().clientTrackingRange(8).build("trade_ship"));
+
+    /** 공성 무기 넷. 저장하지 않는다. 크기는 Engine이 정한다. */
+    public static final RegistryObject<EntityType<SiegeEngine>> SIEGE_RAM = siege("siege_ram", Engine.RAM);
+    public static final RegistryObject<EntityType<SiegeEngine>> SIEGE_CATAPULT = siege("siege_catapult", Engine.CATAPULT);
+    public static final RegistryObject<EntityType<SiegeEngine>> SIEGE_TOWER = siege("siege_tower", Engine.TOWER);
+    public static final RegistryObject<EntityType<SiegeEngine>> SIEGE_LADDER = siege("siege_ladder", Engine.LADDER);
+    /** 투석기가 던지는 돌. */
+    public static final RegistryObject<EntityType<SiegeStone>> SIEGE_STONE = ENTITIES.register("siege_stone",
+            () -> EntityType.Builder.<SiegeStone>of(SiegeStone::new, MobCategory.MISC).sized(0.5F, 0.5F).noSave().clientTrackingRange(10).updateInterval(5).build("siege_stone"));
+
+    private static RegistryObject<EntityType<SiegeEngine>> siege(String name, Engine kind) {
+        return ENTITIES.register(name, () -> EntityType.Builder.<SiegeEngine>of(SiegeEngine::new, MobCategory.MISC)
+                .sized((float) kind.width, (float) kind.height).noSave().clientTrackingRange(10).updateInterval(1).build(name));
+    }
 
     /** 옥좌에 앉는 자리. */
     public static final RegistryObject<EntityType<ThroneSeat>> THRONE_SEAT = ENTITIES.register("throne_seat",

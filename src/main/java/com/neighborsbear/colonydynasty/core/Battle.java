@@ -130,6 +130,55 @@ public final class Battle {
         }
     }
 
+    /** 예약한 공성 무기 하나. 몸은 들고 있지 않는다. 저장한다. */
+    public static final class Siege {
+        /** WAITING은 자리를 기다림, OUT은 전장에 나와 있음, DONE은 끝까지 쓰임(거둔 것 포함), LOST는 부서짐. */
+        public enum State {
+            WAITING, OUT, DONE, LOST;
+
+            public static State byKey(String key) {
+                for (State state : values()) {
+                    if (state.name().equalsIgnoreCase(key)) {
+                        return state;
+                    }
+                }
+                return WAITING;
+            }
+        }
+
+        public final int id;
+        public final Engine kind;
+        /** 자리(x, y, z). */
+        public final int[] spot;
+        /** 방향 8방(0~7). 0은 +Z 쪽이다. */
+        public int facing;
+        /** 적의 무기인지. 싸움이 시작되면 스스로 나오고, 플레이어가 거두거나 돌려받지 못한다. */
+        public final boolean foe;
+        public State state = State.WAITING;
+        /** 남은 내구도. */
+        public int health;
+        /** 투석기의 목표 땅(x, y, z). 정하지 않았으면 null. */
+        public int[] aim;
+        /** 투석기로 찍은 적. 저장하지 않는다. */
+        public java.util.UUID mark;
+
+        public Siege(int id, Engine kind, int[] spot, int facing, boolean foe) {
+            this.id = id;
+            this.kind = kind;
+            this.spot = spot.clone();
+            this.facing = facing;
+            this.foe = foe;
+            this.health = kind.durability;
+        }
+    }
+
+    /** 예약한 공성 무기 목록. 저장한다. */
+    public final List<Siege> engines = new ArrayList<>();
+    /** 적의 무기가 오는 쪽(라디안). 방어전에서만 쓴다. */
+    public double foeAngle;
+    /** 다음 공성 무기의 번호. */
+    public int nextEngine = 1;
+
     public final Kind kind;
     public final String dimension;
     public final int x;
@@ -343,5 +392,11 @@ public final class Battle {
         }
         reserve += out;
         out = 0;
+        // 나와 있던 공성 무기는 다시 나올 수 있게 기다림으로 돌린다. 값은 다시 내지 않는다
+        for (Siege siege : engines) {
+            if (siege.state == Siege.State.OUT) {
+                siege.state = Siege.State.WAITING;
+            }
+        }
     }
 }

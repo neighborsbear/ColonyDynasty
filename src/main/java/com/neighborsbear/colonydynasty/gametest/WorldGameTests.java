@@ -1,5 +1,6 @@
 package com.neighborsbear.colonydynasty.gametest;
 
+import net.minecraft.world.level.entity.EntityTypeTest;
 import com.neighborsbear.colonydynasty.world.Jail;
 import com.neighborsbear.colonydynasty.world.Negotiations;
 import com.neighborsbear.colonydynasty.core.Peace;
@@ -61,6 +62,10 @@ import net.minecraft.nbt.StringTag;
 import com.neighborsbear.colonydynasty.core.Squad;
 import com.neighborsbear.colonydynasty.world.Trooper;
 import com.neighborsbear.colonydynasty.world.Commands;
+import com.neighborsbear.colonydynasty.world.Sieges;
+import com.neighborsbear.colonydynasty.world.SiegeEngine;
+import com.neighborsbear.colonydynasty.core.Engine;
+import net.minecraft.world.level.GameRules;
 import net.minecraft.world.phys.Vec3;
 import com.minecolonies.core.colony.jobs.JobHealer;
 import com.minecolonies.core.colony.jobs.guard.JobRanger;
@@ -3035,5 +3040,305 @@ public class WorldGameTests {
         s.check(saved.vassal && saved.tributary && saved.loyalty == 77 && other.equals(saved.former), "The land fields were not saved");
         s.check(back.homage && back.homageDay == 123, "The homage was not saved");
         done(s);
+    }
+
+    // ---- 공성 무기 ----
+
+    /** 평평한 바닥을 만든다. 발 밑 돌, 그 위는 비운다. 자리를 세우는 시험이 쓴다. */
+    private static BlockPos siegeFloor(Scene s, int dx) {
+        BlockPos at = s.player().blockPosition().offset(dx, 0, 0);
+        for (int x = -3; x <= 3; x++) {
+            for (int z = -3; z <= 3; z++) {
+                BlockPos p = at.offset(x, 0, z);
+                s.level().setBlock(p.below(), Blocks.STONE.defaultBlockState(), 3);
+                s.level().setBlock(p, Blocks.AIR.defaultBlockState(), 3);
+                s.level().setBlock(p.above(), Blocks.AIR.defaultBlockState(), 3);
+            }
+        }
+        return at;
+    }
+
+    private static void siegeGoods(ServerPlayer player, int logs, int string, int iron) {
+        player.getInventory().add(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.OAK_LOG, logs));
+        player.getInventory().add(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STRING, string));
+        player.getInventory().add(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.IRON_INGOT, iron));
+    }
+
+    private static CompoundTag siegeOrder(String type, Object... pairs) {
+        CompoundTag tag = new CompoundTag();
+        tag.putString("type", type);
+        for (int i = 0; i < pairs.length; i += 2) {
+            String key = (String) pairs[i];
+            Object value = pairs[i + 1];
+            if (value instanceof String v) {
+                tag.putString(key, v);
+            } else if (value instanceof int[] v) {
+                tag.putIntArray(key, v);
+            } else {
+                tag.putInt(key, (Integer) value);
+            }
+        }
+        return tag;
+    }
+
+    /** 예약하면 값을 내고, 거두면 대기 중인 것은 값을 다 돌려받는다. 두 번 돌려주지 않는다. */
+    @GameTest(template = EMPTY, batch = "worldSiegeReserve", timeoutTicks = 200)
+    public static void siegeReserveChargesThenCancelRefundsOnce(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        UUID me = s.player().getUUID();
+        Land enemy = land(s, 900, Scale.TOWN);
+        s.ok(Wars.declare(s.player(), enemy, false));
+        Battle battle = field(s, enemy.relation(me).war);
+        s.player().getInventory().clearContent();
+        siegeGoods(s.player(), 30, 0, 8);
+        BlockPos spot = siegeFloor(s, 3);
+        Commands.engine(s.player(), siegeOrder("engine_place", "kind", "ram", "spot", new int[]{spot.getX(), spot.getY(), spot.getZ()}, "facing", 0));
+        s.check(battle.engines.size() == 1, "The ram was not reserved");
+        int[] stock = Sieges.stock(s.player());
+        s.check(stock[0] == 6 && stock[2] == 0, "The value was not taken: " + stock[0] + " logs, " + stock[2] + " iron");
+        Commands.engine(s.player(), siegeOrder("engine_cancel", "id", battle.engines.get(0).id));
+        stock = Sieges.stock(s.player());
+        s.check(battle.engines.isEmpty() && stock[0] == 30 && stock[2] == 8, "The cancelled ram was not refunded once");
+        // 같은 것을 또 거두어도 돌려주지 않는다
+        Commands.engine(s.player(), siegeOrder("engine_cancel", "id", 1));
+        s.check(Sieges.stock(s.player())[0] == 30, "The refund was paid twice");
+        done(s);
+        helper.succeed();
+    }
+
+    /** 저장하고 읽으면 예약이 그대로 있고, 나와 있던 무기는 다시 기다린다. */
+    @GameTest(template = EMPTY, batch = "worldSiegeSave", timeoutTicks = 200)
+    public static void siegeSaveKeepsReservationsAndWaitsAgain(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        UUID me = s.player().getUUID();
+        Land enemy = land(s, 900, Scale.TOWN);
+        s.ok(Wars.declare(s.player(), enemy, false));
+        Battle battle = field(s, enemy.relation(me).war);
+        s.player().getInventory().clearContent();
+        siegeGoods(s.player(), 60, 8, 16);
+        BlockPos spot = siegeFloor(s, 3);
+        Commands.engine(s.player(), siegeOrder("engine_place", "kind", "catapult", "spot", new int[]{spot.getX(), spot.getY(), spot.getZ()}, "facing", 2));
+        Battle.Siege siege = battle.engines.get(0);
+        siege.state = Battle.Siege.State.OUT;
+        siege.health = 40;
+        Battle back = Battles.read(Battles.write(battle));
+        s.check(back.engines.size() == 1, "The reservation was not saved");
+        Battle.Siege saved = back.engines.get(0);
+        s.check(saved.kind == Engine.CATAPULT && saved.health == 40 && saved.facing == 2, "The engine was read wrong");
+        s.check(saved.state == Battle.Siege.State.WAITING, "An out engine did not wait again after reading");
+        done(s);
+        helper.succeed();
+    }
+
+    /** 공성 시험의 싸움. 서버 틱이 거두지 않게 관계에서 떼어 둔다. */
+    private record Siegecraft(Scene s, Land enemy, War war, Battle battle, UUID me) {
+        /** 매 10틱 싸움을 한 걸음 옮긴다. 적이 없는 시험은 이긴 것으로 끝나므로 무기만 움직인다. */
+        void run(GameTestHelper helper, int steps, boolean fighting) {
+            for (int i = 1; i <= steps; i++) {
+                helper.runAfterDelay(i * 10L, () -> {
+                    if (war.battle == battle) {
+                        battle.reserve = 0;
+                        if (battle.troops.isEmpty() || !fighting) {
+                            Sieges.step(s.player(), battle);
+                        } else {
+                            Battles.step(s.player(), enemy, war);
+                        }
+                    }
+                });
+            }
+        }
+
+        SiegeEngine body() {
+            return s.level().getEntities(EntityTypeTest.forClass(SiegeEngine.class), engine -> engine.battle == battle).stream().findFirst().orElse(null);
+        }
+
+        /** 진영을 거치지 않고 그 자리에 세운다. */
+        SiegeEngine stand(Engine kind, BlockPos at, int facing) {
+            Battle.Siege siege = new Battle.Siege(battle.nextEngine++, kind, new int[]{at.getX(), at.getY(), at.getZ()}, facing, false);
+            battle.engines.add(siege);
+            SiegeEngine engine = Sieges.spawn(s.level(), battle, siege, at.getX() + 0.5, at.getZ() + 0.5, me, Vec3.atBottomCenterOf(at));
+            engine.setState(SiegeEngine.READY);
+            return engine;
+        }
+    }
+
+    private static Siegecraft siegecraft(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        UUID me = s.player().getUUID();
+        Land enemy = land(s, 900, Scale.TOWN);
+        s.ok(Wars.declare(s.player(), enemy, false));
+        War war = enemy.relation(me).war;
+        Battle battle = field(s, war);
+        enemy.relation(me).war = null;
+        return new Siegecraft(s, enemy, war, battle, me);
+    }
+
+    /** 파성추는 밀어 줄 병사가 있어야 자리로 가고, 자리에서 벽을 부순다. */
+    @GameTest(template = EMPTY, batch = "worldSiegeRam", timeoutTicks = 900)
+    public static void ramComesWithPushersAndBreaksTheWall(GameTestHelper helper) {
+        Siegecraft c = siegecraft(helper);
+        BlockPos at = c.s.player().blockPosition();
+        SiegeEngine ram = c.stand(Engine.RAM, at.offset(3, 0, -3), 0);
+        ram.setState(SiegeEngine.MOVING);
+        ram.goalZ += 3;
+        BlockPos wall = at.offset(3, 0, 2);
+        c.s.level().setBlock(wall, Blocks.OAK_PLANKS.defaultBlockState(), 3);
+        c.run(helper, 85, false);
+        double start = ram.getZ();
+        helper.runAfterDelay(60, () -> {
+            c.s.check(ram.getZ() == start, "The ram moved with nobody pushing");
+            placed(c.s, c.battle, c.me, Battle.Role.MELEE, at.offset(3, 0, -6));
+        });
+        helper.startSequence().thenIdle(70).thenWaitUntil(() -> helper.assertTrue(c.s.level().getBlockState(wall).isAir(),
+                "The wall stands: ram " + ram.position() + " state " + ram.state() + " crew " + ram.crew.size() + " pushers " + Sieges.pushers(ram))).thenExecute(() -> {
+            done(c.s);
+            Sieges.discardAll(c.s.level().getServer(), c.battle);
+        }).thenSucceed();
+    }
+
+    /** 진영에서 나온 무기는 거두면 절반을 돌려주고 몸도 사라진다. */
+    @GameTest(template = EMPTY, batch = "worldSiegeCamp", timeoutTicks = 200)
+    public static void engineOutIsRefundedByHalf(GameTestHelper helper) {
+        Siegecraft c = siegecraft(helper);
+        c.s.player().getInventory().clearContent();
+        siegeGoods(c.s.player(), 10, 0, 0);
+        BlockPos spot = siegeFloor(c.s, 3);
+        c.s.check(Sieges.place(c.s.player(), c.battle, Engine.LADDER, new int[]{spot.getX(), spot.getY(), spot.getZ()}, 0), "The ladder was not reserved");
+        SiegeEngine ladder = c.stand(Engine.LADDER, spot, 0);
+        c.battle.engines.remove(ladder.siege);
+        ladder.siege = c.battle.engines.get(0);
+        ladder.siege.state = Battle.Siege.State.OUT;
+        c.s.check(Sieges.stock(c.s.player())[0] == 4, "The ladder did not cost six logs");
+        c.s.check(Sieges.cancel(c.s.player(), c.battle, ladder.siege.id), "The ladder was not taken back");
+        c.s.check(Sieges.stock(c.s.player())[0] == 7 && ladder.isRemoved(), "Half was not given back");
+        // 싸움이 끝나면 남은 것은 치우고 절반을 준다
+        c.stand(Engine.LADDER, spot, 0);
+        Sieges.discardAll(c.s.level().getServer(), c.battle);
+        Sieges.end(c.s.player(), c.battle, true);
+        c.s.check(Sieges.stock(c.s.player())[0] == 10 && c.battle.engines.isEmpty() && c.body() == null, "The end did not clear the field");
+        done(c.s);
+        helper.succeed();
+    }
+
+    /** 도끼는 두 배로 아프고, 불은 꺼지며, 같은 편은 때리지 못한다. 명령을 받은 병사는 무기를 놓는다. */
+    @GameTest(template = EMPTY, batch = "worldSiegeHurt", timeoutTicks = 200)
+    public static void axesHurtEnginesTwice(GameTestHelper helper) {
+        Siegecraft c = siegecraft(helper);
+        BlockPos at = c.s.player().blockPosition();
+        SiegeEngine ram = c.stand(Engine.RAM, at.offset(3, 0, 0), 0);
+        Soldier foe = foeAt(c.s, c.battle, 6, c.enemy);
+        foe.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new ItemStack(Items.IRON_SWORD));
+        ram.hurt(c.s.level().damageSources().mobAttack(foe), 5);
+        c.s.check(ram.siege.health == 115, "A sword blow took " + (120 - ram.siege.health));
+        foe.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new ItemStack(Items.IRON_AXE));
+        ram.hurt(c.s.level().damageSources().mobAttack(foe), 5);
+        c.s.check(ram.siege.health == 105, "An axe blow did not count twice: " + ram.siege.health);
+        c.s.check(!ram.hurt(c.s.level().damageSources().playerAttack(c.s.player()), 5) && ram.siege.health == 105, "The owner hurt the ram");
+        Trooper pusher = placed(c.s, c.battle, c.me, Battle.Role.MELEE, at.offset(3, 0, -2));
+        Sieges.step(c.s.player(), c.battle);
+        c.s.check(ram.crew.contains(pusher) && pusher.pushing == ram, "Nobody took the ram");
+        Battles.command(c.s.player(), c.battle, Battle.Order.DEFEND, new int[]{pusher.getId()}, 0, null, -1);
+        Sieges.step(c.s.player(), c.battle);
+        c.s.check(ram.crew.isEmpty() && pusher.pushing == null, "The ordered soldier kept the ram");
+        ram.hurt(c.s.level().damageSources().mobAttack(foe), 500);
+        c.s.check(ram.isRemoved() && ram.siege.state == Battle.Siege.State.LOST, "The ram did not break");
+        Sieges.discardAll(c.s.level().getServer(), c.battle);
+        foe.discard();
+        done(c.s);
+        helper.succeed();
+    }
+
+    /** 투석기의 돌은 겨눈 적에게 떨어지고 우리 편은 다치지 않는다. */
+    @GameTest(template = EMPTY, batch = "worldSiegeStone", timeoutTicks = 600)
+    public static void catapultHitsTheFoeOnly(GameTestHelper helper) {
+        Siegecraft c = siegecraft(helper);
+        BlockPos at = c.s.player().blockPosition();
+        // 돌이 천장에 닿지 않게 방의 지붕을 걷는다
+        for (int x = -14; x <= 14; x++) {
+            for (int z = -2; z <= 2; z++) {
+                for (int y = 3; y <= 8; y++) {
+                    c.s.level().setBlock(at.offset(x, y, z), Blocks.AIR.defaultBlockState(), 2);
+                }
+            }
+        }
+        SiegeEngine[] catapult = {null};
+        Soldier[] foe = {null};
+        Trooper[] mate = {null};
+        float[] before = new float[2];
+        helper.runAfterDelay(40, () -> {
+            catapult[0] = c.stand(Engine.CATAPULT, at.offset(-12, 0, 0), 6);
+            placed(c.s, c.battle, c.me, Battle.Role.MELEE, at.offset(-14, 0, 0));
+            foe[0] = foeAt(c.s, c.battle, 13, c.enemy);
+            foe[0].setNoAi(true);
+            mate[0] = placed(c.s, c.battle, c.me, Battle.Role.HEALER, foe[0].blockPosition().offset(-1, 0, 0));
+            mate[0].setNoAi(true);
+            before[0] = foe[0].getHealth();
+            before[1] = mate[0].getHealth();
+        });
+        for (int i = 5; i < 58; i++) {
+            helper.runAfterDelay(i * 10L, () -> {
+                if (catapult[0] != null) {
+                    Sieges.step(c.s.player(), c.battle);
+                }
+            });
+        }
+        helper.succeedWhen(() -> {
+            helper.assertTrue(foe[0] != null && (foe[0].getHealth() < before[0] || !foe[0].isAlive() || foe[0].down > 0),
+                    "No stone fell on the foe: " + (catapult[0] == null ? "" : "crew " + catapult[0].crew.size() + " pushers " + Sieges.pushers(catapult[0]) + " tick " + catapult[0].tickCount));
+            helper.assertTrue(mate[0].getHealth() == before[1], "The stone hurt our own");
+            Sieges.discardAll(c.s.level().getServer(), c.battle);
+            foe[0].discard();
+            done(c.s);
+        });
+    }
+
+    /** 병사는 높은 곳의 적에게 사다리로 오른다. */
+    @GameTest(template = EMPTY, batch = "worldSiegeLadder", timeoutTicks = 500)
+    public static void soldierClimbsTheLadder(GameTestHelper helper) {
+        Siegecraft c = siegecraft(helper);
+        BlockPos at = c.s.player().blockPosition();
+        for (int x = 0; x < 3; x++) {
+            for (int z = 0; z < 4; z++) {
+                for (int y = 0; y < 5; y++) {
+                    c.s.level().setBlock(at.offset(3 + x, y, 2 + z), Blocks.STONE.defaultBlockState(), 3);
+                }
+            }
+        }
+        c.stand(Engine.LADDER, at.offset(4, 0, 1), 0);
+        Soldier foe = foeAt(c.s, c.battle, 6, c.enemy);
+        foe.setNoAi(true);
+        foe.moveTo(at.getX() + 4.5, at.getY() + 5, at.getZ() + 5.5);
+        Trooper trooper = placed(c.s, c.battle, c.me, Battle.Role.MELEE, at.offset(4, 0, -3));
+        c.run(helper, 45, true);
+        helper.startSequence().thenWaitUntil(() -> helper.assertTrue(trooper.getY() >= at.getY() + 5,
+                "The soldier did not climb: " + trooper.position().subtract(Vec3.atLowerCornerOf(at)) + " climbing " + (trooper.climbing != null) + " target " + trooper.getTarget() + " foe " + foe.position().subtract(Vec3.atLowerCornerOf(at)))).thenExecute(() -> {
+            Sieges.discardAll(c.s.level().getServer(), c.battle);
+            foe.discard();
+            done(c.s);
+        }).thenSucceed();
+    }
+
+    /** 규칙이 꺼지면 공성 무기는 블록을 치지 않는다. 규칙은 한 틱 안에서 끄고 바로 다시 켠다. 다른 시험이 같은 틱에 규칙을 보지 않게 하려는 것이다. */
+    @GameTest(template = EMPTY, batch = "worldSiegeGriefing", timeoutTicks = 200)
+    public static void griefingRuleStopsTheSiegeFromBreakingBlocks(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        UUID me = s.player().getUUID();
+        Land enemy = land(s, 900, Scale.TOWN);
+        s.ok(Wars.declare(s.player(), enemy, false));
+        Battle battle = field(s, enemy.relation(me).war);
+        BlockPos wall = s.player().blockPosition().offset(0, 0, 2);
+        s.level().setBlock(wall, Blocks.STONE.defaultBlockState(), 3);
+        var rule = s.level().getGameRules().getRule(GameRules.RULE_MOBGRIEFING);
+        rule.set(false, s.level().getServer());
+        boolean off = Sieges.breakable(s.level(), wall, battle);
+        rule.set(true, s.level().getServer());
+        boolean on = Sieges.breakable(s.level(), wall, battle);
+        s.check(!off && on, "The griefing rule did not decide the wall (off " + off + ", on " + on + ")");
+        done(s);
+        helper.succeed();
     }
 }

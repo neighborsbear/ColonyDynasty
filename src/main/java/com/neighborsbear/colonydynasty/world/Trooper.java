@@ -132,10 +132,22 @@ public class Trooper extends Townsman implements RangedAttackMob {
     protected void customServerAiStep() {
         super.customServerAiStep();
         MinecraftServer server = level().getServer();
-        if (battle == null || troop == null || server == null || tickCount % 10 != 0) {
+        if (battle == null || troop == null || server == null || Sieges.climb(this)) {
+            return;
+        }
+        if (tickCount % 10 != 0) {
             return;
         }
         ServerPlayer player = Realm.online(server, lord);
+        // 밀던 무기는 쓰러지거나 부서지면 놓는다. 따로 명령을 받으면 Battles가 놓게 한다
+        if (pushing != null && (down > 0 || !pushing.isAlive())) {
+            Sieges.unpush(this);
+        }
+        if (pushing != null) {
+            aim(null);
+            Sieges.keepBeside(this, pushing);
+            return;
+        }
         if (down > 0 || battle.phase != Battle.Phase.FIGHT && battle.phase != Battle.Phase.MUSTER) {
             return;
         }
@@ -159,6 +171,7 @@ public class Trooper extends Townsman implements RangedAttackMob {
                     foe = foe(blockPosition(), 48);
                 }
                 aim(foe);
+                Sieges.wantClimb(this, battle, foe);
                 if (foe == null) {
                     rescue(player, 6);
                 } else if (role() == Battle.Role.ARCHER && distanceToSqr(foe) < 16) {
@@ -311,6 +324,11 @@ public class Trooper extends Townsman implements RangedAttackMob {
         if (player != null && distanceToSqr(player) > radius * radius) {
             getNavigation().moveTo(player, 1.0);
         }
+    }
+
+    /** 지금 공격 명령을 따르고 있는지. */
+    boolean attacking() {
+        return troop != null && role() != Battle.Role.HEALER && (troop.order != null ? troop.order : battle.orderOf(troop.squad)) == Battle.Order.ATTACK;
     }
 
     /** 지휘 화면에서는 높은 곳에서 본다. 멀어도 그린다. */

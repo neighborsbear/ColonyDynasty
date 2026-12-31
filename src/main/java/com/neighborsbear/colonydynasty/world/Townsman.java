@@ -78,6 +78,11 @@ public class Townsman extends PathfinderMob {
     public boolean bound;
     /** 포박된 적을 따라 걷게 한 플레이어. 없으면 그 자리에 있다. */
     public UUID captor;
+    /** 미는 공성 무기와, 오르고 있는 탑이나 사다리. 저장하지 않는다. */
+    public SiegeEngine pushing;
+    public SiegeEngine climbing;
+    /** 이 틱까지는 무기를 밀러 가지 않는다. 플레이어가 따로 명령을 내린 병사다. */
+    public int excused;
     /** 쓰러진 같은 편에게 가는 병사. 없으면 null. */
     public Townsman helpTo;
 

@@ -8,6 +8,7 @@ import com.neighborsbear.colonydynasty.compat.Citizens;
 import com.neighborsbear.colonydynasty.core.Aptitude;
 import com.neighborsbear.colonydynasty.core.Formation;
 import com.neighborsbear.colonydynasty.core.Battle;
+import com.neighborsbear.colonydynasty.core.Engine;
 import com.neighborsbear.colonydynasty.core.Land;
 import com.neighborsbear.colonydynasty.core.Life;
 import com.neighborsbear.colonydynasty.core.Person;
@@ -164,6 +165,9 @@ public final class Battles {
             if (citizen != null) {
                 away(colony, citizen);
             }
+        }
+        if (kind == Battle.Kind.DEFEND) {
+            Sieges.foes(land, battle);
         }
         war.battle = battle;
         war.ticks = Life.DAY;
@@ -333,13 +337,19 @@ public final class Battles {
                 return false;
             }
             battle.orders.put(squad, order);
-            chosen.forEach(troop -> troop.order = null);
+            chosen.forEach(troop -> {
+                troop.order = null;
+                if (byTroop.get(troop) != null) {
+                    Sieges.excuse(byTroop.get(troop));
+                }
+            });
         } else {
             if (bodies.isEmpty()) {
                 return false;
             }
             bodies.forEach(trooper -> {
                 trooper.troop.order = order;
+                Sieges.excuse(trooper);
                 chosen.add(trooper.troop);
             });
         }
@@ -464,6 +474,24 @@ public final class Battles {
             troops.add(r);
         }
         t.put("troops", troops);
+        ListTag engines = new ListTag();
+        for (Battle.Siege siege : battle.engines) {
+            CompoundTag e = new CompoundTag();
+            e.putInt("id", siege.id);
+            e.putString("kind", siege.kind.key());
+            e.putIntArray("spot", siege.spot);
+            e.putInt("facing", siege.facing);
+            e.putBoolean("foe", siege.foe);
+            e.putString("state", siege.state.name());
+            e.putInt("health", siege.health);
+            if (siege.aim != null) {
+                e.putIntArray("aim", siege.aim);
+            }
+            engines.add(e);
+        }
+        t.put("engines", engines);
+        t.putInt("nextEngine", battle.nextEngine);
+        t.putDouble("foeAngle", battle.foeAngle);
         return t;
     }
 
@@ -501,6 +529,28 @@ public final class Battles {
             }
             battle.troops.add(troop);
         }
+        // 공성 무기는 몸이 없으니 값을 다시 검사한다. 잘못된 줄은 버린다
+        ListTag engines = t.getList("engines", Tag.TAG_COMPOUND);
+        for (int i = 0; i < engines.size(); i++) {
+            CompoundTag e = engines.getCompound(i);
+            Engine kind = Engine.byKey(e.getString("kind"));
+            if (kind == null || !e.contains("spot", Tag.TAG_INT_ARRAY) || e.getIntArray("spot").length != 3) {
+                continue;
+            }
+            int facing = e.getInt("facing");
+            if (facing < 0 || facing > 7) {
+                continue;
+            }
+            Battle.Siege siege = new Battle.Siege(e.getInt("id"), kind, e.getIntArray("spot"), facing, e.getBoolean("foe"));
+            siege.state = Battle.Siege.State.byKey(e.getString("state"));
+            siege.health = Math.max(0, Math.min(kind.durability, e.getInt("health")));
+            if (e.contains("aim", Tag.TAG_INT_ARRAY) && e.getIntArray("aim").length == 3) {
+                siege.aim = e.getIntArray("aim");
+            }
+            battle.engines.add(siege);
+        }
+        battle.nextEngine = Math.max(1, t.getInt("nextEngine"));
+        battle.foeAngle = t.getDouble("foeAngle");
         // 몸은 저장하지 않으므로 나와 있던 병사와 적은 다시 나온다
         battle.resume();
         return battle;
@@ -523,6 +573,7 @@ public final class Battles {
                 if (land.ruined || land.owner != null) {
                     clearField(server, battle);
                     release(server, battle);
+                    Sieges.end(player, battle, player != null);
                     war.battle = null;
                     war.ticks = Life.DAY;
                     data.setDirty();
@@ -568,6 +619,7 @@ public final class Battles {
         } else {
             count(player, land, battle);
             deploy(player, battle);
+            Sieges.step(player, battle);
             if (battle.phase == Battle.Phase.FIGHT) {
                 summon(player, land, battle);
             }
@@ -610,7 +662,7 @@ public final class Battles {
         remember(battle, foes);
         boolean march = battle.kind == Battle.Kind.FIELD || battle.kind == Battle.Kind.DEFEND;
         for (Soldier foe : foes) {
-            if (foe.down > 0 || foe.held > 0 || foe.bound || foe.helpTo != null || foe.getTarget() != null || !foe.getNavigation().isDone()) {
+            if (foe.down > 0 || foe.held > 0 || foe.bound || foe.helpTo != null || foe.pushing != null || foe.getTarget() != null || !foe.getNavigation().isDone()) {
                 continue;
             }
             if (foe.guarding != null && foe.guarding.isAlive()) {
@@ -968,6 +1020,7 @@ public final class Battles {
             }
         }
         clearField(server, battle);
+        Sieges.end(player, battle, true);
         int dead = 0;
         data.wounded.values().removeIf(day -> day <= Stories.day(server));
         int hurt = 0;
@@ -1032,6 +1085,7 @@ public final class Battles {
     /** 전장의 병사와 적을 모두 없앤다. */
     private static void clearField(MinecraftServer server, Battle battle) {
         FOES.remove(battle);
+        Sieges.discardAll(server, battle);
         for (ServerLevel level : server.getAllLevels()) {
             level.getEntities(ModEntities.TROOPER.get(), trooper -> trooper.battle == battle).forEach(Entity::discard);
             level.getEntities(ModEntities.SOLDIER.get(), soldier -> soldier.battle == battle).forEach(Entity::discard);

@@ -120,6 +120,14 @@ public final class Commands {
         }
     }
 
+    /** 공성 무기의 예약 명령을 받는다. 싸움이 없으면 버린다. */
+    public static void engine(ServerPlayer player, CompoundTag tag) {
+        Battle battle = current(player);
+        if (battle != null && !Downing.out(player)) {
+            Sieges.handle(player, battle, tag);
+        }
+    }
+
     /** 명령 이름을 정확히 맞춰 본다. 모르는 이름이면 null이다. */
     private static Battle.Order orderOf(String key) {
         for (Battle.Order order : Battle.Order.values()) {
@@ -199,6 +207,11 @@ public final class Commands {
             }
         }
         tag.put("squads", names);
+        ListTag engines = new ListTag();
+        Sieges.writeEngines(player, battle, engines);
+        tag.put("engines", engines);
+        // 가진 재료: 통나무, 끈, 철괴
+        tag.putIntArray("stock", Sieges.stock(player));
         Net.toPlayer(player, tag);
     }
 
