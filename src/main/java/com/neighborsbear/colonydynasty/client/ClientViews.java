@@ -2,6 +2,7 @@ package com.neighborsbear.colonydynasty.client;
 
 import net.minecraft.nbt.NbtUtils;
 import com.neighborsbear.colonydynasty.core.Deed;
+import com.neighborsbear.colonydynasty.core.Engine;
 import com.neighborsbear.colonydynasty.platform.Net;
 import net.minecraft.client.Minecraft;
 import net.minecraft.nbt.CompoundTag;
@@ -199,6 +200,44 @@ public final class ClientViews {
         if (foe >= 0) {
             tag.putInt("foe", foe);
         }
+        Net.toServer(tag);
+    }
+
+    /** 공성 무기를 자리에 예약한다. 자리와 방향은 서버가 다시 확인한다. */
+    static void enginePlace(Engine kind, int[] spot, int facing) {
+        CompoundTag tag = message("engine_place");
+        tag.putString("kind", kind.key());
+        tag.putIntArray("spot", spot);
+        tag.putInt("facing", facing);
+        Net.toServer(tag);
+    }
+
+    /** 예약을 거두거나 나와 있는 무기를 돌려보낸다. */
+    static void engineCancel(int id) {
+        CompoundTag tag = message("engine_cancel");
+        tag.putInt("id", id);
+        Net.toServer(tag);
+    }
+
+    /** 투석기의 목표를 정한다. foe가 0 이상이면 그 적이고, 아니면 spot 자리다. */
+    static void engineAim(int id, int[] spot, int foe) {
+        CompoundTag tag = message("engine_aim");
+        tag.putInt("id", id);
+        if (spot != null) {
+            tag.putIntArray("spot", spot);
+        }
+        if (foe >= 0) {
+            tag.putInt("foe", foe);
+        }
+        Net.toServer(tag);
+    }
+
+    /** 무기를 다른 자리와 방향으로 옮긴다. */
+    static void engineMove(int id, int[] spot, int facing) {
+        CompoundTag tag = message("engine_move");
+        tag.putInt("id", id);
+        tag.putIntArray("spot", spot);
+        tag.putInt("facing", facing);
         Net.toServer(tag);
     }
 

@@ -24,6 +24,7 @@ import com.neighborsbear.colonydynasty.world.PlayerService;
 import com.neighborsbear.colonydynasty.world.Rosters;
 import com.neighborsbear.colonydynasty.world.WorldData;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.core.BlockPos;
 
 import java.util.ArrayList;
@@ -70,6 +71,26 @@ final class CommandTour {
         ClientTour.client(5, () -> screen().mouseClicked(screen().width * 0.65, screen().height * 0.4, 1));
         ClientTour.shot(5, "c2_move");
         ClientTour.shot(80, "c3_moved");
+        ClientTour.server(5, () -> ClientTour.player().getInventory().add(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.OAK_LOG, 60)));
+        key(GLFW.GLFW_KEY_ESCAPE);
+        ClientTour.server(10, () -> Commands.open(ClientTour.player()));
+        ClientTour.client(20, () -> press("공성"));
+        ClientTour.client(2, () -> ClientTour.hover(screen().width * 0.5 - 60, screen().height - 12));
+        ClientTour.shot(20, "e1_row");
+        place("사다리", 0.35, 0.5);
+        ClientTour.shot(10, "e2_preview");
+        ClientTour.client(1, () -> screen().mouseClicked(screen().width * 0.35, screen().height * 0.5, 0));
+        ClientTour.client(1, () -> press("돌아가기"));
+        ClientTour.client(1, () -> press("공성"));
+        place("파성추", 0.6, 0.45);
+        ClientTour.client(3, () -> screen().mouseClicked(screen().width * 0.6, screen().height * 0.45, 0));
+        ClientTour.shot(30, "e3_reserved");
+        ClientTour.client(200, () -> {
+            screen().mouseClicked(screen().width * 0.35, screen().height * 0.5, 0);
+            screen().mouseReleased(screen().width * 0.35, screen().height * 0.5, 0);
+        });
+        ClientTour.shot(10, "e4_done");
+        ClientTour.client(1, () -> press("돌아가기"));
         ClientTour.server(5, () -> Battles.debug(ClientTour.player(), "skip", Battle.Kind.FIELD));
         ClientTour.client(5, () -> {
             for (int i = 0; i < 6; i++) {
@@ -82,6 +103,18 @@ final class CommandTour {
         ClientTour.client(5, () -> screen().onClose());
         ClientTour.shot(30, "c6_closed");
         ClientTour.finish();
+    }
+
+    /** 이 이름의 단추를 누른다. */
+    private static void press(String name) {
+        screen().children().stream().filter(child -> child instanceof Button button && button.visible && button.getMessage().getString().equals(name))
+                .forEach(child -> ((Button) child).onPress());
+    }
+
+    /** 무기를 고르고 마우스를 그 자리로 옮긴다. */
+    private static void place(String name, double x, double y) {
+        ClientTour.client(5, () -> press(name));
+        ClientTour.client(2, () -> ClientTour.hover(screen().width * x, screen().height * y));
     }
 
     private static CommandScreen screen() {

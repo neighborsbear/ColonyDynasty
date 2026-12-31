@@ -160,6 +160,8 @@ public final class ClientTour {
                     RosterTour.script();
                 } else if ("command".equals(System.getProperty("colonydynasty.tour"))) {
                     CommandTour.script();
+                } else if ("siege".equals(System.getProperty("colonydynasty.tour"))) {
+                    SiegeTour.script();
                 } else if (WORLD) {
                     WorldTour.script();
                 } else {

@@ -1,5 +1,7 @@
 package com.neighborsbear.colonydynasty.platform;
 
+import com.neighborsbear.colonydynasty.client.SiegeRenderer;
+import com.neighborsbear.colonydynasty.core.Engine;
 import com.neighborsbear.colonydynasty.client.AbilityButton;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
@@ -68,6 +70,12 @@ final class ClientEvents {
             event.registerEntityRenderer(ModEntities.PACK_LLAMA.get(), context -> new LlamaRenderer(context, ModelLayers.LLAMA));
             event.registerEntityRenderer(ModEntities.THRONE_SEAT.get(), NoopRenderer::new);
             event.registerEntityRenderer(ModEntities.HURL.get(), ThrownItemRenderer::new);
+            // 공성 무기와 돌의 모양은 다음 조각에서 그린다
+            event.registerEntityRenderer(ModEntities.SIEGE_RAM.get(), context -> new SiegeRenderer(context, Engine.RAM));
+            event.registerEntityRenderer(ModEntities.SIEGE_CATAPULT.get(), context -> new SiegeRenderer(context, Engine.CATAPULT));
+            event.registerEntityRenderer(ModEntities.SIEGE_TOWER.get(), context -> new SiegeRenderer(context, Engine.TOWER));
+            event.registerEntityRenderer(ModEntities.SIEGE_LADDER.get(), context -> new SiegeRenderer(context, Engine.LADDER));
+            event.registerEntityRenderer(ModEntities.SIEGE_STONE.get(), context -> new ThrownItemRenderer<>(context, 2.5F, false));
             event.registerEntityRenderer(ModEntities.TRADE_SHIP.get(), context -> new BoatRenderer(context, true));
         });
         NeoForge.EVENT_BUS.addListener((ScreenEvent.Init.Post event) -> {

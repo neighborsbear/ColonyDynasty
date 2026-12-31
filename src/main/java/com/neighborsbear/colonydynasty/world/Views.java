@@ -127,6 +127,7 @@ public final class Views {
             case "command_open" -> Commands.open(player);
             case "command_close" -> Commands.close(player);
             case "command_order" -> Commands.order(player, tag);
+            case "engine_place", "engine_cancel", "engine_aim", "engine_move" -> Commands.engine(player, tag);
             case "seal_save" -> Signets.save(player, tag);
             default -> {
             }

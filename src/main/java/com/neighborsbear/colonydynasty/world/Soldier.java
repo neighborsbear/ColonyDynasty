@@ -205,6 +205,14 @@ public class Soldier extends Townsman implements Enemy, RangedAttackMob {
     }
 
     @Override
+    protected void customServerAiStep() {
+        super.customServerAiStep();
+        if (battle != null && !Sieges.climb(this) && tickCount % 10 == 0) {
+            Sieges.wantClimb(this, battle, getTarget());
+        }
+    }
+
+    @Override
     public void tick() {
         super.tick();
         if (!level().isClientSide && getTarget() != null && Downing.out(getTarget())) {
