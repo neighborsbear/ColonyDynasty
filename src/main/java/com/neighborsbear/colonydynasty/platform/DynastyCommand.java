@@ -33,6 +33,7 @@ import com.neighborsbear.colonydynasty.world.DynastyData;
 import com.neighborsbear.colonydynasty.world.DynastyService;
 import com.neighborsbear.colonydynasty.world.Goods;
 import com.neighborsbear.colonydynasty.world.Realm;
+import com.neighborsbear.colonydynasty.world.Rivals;
 import com.neighborsbear.colonydynasty.world.Schooling;
 import com.neighborsbear.colonydynasty.world.SocialService;
 import com.neighborsbear.colonydynasty.world.Suitors;
@@ -163,15 +164,17 @@ public final class DynastyCommand {
                             return ok(player, "renamed", name);
                         }))))
                 // 테스트용. 진행자만 쓴다: /dynasty battle start <종류>, win, lose, skip. 싸움을 열고, 이기고, 지고, 준비 시간을 건너뛴다
-                .then(Commands.literal("battle").requires(source -> source.hasPermission(2))
-                        .then(Commands.literal("start").then(Commands.argument("kind", StringArgumentType.word())
+                // home은 누구나 쓴다. 플레이어끼리의 싸움에서 옮겨졌던 자리로 돌아간다
+                .then(Commands.literal("battle")
+                        .then(Commands.literal("home").executes(c -> say(c.getSource(), Rivals.home(c.getSource().getPlayerOrException()).message())))
+                        .then(Commands.literal("start").requires(source -> source.hasPermission(2)).then(Commands.argument("kind", StringArgumentType.word())
                                 .suggests((c, builder) -> SharedSuggestionProvider.suggest(List.of("field", "siege", "plunder", "defend"), builder))
                                 .executes(c -> say(c.getSource(), Battles.debug(c.getSource().getPlayerOrException(), "start", Battle.Kind.byKey(StringArgumentType.getString(c, "kind")))))))
-                        .then(Commands.literal("win").executes(c -> say(c.getSource(), Battles.debug(c.getSource().getPlayerOrException(), "win", Battle.Kind.FIELD))))
-                        .then(Commands.literal("lose").executes(c -> say(c.getSource(), Battles.debug(c.getSource().getPlayerOrException(), "lose", Battle.Kind.FIELD))))
-                        .then(Commands.literal("skip").executes(c -> say(c.getSource(), Battles.debug(c.getSource().getPlayerOrException(), "skip", Battle.Kind.FIELD))))
-                        .then(Commands.literal("down").executes(c -> say(c.getSource(), Battles.debug(c.getSource().getPlayerOrException(), "down", Battle.Kind.FIELD))))
-                        .then(Commands.literal("capture").executes(c -> say(c.getSource(), Battles.debug(c.getSource().getPlayerOrException(), "capture", Battle.Kind.FIELD)))))
+                        .then(Commands.literal("win").requires(source -> source.hasPermission(2)).executes(c -> say(c.getSource(), Battles.debug(c.getSource().getPlayerOrException(), "win", Battle.Kind.FIELD))))
+                        .then(Commands.literal("lose").requires(source -> source.hasPermission(2)).executes(c -> say(c.getSource(), Battles.debug(c.getSource().getPlayerOrException(), "lose", Battle.Kind.FIELD))))
+                        .then(Commands.literal("skip").requires(source -> source.hasPermission(2)).executes(c -> say(c.getSource(), Battles.debug(c.getSource().getPlayerOrException(), "skip", Battle.Kind.FIELD))))
+                        .then(Commands.literal("down").requires(source -> source.hasPermission(2)).executes(c -> say(c.getSource(), Battles.debug(c.getSource().getPlayerOrException(), "down", Battle.Kind.FIELD))))
+                        .then(Commands.literal("capture").requires(source -> source.hasPermission(2)).executes(c -> say(c.getSource(), Battles.debug(c.getSource().getPlayerOrException(), "capture", Battle.Kind.FIELD)))))
                 // 포로: 붙잡힌 사람이 몸값을 내거나 탈출을 시도한다. 진행자는 돈 없이 풀어 준다
                 .then(Commands.literal("captive")
                         .then(Commands.literal("ransom").executes(c -> say(c.getSource(), Downing.ransom(c.getSource().getPlayerOrException()).message())))

@@ -166,7 +166,7 @@ public class Trooper extends Townsman implements RangedAttackMob {
         }
         switch (order) {
             case ATTACK -> {
-                Soldier foe = focused();
+                LivingEntity foe = focused();
                 if (foe == null) {
                     foe = foe(blockPosition(), 48);
                 }
@@ -182,7 +182,7 @@ public class Trooper extends Townsman implements RangedAttackMob {
                 // 받은 자리가 없으면 플레이어 곁을, 플레이어도 없으면 모인 자리나 서 있는 자리를 지킨다
                 BlockPos center = troop.spot != null ? new BlockPos(troop.spot[0], troop.spot[1], troop.spot[2])
                         : player != null ? player.blockPosition() : home != null ? home : blockPosition();
-                Soldier foe = foe(center, 16);
+                LivingEntity foe = foe(center, 16);
                 aim(foe);
                 if (foe == null) {
                     if (Downing.downed(aidFor)) {
@@ -202,7 +202,7 @@ public class Trooper extends Townsman implements RangedAttackMob {
                     heal(player);
                     return;
                 }
-                Soldier foe = player == null ? null : foe(player.blockPosition(), 12);
+                LivingEntity foe = player == null ? null : foe(player.blockPosition(), 12);
                 aim(foe);
                 if (foe == null) {
                     follow(player, 6);
@@ -230,7 +230,7 @@ public class Trooper extends Townsman implements RangedAttackMob {
                         heal(null);
                     } else {
                         // 자리에 닿았으면 둘레 열 칸 안의 적과 싸우며 지키고, 없으면 자리로 돌아간다
-                        Soldier foe = foe(new BlockPos(troop.spot[0], troop.spot[1], troop.spot[2]), 10);
+                        LivingEntity foe = foe(new BlockPos(troop.spot[0], troop.spot[1], troop.spot[2]), 10);
                         aim(foe);
                         if (foe == null && far > 4) {
                             getNavigation().moveTo(sx, sy, sz, 1.0);
@@ -241,14 +241,14 @@ public class Trooper extends Townsman implements RangedAttackMob {
         }
     }
 
-    /** 지휘 화면에서 찍은 적. 쓰러졌거나 이 싸움에 없으면 잊고 null이다. */
-    private Soldier focused() {
+    /** 지휘 화면에서 찍은 적. 쓰러졌거나 이 싸움의 적이 아니면 잊고 null이다. */
+    private LivingEntity focused() {
         if (focus == null || !(level() instanceof ServerLevel server)) {
             return null;
         }
         Entity entity = server.getEntity(focus);
-        if (entity instanceof Soldier soldier && soldier.battle == battle && soldier.isAlive() && soldier.down == 0 && !soldier.bound) {
-            return soldier;
+        if (entity instanceof LivingEntity foe && Battles.hostile(battle, lord, foe)) {
+            return foe;
         }
         focus = null;
         return null;
@@ -268,9 +268,9 @@ public class Trooper extends Townsman implements RangedAttackMob {
                     other -> other != this && other.battle == battle && other.isAlive() && other.down == 0 && other.getHealth() < other.getMaxHealth() / 2 && sameSide(other))
                     .forEach(other -> other.heal(4));
         }
-        Soldier near = level().getEntitiesOfClass(Soldier.class, getBoundingBox().inflate(8),
-                        soldier -> soldier.battle == battle && soldier.isAlive() && soldier.down == 0).stream()
-                .min(Comparator.comparingDouble(soldier -> soldier.distanceToSqr(this))).orElse(null);
+        LivingEntity near = level().getEntitiesOfClass(LivingEntity.class, getBoundingBox().inflate(8),
+                        foe -> Battles.hostile(battle, lord, foe)).stream()
+                .min(Comparator.comparingDouble(foe -> foe.distanceToSqr(this))).orElse(null);
         if (near != null) {
             backOff(near);
         } else if (helpTo == null) {
@@ -279,11 +279,11 @@ public class Trooper extends Townsman implements RangedAttackMob {
     }
 
     /** 둘레의 가장 가까운 적을 Battles가 고른다. 한 적에게 몰리지 않게 나눈다. */
-    private Soldier foe(BlockPos around, double radius) {
+    private LivingEntity foe(BlockPos around, double radius) {
         return Battles.nearestFoe(battle, around, radius, this);
     }
 
-    private void aim(Soldier foe) {
+    private void aim(LivingEntity foe) {
         if (getTarget() != foe) {
             setTarget(foe);
         }

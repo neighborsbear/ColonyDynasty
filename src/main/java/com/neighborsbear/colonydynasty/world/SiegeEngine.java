@@ -32,6 +32,8 @@ public class SiegeEngine extends Entity {
     private static final EntityDataAccessor<Integer> STATE = SynchedEntityData.defineId(SiegeEngine.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> ACT = SynchedEntityData.defineId(SiegeEngine.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Boolean> FOE = SynchedEntityData.defineId(SiegeEngine.class, EntityDataSerializers.BOOLEAN);
+    /** 붉은 깃발로 그릴지. 이웃의 무기이거나 전쟁을 신청받은 쪽의 무기다. FOE와 따로 두어 플레이어끼리의 싸움에서도 정한다. */
+    private static final EntityDataAccessor<Boolean> RED = SynchedEntityData.defineId(SiegeEngine.class, EntityDataSerializers.BOOLEAN);
 
     /** 싸움과 예약 칸, 명령을 내린 플레이어. 저장하지 않는다. */
     public Battle battle;
@@ -83,6 +85,7 @@ public class SiegeEngine extends Entity {
         this.entityData.define(STATE, MOVING);
         this.entityData.define(ACT, -1000);
         this.entityData.define(FOE, false);
+        this.entityData.define(RED, false);
     }
 
     public int percent() {
@@ -112,6 +115,15 @@ public class SiegeEngine extends Entity {
 
     public boolean isFoe() {
         return entityData.get(FOE);
+    }
+
+    /** 붉은 깃발로 그린다. */
+    public boolean isRed() {
+        return entityData.get(RED);
+    }
+
+    public void setRed(boolean red) {
+        entityData.set(RED, red);
     }
 
     public void setFoe(boolean foe) {

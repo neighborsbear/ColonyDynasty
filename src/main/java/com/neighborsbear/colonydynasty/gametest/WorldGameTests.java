@@ -3341,4 +3341,232 @@ public class WorldGameTests {
         done(s);
         helper.succeed();
     }
+
+    // ---- 플레이어끼리의 싸움 ----
+
+    /** 가짜 플레이어를 상대로 세운 싸움 둘. 공격한 쪽은 시험의 플레이어이고, 두 쪽은 서로 짝 지어 있다. */
+    private record Duel(Scene s, FakePlayer rival, Rivalry rivalry, Battle mine, Battle theirs) {
+        /** 싸움을 한 걸음 옮긴다. 두 플레이어가 모두 접속해 있는 것으로 친다. */
+        void step() {
+            Battles.fightRival(s.level().getServer(), rivalry, s.player(), rival);
+        }
+    }
+
+    private static Duel duel(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        UUID me = s.player().getUUID();
+        FakePlayer rival = FakePlayerFactory.get(s.level(), new GameProfile(UUID.randomUUID(), "Duelist"));
+        rival.setPos(s.player().getX(), s.player().getY(), s.player().getZ());
+        BlockPos at = s.player().blockPosition();
+        String dim = s.level().dimension().location().toString();
+        Rivalry rivalry = new Rivalry(me, rival.getUUID(), Rivalry.Stake.GOLD);
+        rivalry.state = Rivalry.State.WAR;
+        Battle mine = new Battle(Battle.Kind.RIVAL, dim, at.getX(), at.getY(), at.getZ(), 1);
+        Battle theirs = new Battle(Battle.Kind.RIVAL, dim, at.getX(), at.getY(), at.getZ(), 1);
+        for (Battle battle : List.of(mine, theirs)) {
+            battle.phase = Battle.Phase.FIGHT;
+            battle.ticks = 0;
+        }
+        mine.rival = theirs;
+        theirs.rival = mine;
+        mine.lord = rival.getUUID();
+        theirs.lord = me;
+        theirs.asked = true;
+        rivalry.attackerBattle = mine;
+        rivalry.defenderBattle = theirs;
+        return new Duel(s, rival, rivalry, mine, theirs);
+    }
+
+    /** 걸고 거절하면 싸움이 없고, 건 사람의 답만 지워진다. */
+    @GameTest(template = EMPTY, batch = "worldDuelRefuse", timeoutTicks = 100)
+    public static void duelRefusedStartsNoFight(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        UUID me = s.player().getUUID();
+        FakePlayer rival = FakePlayerFactory.get(s.level(), new GameProfile(UUID.randomUUID(), "Refused"));
+        // 다스리는 곳이 있어야 왕이고, 왕이어야 세계 화면에 나온다
+        rival.setPos(s.center().getX() + 1500, s.center().getY(), s.center().getZ());
+        s.level().getChunk(rival.blockPosition());
+        s.check(IColonyManager.getInstance().createColony(s.level(), rival.blockPosition(), rival, "Refuseton", "Medieval Oak") != null, "No second colony");
+        BlockPos at = s.player().blockPosition();
+        Rivalry rivalry = new Rivalry(rival.getUUID(), me, Rivalry.Stake.GOLD);
+        rivalry.state = Rivalry.State.WAR;
+        rivalry.call = new Rivalry.Call(rival.getUUID(), s.level().dimension().location().toString(), at.getX(), at.getY(), at.getZ(),
+                s.level().getServer().overworld().getGameTime() + 3600);
+        world(s).rivalries.add(rivalry);
+        press(s, "world", "player:" + rival.getUUID(), "rally_refuse", "");
+        s.check(rivalry.call == null && rivalry.attackerBattle == null && rivalry.defenderBattle == null, "Refusing started a fight");
+        s.check(rivalry.state == Rivalry.State.WAR, "Refusing ended the war");
+        done(s);
+    }
+
+    /** 걸고 응하면 두 쪽에 싸움이 생기고, 시민은 여행을 떠난다. */
+    @GameTest(template = EMPTY, batch = "worldDuelAccept", timeoutTicks = 100)
+    public static void duelAcceptedSendsCitizensAndEndsWhenRetreated(GameTestHelper helper) {
+        Scene s = DynastyGameTests.scene(helper);
+        s.ok(PlayerService.found(s.player(), "Lion", false, false));
+        UUID me = s.player().getUUID();
+        ICitizenData first = guard(s, "Duel Guard", false);
+        FakePlayer rival = FakePlayerFactory.get(s.level(), new GameProfile(UUID.randomUUID(), "Accepter"));
+        rival.setPos(s.player().getX(), s.player().getY(), s.player().getZ());
+        BlockPos at = s.player().blockPosition();
+        Rivalry rivalry = new Rivalry(me, rival.getUUID(), Rivalry.Stake.GOLD);
+        rivalry.state = Rivalry.State.WAR;
+        rivalry.call = new Rivalry.Call(me, s.level().dimension().location().toString(), at.getX(), at.getY(), at.getZ(),
+                s.level().getServer().overworld().getGameTime() + 3600);
+        world(s).rivalries.add(rivalry);
+        Battles.beginRival(s.level().getServer(), rivalry, rival);
+        s.check(rivalry.attackerBattle != null && rivalry.defenderBattle != null, "The fight did not start");
+        s.check(rivalry.attackerBattle.rival == rivalry.defenderBattle && rivalry.defenderBattle.rival == rivalry.attackerBattle, "The sides were not paired");
+        s.check(rivalry.call == null, "The call was kept");
+        s.check(s.colony().getTravellingManager().isTravelling(first.getId()) && rivalry.attackerBattle.troops.size() == 1, "The guard did not go out");
+        // 이긴 쪽 없이 공격한 쪽이 물러나면 싸움이 끝나고 시민이 돌아온다
+        rivalry.attackerBattle.order = Battle.Order.RETREAT;
+        Battles.fightRival(s.level().getServer(), rivalry, s.player(), rival);
+        s.check(rivalry.attackerBattle == null && rivalry.defenderBattle == null, "The retreat did not end the fight");
+        s.check(!s.colony().getTravellingManager().isTravelling(first.getId()), "The guard did not come home");
+        s.check(rivalry.score(rival.getUUID()) == 17, "The rival did not gain 17: " + rivalry.war.score);
+        done(s);
+    }
+
+    /** 맞은편의 병사끼리 서로 친다. 같은 편은 고르지 않고 다치지 않는다. */
+    @GameTest(template = EMPTY, batch = "worldDuelFight", timeoutTicks = 800)
+    public static void duelSoldiersFightTheRivalNotOurs(GameTestHelper helper) {
+        Duel d = duel(helper);
+        Scene s = d.s();
+        BlockPos at = s.player().blockPosition();
+        Trooper mate = placed(s, d.mine(), s.player().getUUID(), Battle.Role.MELEE, at.offset(-4, 0, 0));
+        Trooper mine = placed(s, d.mine(), s.player().getUUID(), Battle.Role.MELEE, at.offset(2, 0, 0));
+        Trooper enemy = placed(s, d.theirs(), d.rival().getUUID(), Battle.Role.MELEE, at.offset(4, 0, 0));
+        float enemyBefore = enemy.getHealth();
+        float mateBefore = mate.getHealth();
+        for (int i = 1; i <= 60; i++) {
+            helper.runAfterDelay(i * 10L, d::step);
+        }
+        helper.succeedWhen(() -> {
+            helper.assertTrue(enemy.getHealth() < enemyBefore || enemy.down > 0 || !enemy.isAlive(), "The rival soldier was not hurt");
+            helper.assertTrue(mate.getHealth() == mateBefore && mine.getTarget() != mate, "Our own soldier was hurt or chosen");
+            done(s);
+        });
+    }
+
+    /** 궁수의 화살은 상대 병사를 맞히고 같은 편은 맞히지 않는다. */
+    @GameTest(template = EMPTY, batch = "worldDuelArcher", timeoutTicks = 800)
+    public static void duelArrowsHitTheRivalOnly(GameTestHelper helper) {
+        Duel d = duel(helper);
+        Scene s = d.s();
+        BlockPos at = s.player().blockPosition();
+        Trooper mate = placed(s, d.mine(), s.player().getUUID(), Battle.Role.MELEE, at.offset(3, 0, 2));
+        placed(s, d.mine(), s.player().getUUID(), Battle.Role.ARCHER, at.offset(-2, 0, 0));
+        Trooper enemy = placed(s, d.theirs(), d.rival().getUUID(), Battle.Role.MELEE, at.offset(8, 0, 0));
+        enemy.setNoAi(true);
+        float enemyBefore = enemy.getHealth();
+        float mateBefore = mate.getHealth();
+        for (int i = 1; i <= 60; i++) {
+            helper.runAfterDelay(i * 10L, d::step);
+        }
+        helper.succeedWhen(() -> {
+            helper.assertTrue(enemy.getHealth() < enemyBefore || enemy.down > 0 || !enemy.isAlive(), "No arrow hit the rival soldier");
+            helper.assertTrue(mate.getHealth() == mateBefore, "An arrow hit our own soldier");
+            done(s);
+        });
+    }
+
+    /** 후퇴하면 상대가 17을 얻고 싸움이 사라진다. */
+    @GameTest(template = EMPTY, batch = "worldDuelRetreat", timeoutTicks = 100)
+    public static void duelRetreatGivesTheRivalSeventeen(GameTestHelper helper) {
+        Duel d = duel(helper);
+        Scene s = d.s();
+        world(s).rivalries.add(d.rivalry());
+        d.mine().order = Battle.Order.RETREAT;
+        d.step();
+        s.check(d.rivalry().attackerBattle == null && d.rivalry().defenderBattle == null, "The retreat did not end the fight");
+        s.check(d.rivalry().score(d.rival().getUUID()) == 17 && d.rivalry().score(s.player().getUUID()) == -17, "The retreat was not a half loss: " + d.rivalry().war.score);
+        done(s);
+    }
+
+    /** 쓰러진 채 60초가 지나면 가두지 않고 일으킨 뒤 싸움에서 진다. */
+    @GameTest(template = EMPTY, batch = "worldDuelDown", timeoutTicks = 100)
+    public static void duelDownedTooLongLosesWithoutCapture(GameTestHelper helper) {
+        Duel d = duel(helper);
+        Scene s = d.s();
+        UUID me = s.player().getUUID();
+        WorldData data = world(s);
+        data.rivalries.add(d.rivalry());
+        // 쓰러진 뒤 60초(1200틱)가 지난 것으로 둔다
+        Jail jail = new Jail(null, s.level().getServer().overworld().getGameTime() - 1200);
+        jail.rival = true;
+        data.jailed.put(me, jail);
+        Downing.step(s.player(), jail);
+        s.check(!data.jailed.containsKey(me) && !jail.captured, "The downed player was captured");
+        s.check(d.rivalry().attackerBattle == null && d.rivalry().score(d.rival().getUUID()) == 35, "The downed side did not lose: " + d.rivalry().war.score);
+        done(s);
+    }
+
+    /** 싸움은 저장하고 읽어도 이어지고, 한쪽이 접속을 끊으면 멈췄다가 3600틱 뒤에 그 쪽이 물러난다. */
+    @GameTest(template = EMPTY, batch = "worldDuelSave", timeoutTicks = 100)
+    public static void duelSavesAndEndsWhenTheAbsentStaysAway(GameTestHelper helper) {
+        Duel d = duel(helper);
+        Scene s = d.s();
+        UUID me = s.player().getUUID();
+        MinecraftServer server = s.level().getServer();
+        world(s).rivalries.add(d.rivalry());
+        Rivalry copy = WorldData.load(world(s).save(new CompoundTag())).rivalries.get(0);
+        s.check(copy.attackerBattle != null && copy.defenderBattle != null && copy.attackerBattle.rival == copy.defenderBattle
+                && me.equals(copy.defenderBattle.lord) && d.rival().getUUID().equals(copy.attackerBattle.lord), "The fight was not saved and linked");
+        Battles.fightRival(server, d.rivalry(), s.player(), null);
+        s.check(d.rivalry().attackerBattle != null && d.rivalry().absentAt >= 0, "The fight did not stop while one side was away");
+        d.rivalry().absentAt = server.getTickCount() - 3600;
+        Battles.fightRival(server, d.rivalry(), s.player(), null);
+        s.check(d.rivalry().attackerBattle == null && d.rivalry().score(me) == 17, "The absent side did not lose: " + d.rivalry().war.score);
+        done(s);
+    }
+
+    /** 투석기의 돌은 상대 병사를 맞히고 같은 편은 맞히지 않는다. */
+    @GameTest(template = EMPTY, batch = "worldDuelStone", timeoutTicks = 600)
+    public static void duelCatapultHitsTheRivalOnly(GameTestHelper helper) {
+        Duel d = duel(helper);
+        Scene s = d.s();
+        BlockPos at = s.player().blockPosition();
+        // 돌이 천장에 닿지 않게 방의 지붕을 걷는다
+        for (int x = -14; x <= 14; x++) {
+            for (int z = -2; z <= 2; z++) {
+                for (int y = 3; y <= 8; y++) {
+                    s.level().setBlock(at.offset(x, y, z), Blocks.AIR.defaultBlockState(), 2);
+                }
+            }
+        }
+        SiegeEngine[] catapult = {null};
+        Trooper[] foe = {null};
+        Trooper[] mate = {null};
+        float[] before = new float[2];
+        helper.runAfterDelay(40, () -> {
+            Battle.Siege siege = new Battle.Siege(d.mine().nextEngine++, Engine.CATAPULT, new int[]{at.getX() - 12, at.getY(), at.getZ()}, 6, false);
+            d.mine().engines.add(siege);
+            catapult[0] = Sieges.spawn(s.level(), d.mine(), siege, at.getX() - 12 + 0.5, at.getZ() + 0.5, s.player().getUUID(), Vec3.atBottomCenterOf(at.offset(-12, 0, 0)));
+            catapult[0].setState(SiegeEngine.READY);
+            placed(s, d.mine(), s.player().getUUID(), Battle.Role.MELEE, at.offset(-14, 0, 0));
+            foe[0] = placed(s, d.theirs(), d.rival().getUUID(), Battle.Role.MELEE, at.offset(13, 0, 0));
+            foe[0].setNoAi(true);
+            mate[0] = placed(s, d.mine(), s.player().getUUID(), Battle.Role.HEALER, foe[0].blockPosition().offset(-1, 0, 0));
+            mate[0].setNoAi(true);
+            before[0] = foe[0].getHealth();
+            before[1] = mate[0].getHealth();
+        });
+        for (int i = 5; i < 58; i++) {
+            helper.runAfterDelay(i * 10L, () -> {
+                if (catapult[0] != null) {
+                    Sieges.step(s.player(), d.mine());
+                }
+            });
+        }
+        helper.succeedWhen(() -> {
+            helper.assertTrue(foe[0] != null && (foe[0].getHealth() < before[0] || !foe[0].isAlive() || foe[0].down > 0), "No stone fell on the rival soldier");
+            helper.assertTrue(mate[0].getHealth() == before[1], "The stone hurt our own");
+            Sieges.discardAll(s.level().getServer(), d.mine());
+            foe[0].discard();
+            done(s);
+        });
+    }
 }

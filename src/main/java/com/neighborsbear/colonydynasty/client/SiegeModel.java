@@ -31,8 +31,8 @@ final class SiegeModel {
         if (kind == Engine.LADDER) {
             return;
         }
-        root.getChild("ours").visible = !engine.isFoe();
-        root.getChild("foes").visible = engine.isFoe();
+        root.getChild("ours").visible = !engine.isRed();
+        root.getChild("foes").visible = engine.isRed();
         float roll = (engine.rolledOld + (engine.rolled - engine.rolledOld) * partialTicks) * 16 / (kind == Engine.TOWER ? 7 : 6);
         for (int i = 0; i < 4; i++) {
             root.getChild("wheel" + i).xRot = -roll;

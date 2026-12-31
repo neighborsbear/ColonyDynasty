@@ -34,6 +34,10 @@ public final class Stories {
         icon("minecraft:fire_charge", "land_fallen", "land_raze", "land_lost", "war_lost");
         // 평화와 조약
         icon("minecraft:white_tulip", "peace", "rival_peace");
+        // 플레이어끼리의 싸움 이야기
+        icon("minecraft:iron_sword", "rival_fight");
+        icon("minecraft:golden_sword", "rival_fight_won");
+        icon("minecraft:red_banner", "rival_fight_draw");
         icon("colonydynasty:treaty", "alliance", "sworn", "land_tribute", "land_vassal");
         icon("minecraft:paper", "alliance_broken");
         // 죽음과 음모

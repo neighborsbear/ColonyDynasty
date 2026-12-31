@@ -13,9 +13,9 @@ import java.util.random.RandomGenerator;
 
 /** 전쟁 중의 싸움 하나. 우리 병사와 적의 수, 사기, 우두머리를 셈한다. 마인크래프트와 상관없는 숫자만 다룬다. */
 public final class Battle {
-    /** 싸움의 종류. FIELD는 들판, SIEGE는 공성, PLUNDER는 약탈, DEFEND는 이웃이 쳐들어온 싸움이다. */
+    /** 싸움의 종류. FIELD는 들판, SIEGE는 공성, PLUNDER는 약탈, DEFEND는 이웃이 쳐들어온 싸움, RIVAL은 다른 플레이어와의 싸움이다. */
     public enum Kind {
-        FIELD, SIEGE, PLUNDER, DEFEND;
+        FIELD, SIEGE, PLUNDER, DEFEND, RIVAL;
 
         public String key() {
             return name().toLowerCase(Locale.ROOT);
@@ -53,6 +53,12 @@ public final class Battle {
         }
     }
 
+    /** 플레이어끼리의 싸움에서 맞서는 상대의 싸움. 저장하지 않는다. 이웃과의 싸움에서는 null이다. */
+    public Battle rival;
+    /** 플레이어끼리의 싸움에서 상대 플레이어. 저장하지 않는다. */
+    public UUID lord;
+    /** 플레이어끼리의 싸움에서 전쟁을 신청받은 쪽이면 참. 무기의 붉은 깃발을 정한다. 저장하지 않는다. */
+    public boolean asked;
     /** 적 우두머리가 아직 서 있는지. */
     public enum Leader {
         UP, GONE
@@ -234,6 +240,7 @@ public final class Battle {
             case SIEGE -> 1.0;
             case PLUNDER -> 0.4;
             case DEFEND -> 0.5;
+            case RIVAL -> 1.0;
         };
         // 너무 큰 병력이 정수로 넘치지 않게 먼저 자른다
         double raw = Math.max(0, Math.min(1_000_000, army)) * share;
@@ -308,8 +315,12 @@ public final class Battle {
         return morale < 20;
     }
 
-    /** 이겼는지. 적이 다 없거나, 우두머리가 죽었거나, 사기가 꺾였다. DEFEND에는 우두머리가 없다. */
+    /** 이겼는지. 적이 다 없거나, 우두머리가 죽었거나, 사기가 꺾였다. DEFEND에는 우두머리가 없다. RIVAL은 늘 거짓이다. */
     public boolean won() {
+        // 플레이어끼리의 싸움은 이기고 지는 것을 lost로만 정한다
+        if (kind == Kind.RIVAL) {
+            return false;
+        }
         return reserve + out == 0 || hasLeader() && leader == Leader.GONE || broken();
     }
 
@@ -366,6 +377,7 @@ public final class Battle {
                 case SIEGE -> War.END;
                 case PLUNDER -> 15;
                 case DEFEND -> 20;
+                case RIVAL -> 35;
             };
         }
         int lost = switch (kind) {
@@ -373,6 +385,7 @@ public final class Battle {
             case SIEGE -> -45;
             case PLUNDER -> -15;
             case DEFEND -> -20;
+            case RIVAL -> -35;
         };
         return retreat ? lost / 2 : lost;
     }

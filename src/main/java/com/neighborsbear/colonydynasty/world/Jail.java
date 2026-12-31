@@ -26,6 +26,8 @@ public final class Jail {
     public int threat;
     /** 붙잡힌 뒤 접속해 있던 틱. 사흘이면 이웃이 풀어 준다. */
     public long served;
+    /** 플레이어끼리의 싸움에서 쓰러진 기록이면 참. 이웃의 땅은 쓰지 않고 붙잡히지도 않는다(저장함). */
+    public boolean rival;
     /** 가둬 둔 자리. */
     public int x;
     public int y;
@@ -39,7 +41,10 @@ public final class Jail {
     CompoundTag write(UUID player) {
         CompoundTag t = new CompoundTag();
         t.putUUID("player", player);
-        t.putUUID("land", land);
+        if (land != null) {
+            t.putUUID("land", land);
+        }
+        t.putBoolean("rival", rival);
         t.putLong("since", since);
         t.putBoolean("captured", captured);
         t.putLong("lastTry", lastTry);
@@ -56,7 +61,8 @@ public final class Jail {
     }
 
     static Jail read(CompoundTag t) {
-        Jail jail = new Jail(t.getUUID("land"), t.getLong("since"));
+        Jail jail = new Jail(t.hasUUID("land") ? t.getUUID("land") : null, t.getLong("since"));
+        jail.rival = t.getBoolean("rival");
         jail.captured = t.getBoolean("captured");
         jail.lastTry = t.getLong("lastTry");
         jail.lastRescue = t.getLong("lastRescue");

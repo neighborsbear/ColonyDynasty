@@ -210,6 +210,18 @@ public class WorldData extends SavedData {
             rivalry.war.ticks = t.getLong("ticks");
             rivalry.until = t.getLong("until");
             rivalry.peace = t.hasUUID("peace") ? t.getUUID("peace") : null;
+            if (t.contains("home")) {
+                CompoundTag h = t.getCompound("home");
+                rivalry.home = new Rivalry.Home(h.getUUID("player"), h.getString("dimension"), h.getInt("x"), h.getInt("y"), h.getInt("z"));
+            }
+            // 싸움이 있었다면 다시 연다. 짝이 없는 싸움은 Rivals가 치운다
+            if (t.contains("attackerBattle")) {
+                rivalry.attackerBattle = Battles.read(t.getCompound("attackerBattle"));
+            }
+            if (t.contains("defenderBattle")) {
+                rivalry.defenderBattle = Battles.read(t.getCompound("defenderBattle"));
+            }
+            Rivals.link(rivalry);
             data.rivalries.add(rivalry);
         });
         each(tag, "stalls", t -> {
@@ -512,6 +524,21 @@ public class WorldData extends SavedData {
             t.putLong("until", r.until);
             if (r.peace != null) {
                 t.putUUID("peace", r.peace);
+            }
+            if (r.home != null) {
+                CompoundTag h = new CompoundTag();
+                h.putUUID("player", r.home.player());
+                h.putString("dimension", r.home.dimension());
+                h.putInt("x", r.home.x());
+                h.putInt("y", r.home.y());
+                h.putInt("z", r.home.z());
+                t.put("home", h);
+            }
+            if (r.attackerBattle != null) {
+                t.put("attackerBattle", Battles.write(r.attackerBattle));
+            }
+            if (r.defenderBattle != null) {
+                t.put("defenderBattle", Battles.write(r.defenderBattle));
             }
             return t;
         }));

@@ -100,7 +100,8 @@ public final class Sieges {
         if (by == null) {
             return Blow.NONE;
         }
-        if (engine.isFoe() ? by instanceof Soldier : by instanceof Trooper || by instanceof ServerPlayer player && player.getUUID().equals(engine.lord)) {
+        // 우리 무기는 우리 병사와 우리 플레이어를 맞히지 않는다. 플레이어끼리의 싸움에서는 상대 병사가 우리 무기를 맞힐 수 있다
+        if (engine.isFoe() ? by instanceof Soldier : by instanceof Trooper trooper && (engine.lord == null || engine.lord.equals(trooper.lord)) || by instanceof ServerPlayer player && player.getUUID().equals(engine.lord)) {
             return Blow.NONE;
         }
         if (source.getDirectEntity() instanceof AbstractArrow) {
@@ -285,7 +286,7 @@ public final class Sieges {
     private static void attacked(SiegeEngine engine, ServerLevel level) {
         for (Townsman body : level.getEntitiesOfClass(Townsman.class, engine.getBoundingBox().inflate(12), each -> each.isAlive() && each.down == 0 && each.held == 0 && !each.bound
                 && each.getTarget() == null && each.pushing == null && each.climbing == null
-                && (engine.isFoe() ? each instanceof Trooper trooper && trooper.battle == engine.battle && trooper.attacking() : each instanceof Soldier soldier && soldier.battle == engine.battle && soldier.guarding == null))) {
+                && (engine.isFoe() ? each instanceof Trooper trooper && trooper.battle == engine.battle && trooper.attacking() : Battles.hostile(engine.battle, engine.lord, each) && !(each instanceof Soldier soldier && soldier.guarding != null)))) {
             if (body.getBoundingBox().inflate(1.5).intersects(engine.getBoundingBox())) {
                 body.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
                 damage(engine, body.getMainHandItem().getItem() instanceof AxeItem ? 6 : 3, false);
@@ -541,7 +542,7 @@ public final class Sieges {
         if (foe && living instanceof ServerPlayer player) {
             return player.getUUID().equals(lord) && !player.isCreative() && !player.isSpectator() && !Downing.out(player);
         }
-        return foe ? living instanceof Trooper trooper && trooper.battle == battle : living instanceof Soldier soldier && soldier.battle == battle;
+        return foe ? living instanceof Trooper trooper && trooper.battle == battle : Battles.hostile(battle, lord, living);
     }
 
     /** 파성추와 적의 무기가 칠 수 있는 블록인지: 규칙을 켠 상태이고, 왕국 보호 밖이고, 블록 엔티티가 없고, 싸움 중심 96칸 안이고, 경도가 0 이상 50 미만. */
@@ -783,10 +784,11 @@ public final class Sieges {
         }
         if (foe >= 0) {
             var entity = player.serverLevel().getEntity(foe);
-            if (!(entity instanceof Soldier soldier) || soldier.battle != battle || !soldier.isAlive()) {
+            boolean ours = entity instanceof Soldier soldier && soldier.battle == battle && soldier.isAlive();
+            if (entity == null || !ours && !Battles.hostile(battle, player.getUUID(), entity)) {
                 return false;
             }
-            siege.mark = soldier.getUUID();
+            siege.mark = entity.getUUID();
             siege.aim = null;
             return true;
         }
@@ -929,6 +931,7 @@ public final class Sieges {
         engine.goalZ = goalZ;
         engine.facing = siege.facing;
         engine.setFoe(siege.foe);
+        engine.setRed(siege.foe || battle.asked);
         engine.setPercent(Engine.percent(siege.health, siege.kind.durability));
         engine.setState(SiegeEngine.MOVING);
         level.addFreshEntity(engine);
@@ -987,6 +990,14 @@ public final class Sieges {
     /** 지휘 화면에 보낼 무기 목록. 엔티티 번호, 상태, 내구도 비율, 자리, 방향, 미는 수. */
     public static void writeEngines(ServerPlayer player, Battle battle, net.minecraft.nbt.ListTag out) {
         ServerLevel level = player.serverLevel();
+        writeRows(level, battle, false, out);
+        // 플레이어끼리의 싸움에서는 상대의 무기도 적으로 보인다
+        if (battle.rival != null) {
+            writeRows(level, battle.rival, true, out);
+        }
+    }
+
+    private static void writeRows(ServerLevel level, Battle battle, boolean theirs, net.minecraft.nbt.ListTag out) {
         for (Battle.Siege siege : battle.engines) {
             CompoundTag row = new CompoundTag();
             row.putInt("id", siege.id);
@@ -995,7 +1006,7 @@ public final class Sieges {
             row.putInt("percent", Engine.percent(siege.health, siege.kind.durability));
             row.putIntArray("spot", siege.spot);
             row.putInt("facing", siege.facing);
-            row.putBoolean("foe", siege.foe);
+            row.putBoolean("foe", siege.foe || theirs);
             row.putInt("entity", -1);
             row.putInt("pushers", 0);
             for (SiegeEngine engine : engines(level, battle)) {
